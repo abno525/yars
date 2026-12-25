@@ -55,30 +55,9 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 		who.Name = u.Username
 	}
 	status := "" // as read: SetMeta builds the meta again
-	approved := func() bool { return status == "complete" || status == "reported" }
 	var done Event
 	var seq int64
-	ev, err := s.mutateLocked(engID, dir, a.GitAuthor(), func(f *finding.Finding) (string, error) {
-		status = f.Meta.Status
-		if err := s.mayEdit(a, engID, f.Meta); err != nil {
-			return "", err
-		}
-		if s.db != nil && f.Meta.Retest == nil {
-			return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
-		}
-		if f.Meta.Result() == result { // already so (a second click too)
-			return "", errNothingToWrite
-		}
-		if read != nil && !read(f.Meta.Result()) {
-			return "", ErrConflict
-		}
-		return "retest result " + workflow.RetestLabel(result), f.SetMeta("retest_result", result)
-	}, func() *db.Intent {
-		if !approved() {
-			return nil
-		}
-		return &db.Intent{Kind: db.IntentCarry}
-	}, func(ref FindingRef, oldHash, newHash string) error {
+	then := func(ref FindingRef, oldHash, newHash string) error {
 		if s.db == nil {
 			return nil
 		}
@@ -91,7 +70,7 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 			if err != nil {
 				return err
 			}
-			if approved() && Approved(st, oldHash) && st.ApprovedHash != "" {
+			if carryIntent(status) != nil && Approved(st, oldHash) && st.ApprovedHash != "" {
 				st.ApprovedHash = newHash // as carryApprovalDB
 			}
 			st.RetestResult = "" // the file has it
@@ -107,6 +86,24 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 		done = findingEvent(EventRetestResult, who.Name, ref)
 		done.Token, done.State = who.Token, result
 		return nil
+	}
+	ev, err := s.mutate(findingEdit{eng: engID, dir: dir, by: a.GitAuthor(), then: then,
+		intent: func() *db.Intent { return carryIntent(status) },
+	}, func(f *finding.Finding) (string, error) {
+		status = f.Meta.Status
+		if err := s.mayEdit(a, engID, f.Meta); err != nil {
+			return "", err
+		}
+		if s.db != nil && f.Meta.Retest == nil {
+			return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
+		}
+		if f.Meta.Result() == result { // already so (a second click too)
+			return "", errNothingToWrite
+		}
+		if read != nil && !read(f.Meta.Result()) {
+			return "", ErrConflict
+		}
+		return "retest result " + workflow.RetestLabel(result), f.SetMeta("retest_result", result)
 	})
 	if done.Kind != "" {
 		s.notify(Change{Eng: engID, Fid: done.Fid, Kind: ChangeChat, Seq: seq})

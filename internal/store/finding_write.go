@@ -212,24 +212,31 @@ func (s *Store) UpdateSection(engID, dir, section, body, base string, a Actor) e
 	return s.editPart(engID, dir, SectionEdit{Name: section, Body: body, Base: base}, a)
 }
 
-// mutateThen loads a finding, applies fn, and commits the result as one
-// commit "<ID>: <msg>". No commit is made when the file is unchanged. then
-// (may be nil) runs after the commit, still under the engagement's lock,
-// with the file's ApprovalHash before and after. intent (may be nil) says
-// what then will write, so it can be journaled before the commit (journal).
-func (s *Store) mutateThen(engID, dir string, a gitrepo.Author, fn func(f *finding.Finding) (string, error), intent func() *db.Intent, then func(ref FindingRef, oldHash, newHash string) error) error {
-	ev, err := s.mutateLocked(engID, dir, a, fn, intent, then)
-	if ev.Kind != "" {
-		// told once the engagement lock is released: subscribers may read it
-		s.Emit(ev)
-	}
-	return err
-}
-
-// mutateLocked does mutateThen's work under the lock and returns the
-// finding.updated event once a commit was made.
-func (s *Store) mutateLocked(engID, dir string, a gitrepo.Author, fn func(f *finding.Finding) (string, error), intent func() *db.Intent, then func(ref FindingRef, oldHash, newHash string) error) (Event, error) {
-	return s.mutateLockedIn(engID, dir, a, fn, intent, then, false)
+// findingEdit is a change of the finding dir of eng, made by writeFinding.
+type findingEdit struct {
+	eng, dir string
+	by       gitrepo.Author
+	// archived writes into an archived engagement too (a structure rename keeps
+	// every finding readable), and into the old copy of a move that waits for
+	// its end, which deletes it.
+	archived bool
+	// files decides what to write, under the engagement's lock: files of the
+	// engagement (data-dir paths; the finding's own among them when it changed)
+	// and the commit's message. before is the finding's file as read. No files:
+	// nothing to write.
+	files func(ref FindingRef, before []byte) (map[string][]byte, string, error)
+	// intent (may be nil) says what then will write, so it can be journaled
+	// before the commit (journal).
+	intent func() *db.Intent
+	// then (may be nil) runs once the commit is made, still under the lock and
+	// before the pages hear of it, with the file's ApprovalHash before and
+	// after. The commit stands when it fails.
+	then func(ref FindingRef, oldHash, newHash string) error
+	// undo (may be nil) runs under the lock when no commit was reported, files
+	// refused or never called included. git can report an error for a commit
+	// that stands (a timeout): an undo that removes something asks HEAD first
+	// (dropNewBytes).
+	undo func()
 }
 
 // journal puts down, before a finding's commit, the database write that
@@ -252,85 +259,140 @@ func (s *Store) journal(in *db.Intent, eng, fid, oldHash, newHash string) (undo 
 	}, nil
 }
 
-// errNothingToWrite is fn's answer to mutateLockedIn when it leaves the
-// finding as it is: no commit, no event, no error. "" as the message is not
-// enough: the finding as read can differ from its file already (CleanTitle).
-var errNothingToWrite = errors.New("nothing to write")
-
-// mutateLockedIn is mutateLocked; with archived set it writes into an
-// archived engagement too (a structure rename keeps every finding readable),
-// and into the old copy of a move that waits for its end, which deletes it.
-func (s *Store) mutateLockedIn(engID, dir string, a gitrepo.Author, fn func(f *finding.Finding) (string, error), intent func() *db.Intent, then func(ref FindingRef, oldHash, newHash string) error, archived bool) (Event, error) {
-	if !ValidID(engID) {
-		return Event{}, ErrNotFound
+// writeFinding makes the change e under its engagement's lock as one commit
+// "<ID>: <msg>". It returns the finding as it is then, and the
+// finding.updated event once the commit was made: the caller emits it, as the
+// lock is released by then and subscribers may read the engagement.
+func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
+	if !ValidID(e.eng) {
+		return FindingRef{}, Event{}, ErrNotFound
 	}
-	l := s.engLock(engID)
+	l := s.engLock(e.eng)
 	l.Lock()
 	defer l.Unlock()
-	if err := s.writable(engID); err != nil && !(archived && errors.Is(err, ErrArchived)) { // under the lock, as Archive
-		return Event{}, err
+	committed := false
+	defer func() { // before the unlock
+		if e.undo != nil && !committed {
+			e.undo()
+		}
+	}()
+	if err := s.writable(e.eng); err != nil && !(e.archived && errors.Is(err, ErrArchived)) { // under the lock, as Archive
+		return FindingRef{}, Event{}, err
 	}
-	head0, _ := s.freshHead(engID)
-	ref, before, err := s.read(engID, dir, nil)
+	head0, _ := s.freshHead(e.eng)
+	ref, before, err := s.read(e.eng, e.dir, nil)
 	if err != nil {
-		return Event{}, err
+		return ref, Event{}, err
 	}
-	if !archived {
-		if err := s.notMoving(engID, ref.F.Meta.ID); err != nil {
-			return Event{}, err
+	fid := ref.F.Meta.ID
+	if !e.archived {
+		if err := s.notMoving(e.eng, fid); err != nil { // before files, which can put evidence in place
+			return ref, Event{}, err
 		}
 	}
-	old, _ := finding.Parse(before)
-	msg, err := fn(ref.F)
-	if errors.Is(err, errNothingToWrite) {
-		return Event{}, nil
+	files, msg, err := e.files(ref, before)
+	if err != nil || len(files) == 0 {
+		return ref, Event{}, err
 	}
+	if err := s.unmoved(e.eng, head0); err != nil {
+		return ref, Event{}, err
+	}
+	fp := findingPath(e.eng, ref.Dir)
+	oldHash := ApprovalHash(before)
+	newHash := oldHash
+	if files[fp] != nil {
+		newHash = ApprovalHash(files[fp])
+	}
+	prev, made, err := s.writeFiles(files)
 	if err != nil {
-		return Event{}, err
+		return ref, Event{}, err
 	}
-	after := ref.F.Bytes()
-	// unchanged, or changed only into the canonical layout of what it was
-	// (a pushed file's own spacing): no write, and its sign-offs still count
-	if string(before) == string(after) || (old != nil && string(old.Bytes()) == string(after)) {
-		return Event{}, nil
-	}
-	if err := s.unmoved(engID, head0); err != nil {
-		return Event{}, err
-	}
-	rel := findingPath(engID, ref.Dir)
-	oldHash, newHash := ApprovalHash(before), ApprovalHash(after)
+	// what the database gets for this commit is settled before it, so a stop
+	// between the two leaves nothing approved or signed off that was not
 	var in *db.Intent
-	if intent != nil {
-		in = intent()
+	if e.intent != nil {
+		in = e.intent()
 	}
-	unjournal, err := s.journal(in, engID, ref.F.Meta.ID, oldHash, newHash)
+	unjournal, err := s.journal(in, e.eng, fid, oldHash, newHash)
 	if err != nil {
-		return Event{}, err
+		s.restore(prev, made)
+		return ref, Event{}, err
 	}
-	if err := s.writeFile(rel, after); err != nil {
+	// An attachment change of a finding in verification: its sign-offs go
+	// first, as a text change's do. ref.Full is the text as it was read
+	// under this lock, the one they were given for.
+	attach := false
+	for p := range files {
+		attach = attach || (p != fp && ref.F.Meta.Status == "verification")
+	}
+	var voided []string
+	var signed []db.Reviewer
+	if attach {
+		if voided, signed, err = takeSignOffs(s.db, e.eng, fid, ref.Full); err != nil {
+			unjournal()
+			s.restore(prev, made)
+			return ref, Event{}, err
+		}
+	}
+	if err := s.commit(prev, fid+": "+msg, e.by, ""); err != nil {
+		for _, d := range made {
+			s.root.RemoveAll(d)
+		}
 		unjournal()
-		return Event{}, err
+		if berr := putBackSignOffs(s.db, e.eng, fid, signed); berr != nil {
+			s.Log().Error("the sign-offs dropped for a commit that failed are not put back", "eng", e.eng, "finding", LogID(fid), "err", berr)
+		}
+		return ref, Event{}, err
 	}
-	if err := s.commit(map[string][]byte{rel: before}, ref.F.Meta.ID+": "+msg, a, ""); err != nil {
-		unjournal()
-		return Event{}, err
-	}
+	committed = true
 	if s.afterCommit != nil {
 		s.afterCommit()
 	}
-	defer s.notify(Change{Eng: engID, Fid: ref.F.Meta.ID, Kind: ChangeContent})
-	ev := updatedEvent(a.Name, ref, old, false)
-	ev.Token = a.Token
+	defer s.notify(Change{Eng: e.eng, Fid: fid, Kind: ChangeContent}) // last: the pages read what then wrote
+	ev := filesEvent(e.by.Name, ref, fp, prev, files)
+	ev.Token = e.by.Token
 	var terr error
-	if then != nil {
-		terr = then(ref, oldHash, newHash)
+	if e.then != nil {
+		terr = e.then(ref, oldHash, newHash)
 	}
 	// after then: a rename has moved the sign-offs to the new content by now,
-	// so it voids none
-	if oldHash != newHash {
-		ev.Voided = voidedBy(s.db, engID, ref.F.Meta.ID, oldHash)
+	// so it voids none. With attachments the ones dropped for them are all: the
+	// old text is ref.Full.
+	if !attach && oldHash != newHash {
+		voided = voidedBy(s.db, e.eng, fid, oldHash)
 	}
-	return ev, terr
+	ev.Voided = voided
+	return ref, ev, terr
+}
+
+// errNothingToWrite is fn's answer to mutate when it leaves the finding as it
+// is: no commit, no event, no error. "" as the message is not enough: the
+// finding as read can differ from its file already (CleanTitle).
+var errNothingToWrite = errors.New("nothing to write")
+
+// mutate is writeFinding for a change of the finding's text alone: e.files is
+// fn, which changes f and returns the commit's message. No commit is made when
+// the file stays as it is.
+func (s *Store) mutate(e findingEdit, fn func(f *finding.Finding) (string, error)) (Event, error) {
+	e.files = func(ref FindingRef, before []byte) (map[string][]byte, string, error) {
+		old, _ := finding.Parse(before)
+		msg, err := fn(ref.F)
+		if errors.Is(err, errNothingToWrite) {
+			return nil, "", nil
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		after := ref.F.Bytes()
+		// unchanged, or changed only into the canonical layout of what it was
+		// (a pushed file's own spacing): no write, and its sign-offs still count
+		if string(before) == string(after) || (old != nil && string(old.Bytes()) == string(after)) {
+			return nil, "", nil
+		}
+		return map[string][]byte{findingPath(e.eng, ref.Dir): after}, msg, nil
+	}
+	_, ev, err := s.writeFinding(e)
+	return ev, err
 }
 
 // voidedBy lists the reviewers of eng/fid whose sign-off is for the content
@@ -368,7 +430,7 @@ func (s *Store) mayEdit(who Actor, eng string, m finding.Meta) error {
 	return nil
 }
 
-// mutateContent is mutate for content edits by u, refused once the finding
+// mutateContent is mutate for content edits by who, refused once the finding
 // is locked. Clearances need no reset: they are bound to the content hash,
 // so any change of the text voids them (attachments: dropSignOffs).
 func (s *Store) mutateContent(engID, dir string, who Actor, fn func(f *finding.Finding) (string, error)) error {
@@ -376,22 +438,32 @@ func (s *Store) mutateContent(engID, dir string, who Actor, fn func(f *finding.F
 	// front-matter edit, SetMeta, builds the meta again and carries the
 	// workflow state over)
 	status := ""
-	return s.mutateThen(engID, dir, who.GitAuthor(), func(f *finding.Finding) (string, error) {
+	ev, err := s.mutate(findingEdit{eng: engID, dir: dir, by: who.GitAuthor(),
+		intent: func() *db.Intent { return carryIntent(status) },
+		then: func(ref FindingRef, oldHash, newHash string) error {
+			ref.F.Meta.Status = status
+			return s.carryApproval(ref, oldHash, newHash)
+		},
+	}, func(f *finding.Finding) (string, error) {
 		status = f.Meta.Status
 		if err := s.mayEdit(who, engID, f.Meta); err != nil {
 			return "", err
 		}
 		return fn(f)
-	}, func() *db.Intent {
-		// only an edit of an approved finding carries anything
-		if status != "complete" && status != "reported" {
-			return nil
-		}
-		return &db.Intent{Kind: db.IntentCarry}
-	}, func(ref FindingRef, oldHash, newHash string) error {
-		ref.F.Meta.Status = status
-		return s.carryApproval(ref, oldHash, newHash)
 	})
+	if ev.Kind != "" {
+		s.Emit(ev)
+	}
+	return err
+}
+
+// carryIntent is the journal row of an edit of a finding that had status when
+// it was read: only an approved one carries anything (carryApproval).
+func carryIntent(status string) *db.Intent {
+	if status != "complete" && status != "reported" {
+		return nil
+	}
+	return &db.Intent{Kind: db.IntentCarry}
 }
 
 // carryApproval moves an approval to the new content after an edit of a
@@ -515,126 +587,42 @@ func (s *Store) changeFiles(engID, dir string, who Actor, fn func(ref FindingRef
 }
 
 // changeFilesThen is changeFiles; after, when set, runs once the commit is
-// made, still under the lock and before the change is announced (a failure
-// there is logged: the commit stands). undo, when set, runs under the lock
-// when no commit was reported, fn refused or never called included. git can
-// report an error for a commit that stands (a timeout): an undo that removes
-// something asks HEAD first (dropNewBytes).
+// made, still under the lock and before the pages hear of the change (a
+// failure there is logged: the commit stands). undo is findingEdit's.
 func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, undo func()) (FindingRef, error) {
-	var ev Event
-	ref, err := s.changeFilesLocked(engID, dir, who, fn, after, undo, &ev)
+	carry := false // the text changes, so a director's edit of an approved finding keeps its approval
+	status := ""
+	ref, ev, err := s.writeFinding(findingEdit{eng: engID, dir: dir, by: who.GitAuthor(), undo: undo,
+		files: func(ref FindingRef, _ []byte) (map[string][]byte, string, error) {
+			if err := s.mayEdit(who, engID, ref.F.Meta); err != nil {
+				return nil, "", err
+			}
+			files, msg, err := fn(ref)
+			carry, status = files[findingPath(engID, ref.Dir)] != nil, ref.F.Meta.Status
+			return files, msg, err
+		},
+		intent: func() *db.Intent {
+			if !carry {
+				return nil
+			}
+			return carryIntent(status)
+		},
+		then: func(ref FindingRef, oldHash, newHash string) error {
+			if after != nil {
+				if err := after(ref); err != nil {
+					s.Log().Error("after a finding's commit", "eng", engID, "finding", ref.F.Meta.ID, "err", err)
+				}
+			}
+			if !carry {
+				return nil
+			}
+			return s.carryApproval(ref, oldHash, newHash)
+		},
+	})
 	if ev.Kind != "" {
-		s.Emit(ev) // after the lock is released
+		s.Emit(ev)
 	}
 	return ref, err
-}
-
-// changeFilesLocked does changeFiles' work under the lock; once it
-// committed, *ev is the finding.updated event.
-func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, undo func(), ev *Event) (FindingRef, error) {
-	if !ValidID(engID) {
-		return FindingRef{}, ErrNotFound
-	}
-	l := s.engLock(engID)
-	l.Lock()
-	defer l.Unlock()
-	committed := false
-	defer func() { // before the unlock
-		if undo != nil && !committed {
-			undo()
-		}
-	}()
-	if err := s.writable(engID); err != nil { // under the lock, as Archive
-		return FindingRef{}, err
-	}
-	head0, _ := s.freshHead(engID)
-	ref, _, err := s.read(engID, dir, nil)
-	if err != nil {
-		return ref, err
-	}
-	if err := s.mayEdit(who, engID, ref.F.Meta); err != nil {
-		return ref, err
-	}
-	if err := s.notMoving(engID, ref.F.Meta.ID); err != nil { // before fn, which can put evidence in place
-		return ref, err
-	}
-	files, msg, err := fn(ref)
-	if err != nil || len(files) == 0 {
-		return ref, err
-	}
-	if err := s.unmoved(engID, head0); err != nil {
-		return ref, err
-	}
-	prev, made, err := s.writeFiles(files)
-	if err != nil {
-		return ref, err
-	}
-	fp := findingPath(engID, ref.Dir)
-	fid := ref.F.Meta.ID
-	textChanged := files[fp] != nil && ApprovalHash(prev[fp]) != ApprovalHash(files[fp])
-	// what the database gets for this commit is settled before it, so a stop
-	// between the two leaves nothing approved or signed off that was not.
-	// A director's edit of an approved finding: the carry is journaled.
-	var carry *db.Intent
-	if st := ref.F.Meta.Status; textChanged && (st == "complete" || st == "reported") {
-		carry = &db.Intent{Kind: db.IntentCarry}
-	}
-	unjournal, err := s.journal(carry, engID, fid, ApprovalHash(prev[fp]), ApprovalHash(files[fp]))
-	if err != nil {
-		s.restore(prev, made)
-		return ref, err
-	}
-	// An attachment change of a finding in verification: its sign-offs go
-	// first, as a text change's do. ref.Full is the text as it was read
-	// under this lock, the one they were given for.
-	attach := false
-	for p := range files {
-		attach = attach || (p != fp && ref.F.Meta.Status == "verification")
-	}
-	var dropped []string
-	var signed []db.Reviewer
-	if attach {
-		if dropped, signed, err = takeSignOffs(s.db, engID, fid, ref.Full); err != nil {
-			unjournal()
-			s.restore(prev, made)
-			return ref, err
-		}
-	}
-	if err := s.commit(prev, fid+": "+msg, who.GitAuthor(), ""); err != nil {
-		for _, d := range made {
-			s.root.RemoveAll(d)
-		}
-		unjournal()
-		if berr := putBackSignOffs(s.db, engID, fid, signed); berr != nil {
-			s.Log().Error("the sign-offs dropped for a commit that failed are not put back", "eng", engID, "finding", LogID(fid), "err", berr)
-		}
-		return ref, err
-	}
-	committed = true
-	if s.afterCommit != nil {
-		s.afterCommit()
-	}
-	if after != nil {
-		if err := after(ref); err != nil {
-			s.Log().Error("after a finding's commit", "eng", engID, "finding", ref.F.Meta.ID, "err", err)
-		}
-	}
-	var serr error
-	// the reviewers whose sign-off this commit voided: the ones dropped for
-	// the attachments, or, for a text change alone, the ones bound to the old
-	// text (with both, the old text is ref.Full, and they are the same)
-	voided := dropped
-	if !attach && textChanged {
-		voided = voidedBy(s.db, engID, fid, ApprovalHash(prev[fp]))
-	}
-	s.notify(Change{Eng: engID, Fid: ref.F.Meta.ID, Kind: ChangeContent})
-	*ev = filesEvent(who.GitAuthor().Name, ref, fp, prev, files)
-	ev.Voided, ev.Token = voided, who.GitAuthor().Token
-	// a director's edit of a complete or reported finding keeps its approval
-	if files[fp] != nil {
-		serr = errors.Join(serr, s.carryApproval(ref, ApprovalHash(prev[fp]), ApprovalHash(files[fp])))
-	}
-	return ref, serr
 }
 
 // writeFiles writes files, making their folders, and returns what they held
