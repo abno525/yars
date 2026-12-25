@@ -171,7 +171,7 @@ func TestToolAnnotations(t *testing.T) {
 	f.scanned(alice, scanCSV)
 	state := func() string {
 		t.Helper()
-		issues, err := f.s.Store.ScanIssues("acme")
+		issues, err := f.s.Store.ScanIssues("acme", dora)
 		if err != nil {
 			t.Fatal(err)
 		}

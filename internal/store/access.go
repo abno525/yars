@@ -29,6 +29,18 @@ func (s *Store) Sees(u config.User, eng string) (bool, error) {
 	return s.db.IsMember(eng, u.Username)
 }
 
+// mayRead refuses u what the database has of eng: ErrNotFound for who may not
+// see the engagement, ErrNoDB on a clone.
+func (s *Store) mayRead(eng string, u config.User) error {
+	if err := s.board(eng); err != nil {
+		return err
+	}
+	if ok, err := s.Sees(u, eng); err != nil || !ok {
+		return cmpErr(err, ErrNotFound)
+	}
+	return nil
+}
+
 // CanReview reports whether u may be assigned as a reviewer of m in
 // engagement eng: an enabled, eligible account (workflow.ReviewerCandidate)
 // that can see the engagement. A reviewer or a lead of its team is one.

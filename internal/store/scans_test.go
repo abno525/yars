@@ -51,7 +51,7 @@ func importScan(t *testing.T, s *Store, file string) ScanImport {
 
 func scanList(t *testing.T, s *Store) []ScanIssue {
 	t.Helper()
-	l, err := s.ScanIssues(eng)
+	l, err := s.ScanIssues(eng, uDora)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestDraftScanGoneFinding(t *testing.T) {
 	if l := scanList(t, s); l[0].State != "new" || l[0].Ref != "" {
 		t.Fatalf("the finding is gone: %+v", l[0])
 	}
-	if is, _, err := s.ScanIssue(eng, id, 0); err != nil || is.State != "new" || is.Ref != "" {
+	if is, _, err := s.ScanIssue(eng, id, 0, uDora); err != nil || is.State != "new" || is.Ref != "" {
 		t.Fatalf("the one issue: %+v, %v", is, err)
 	}
 	got := draftScans(t, s, id)
@@ -347,7 +347,7 @@ func TestImportScanAgain(t *testing.T) {
 	if refs, _ := s.ListFindings(eng); len(refs) != 1 || findingFile(t, dir, folder) != was {
 		t.Error("an import changed the findings")
 	}
-	if l, err := s.ScanImports(eng); err != nil || len(l) != 3 || l[0].NewAssets != 3 {
+	if l, err := s.ScanImports(eng, uDora); err != nil || len(l) != 3 || l[0].NewAssets != 3 {
 		t.Errorf("the imports %+v, %v", l, err)
 	}
 }
@@ -1188,7 +1188,7 @@ func TestRemoveScan(t *testing.T) {
 	if err := s.RemoveScan(eng, first.ID, bDir); err != nil {
 		t.Fatal(err)
 	}
-	if l, err := s.ScanImports(eng); err != nil || len(l) != 0 || len(scanList(t, s)) != 1 {
+	if l, err := s.ScanImports(eng, uDora); err != nil || len(l) != 0 || len(scanList(t, s)) != 1 {
 		t.Errorf("both removed: %+v, %v", l, err)
 	}
 	want := []string{"eng.scan_remove dora acme nessus · 1 issues · 1 assets", "eng.scan_remove alice acme nessus · 4 issues · 12 assets"}
@@ -1305,15 +1305,37 @@ func TestScanLogTool(t *testing.T) {
 	}
 }
 
+// Who may not see an engagement reads nothing of its scans.
+func TestScansAskWho(t *testing.T) {
+	s, _ := withEngagement(t)
+	importScan(t, s, nessusFile(1, "10"))
+	is := scanList(t, s)[0]
+	reads := map[string]func(u config.User) error{
+		"ScanImports": func(u config.User) error { _, err := s.ScanImports(eng, u); return err },
+		"ScanIssues":  func(u config.User) error { _, err := s.ScanIssues(eng, u); return err },
+		"ScanIssue":   func(u config.User) error { _, _, err := s.ScanIssue(eng, is.ID, 1, u); return err },
+		"ScanNotSeen": func(u config.User) error { _, _, err := s.ScanNotSeen(eng, is, u); return err },
+	}
+	outside := config.User{Username: "zoe", Role: "pentester"}
+	for name, read := range reads {
+		if err := read(uDora); err != nil {
+			t.Errorf("%s as the director: %v", name, err)
+		}
+		if err := read(outside); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s as who is not on the team: %v", name, err)
+		}
+	}
+}
+
 // The list of an issue's assets can be cut; the count is of all.
 func TestScanIssueAssets(t *testing.T) {
 	s, _ := withEngagement(t)
 	importScan(t, s, nessusFile(5, "10"))
-	is, as, err := s.ScanIssue(eng, scanList(t, s)[0].ID, 2)
+	is, as, err := s.ScanIssue(eng, scanList(t, s)[0].ID, 2, uDora)
 	if err != nil || len(as) != 2 || is.Assets != 5 || is.Description != "About 10" {
 		t.Errorf("%+v, %+v, %v", is, as, err)
 	}
-	if _, _, err := s.ScanIssue(eng, 999, 2); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.ScanIssue(eng, 999, 2, uDora); !errors.Is(err, ErrNotFound) {
 		t.Errorf("an unknown issue: %v", err)
 	}
 	if !bytes.Contains([]byte(is.Evidence), []byte("Out 10")) {

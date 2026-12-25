@@ -262,7 +262,7 @@ func TestScanUploadRefused(t *testing.T) {
 	refused("no issues", e.importScan(t, "alice", scansPath, "a.nessus", nessusFile()), 400, "no issues in the file")
 	refused("no name", e.importScan(t, "alice", scansPath, "", nil), 400, "choose a file")
 	refused("no file", e.do(t, "alice", "POST", scansPath+"/import", nil, nil), 400, "choose a file")
-	if l, err := e.srv.Store.ScanImports("acme"); err != nil || len(l) != 0 {
+	if l, err := e.srv.Store.ScanImports("acme", wDora); err != nil || len(l) != 0 {
 		t.Errorf("stored: %v %v", l, err)
 	}
 	if n := len(e.log.With("request failed")); n != 0 {
@@ -973,7 +973,7 @@ func TestScanRemove(t *testing.T) {
 		!strings.Contains(rec.Body.String(), `id="scans"`) {
 		t.Errorf("the older one: %d %.2000s", rec.Code, rec.Body.String())
 	}
-	if l, err := e.srv.Store.ScanImports("acme"); err != nil || len(l) != 2 {
+	if l, err := e.srv.Store.ScanImports("acme", wDora); err != nil || len(l) != 2 {
 		t.Fatalf("a refused one is gone: %v %v", l, err)
 	}
 

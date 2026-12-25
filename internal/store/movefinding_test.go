@@ -887,7 +887,7 @@ func TestMoveLeavesScans(t *testing.T) {
 	if is := scanList(t, s); len(is) != 1 || is[0].State != "new" || is[0].Ref != "" {
 		t.Errorf("%+v", is)
 	}
-	if is, err := s.ScanIssues("beta"); err != nil || len(is) != 0 {
+	if is, err := s.ScanIssues("beta", uDora); err != nil || len(is) != 0 {
 		t.Errorf("the other engagement has %+v %v", is, err)
 	}
 	if ims, err := s.db.ScanImports("beta"); err != nil || len(ims) != 0 {

@@ -68,7 +68,7 @@ func (s *Server) renderDelete(w http.ResponseWriter, r *http.Request, status int
 		archiveFirst(w)
 		return
 	}
-	if p.Delete, err = s.deleteFor(p.Eng.ID); err != nil {
+	if p.Delete, err = s.deleteFor(p.Eng.ID, p.User); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -78,8 +78,8 @@ func (s *Server) renderDelete(w http.ResponseWriter, r *http.Request, status int
 	s.renderStatus(w, status, "delete_engagement.html", p)
 }
 
-// deleteFor is what a deletion of eng takes, and the retests it leaves.
-func (s *Server) deleteFor(eng string) (v deleteView, err error) {
+// deleteFor is what a deletion of eng by u takes, and the retests it leaves.
+func (s *Server) deleteFor(eng string, u config.User) (v deleteView, err error) {
 	h, err := s.Store.Holdings(eng)
 	if err != nil {
 		return v, err
@@ -100,7 +100,7 @@ func (s *Server) deleteFor(eng string) (v deleteView, err error) {
 		v.Files = strconv.Itoa(h.Attachments) + " · " + size(h.Bytes)
 	}
 
-	scans, err := s.Store.ScanIssues(eng)
+	scans, err := s.Store.ScanIssues(eng, u)
 	if err != nil {
 		return v, err
 	}

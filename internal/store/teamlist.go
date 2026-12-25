@@ -65,21 +65,6 @@ func (l TeamList[T]) Hash(rows []T) string {
 	return BodyHash(b.String())
 }
 
-// mayReadList refuses u a team list of eng: ErrNotFound for who may not see the
-// engagement, ErrNoDB on a clone.
-func (s *Store) mayReadList(eng string, u config.User) error {
-	if s.db == nil {
-		return ErrNoDB
-	}
-	if _, err := s.Engagement(eng); err != nil {
-		return err
-	}
-	if ok, err := s.Sees(u, eng); err != nil || !ok {
-		return cmpErr(err, ErrNotFound)
-	}
-	return nil
-}
-
 // errSameList ends the transaction of a save that changes nothing.
 var errSameList = errors.New("the list is the same")
 

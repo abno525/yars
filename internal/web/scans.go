@@ -210,15 +210,15 @@ func scanSevRank(sev string) int {
 	return len(config.RatingSeverities)
 }
 
-// scansFor is the list of eng in the view q and, but for a Load more, the
+// scansFor is the list of eng for u in the view q and, but for a Load more, the
 // open issue. run is the pick it answers (nil = none): the issues that were
 // left stay in the list, also one that another took meanwhile.
-func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, error) {
+func (s *Server) scansFor(eng string, u config.User, q scanQuery, run *scanRun) (scansView, error) {
 	base := "/e/" + eng + "/scans"
 	v := scansView{URL: base, ImportURL: base + "/import", PickURL: withQuery(base+"/pick", q.values()), Run: run, ReadOnly: s.Store.Archived(eng), Max: scanner.MaxFile,
 		Sev: q.Sev, State: q.State, Q: q.Q, Offset: q.Offset,
 		Sevs: []option{{Value: "high", Label: "High and up"}, {Value: "medium", Label: "Medium and up"}, {Label: "Low and up"}, {Value: "all", Label: "All severities"}}}
-	all, err := s.Store.ScanIssues(eng)
+	all, err := s.Store.ScanIssues(eng, u)
 	if err != nil {
 		return v, err
 	}
@@ -308,7 +308,7 @@ func (s *Server) scansFor(eng string, q scanQuery, run *scanRun) (scansView, err
 	if q.Issue != 0 {
 		// an issue can go with its import while a page or its address has it
 		// open: the list is there all the same, without a preview
-		if v.Open, err = s.scanOpenOf(eng, q.Issue); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if v.Open, err = s.scanOpenOf(eng, u, q.Issue); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return v, err
 		}
 	}
@@ -329,9 +329,9 @@ func scanRef(eng string, is store.ScanIssue) (label, url string) {
 	return is.Ref, ""
 }
 
-// scanOpenOf is the preview of an issue.
-func (s *Server) scanOpenOf(eng string, id int64) (scanOpen, error) {
-	is, as, err := s.Store.ScanIssue(eng, id, scanAssetRows)
+// scanOpenOf is the preview of an issue for u.
+func (s *Server) scanOpenOf(eng string, u config.User, id int64) (scanOpen, error) {
+	is, as, err := s.Store.ScanIssue(eng, id, scanAssetRows, u)
 	if err != nil {
 		return scanOpen{}, err
 	}
@@ -343,7 +343,7 @@ func (s *Server) scanOpenOf(eng string, id int64) (scanOpen, error) {
 	if o.Tpl, err = s.scanTplOf(eng, is); err != nil {
 		return scanOpen{}, err
 	}
-	missing, ok, err := s.Store.ScanNotSeen(eng, is)
+	missing, ok, err := s.Store.ScanNotSeen(eng, is, u)
 	if err != nil {
 		return scanOpen{}, err
 	}
@@ -388,7 +388,7 @@ func (s *Server) scanTplOf(eng string, is store.ScanIssue) (scanTplView, error) 
 // scanImports are the rows of the Imports panel as u sees them: the newest one
 // has Remove for who may, but not in an archived engagement (readOnly).
 func (s *Server) scanImports(eng string, u config.User, readOnly bool) ([]scanImportRow, error) {
-	l, err := s.Store.ScanImports(eng)
+	l, err := s.Store.ScanImports(eng, u)
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +407,7 @@ func (s *Server) scanImports(eng string, u config.User, readOnly bool) ([]scanIm
 func (s *Server) scans(w http.ResponseWriter, r *http.Request) {
 	q := scanQueryOf(r.URL.Query())
 	if r.Header.Get("HX-Request") == "true" {
-		v, err := s.scansFor(r.PathValue("eng"), q, nil)
+		v, err := s.scansFor(r.PathValue("eng"), auth.UserFrom(r.Context()), q, nil)
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -426,10 +426,10 @@ func (s *Server) scans(w http.ResponseWriter, r *http.Request) {
 // scansPage answers the whole tab; refused is why an import, or its removal,
 // was.
 func (s *Server) scansPage(w http.ResponseWriter, r *http.Request, status int, q scanQuery, refused string) {
-	eng := r.PathValue("eng")
-	v, err := s.scansFor(eng, q, nil)
+	eng, u := r.PathValue("eng"), auth.UserFrom(r.Context())
+	v, err := s.scansFor(eng, u, q, nil)
 	if err == nil {
-		v.Imports, err = s.scanImports(eng, auth.UserFrom(r.Context()), v.ReadOnly)
+		v.Imports, err = s.scanImports(eng, u, v.ReadOnly)
 	}
 	if err != nil {
 		s.fail(w, err)
@@ -449,7 +449,7 @@ func (s *Server) scansPage(w http.ResponseWriter, r *http.Request, status int, q
 
 // scanIssue answers the preview of one issue alone.
 func (s *Server) scanIssue(w http.ResponseWriter, r *http.Request) {
-	o, err := s.scanOpenOf(r.PathValue("eng"), scanID(r.PathValue("id")))
+	o, err := s.scanOpenOf(r.PathValue("eng"), auth.UserFrom(r.Context()), scanID(r.PathValue("id")))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -460,8 +460,8 @@ func (s *Server) scanIssue(w http.ResponseWriter, r *http.Request) {
 // scanTemplate gives an issue the template chosen in its preview, or none, and
 // answers the template line alone.
 func (s *Server) scanTemplate(w http.ResponseWriter, r *http.Request) {
-	eng, id := r.PathValue("eng"), scanID(r.PathValue("id"))
-	err := s.Store.LinkScanTemplate(eng, id, r.PostFormValue("template"), auth.UserFrom(r.Context()))
+	eng, id, u := r.PathValue("eng"), scanID(r.PathValue("id")), auth.UserFrom(r.Context())
+	err := s.Store.LinkScanTemplate(eng, id, r.PostFormValue("template"), u)
 	if errors.Is(err, store.ErrInvalidValue) {
 		bulkBad(w, r, store.Refusal(err))
 		return
@@ -474,7 +474,7 @@ func (s *Server) scanTemplate(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, scanQuery{}.url(eng, id), http.StatusSeeOther)
 		return
 	}
-	is, _, err := s.Store.ScanIssue(eng, id, 1)
+	is, _, err := s.Store.ScanIssue(eng, id, 1, u)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -589,7 +589,7 @@ func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, q.url(eng, q.Issue), http.StatusSeeOther)
 		return
 	}
-	v, err := s.scansFor(eng, q, run)
+	v, err := s.scansFor(eng, u, q, run)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -600,9 +600,9 @@ func (s *Server) scanPick(w http.ResponseWriter, r *http.Request) {
 // scanRemove takes back the newest import. One that is not the newest any more
 // answers the page with the reason.
 func (s *Server) scanRemove(w http.ResponseWriter, r *http.Request) {
-	eng, id := r.PathValue("eng"), scanID(r.PathValue("id"))
+	eng, id, u := r.PathValue("eng"), scanID(r.PathValue("id")), auth.UserFrom(r.Context())
 	name := ""
-	l, err := s.Store.ScanImports(eng) // for the name: its row is gone afterwards
+	l, err := s.Store.ScanImports(eng, u) // for the name: its row is gone afterwards
 	for _, im := range l {
 		if im.ID == id {
 			name = im.File
@@ -610,7 +610,7 @@ func (s *Server) scanRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		answer := scanWait(w)
-		err = s.Store.RemoveScan(eng, id, auth.UserFrom(r.Context()))
+		err = s.Store.RemoveScan(eng, id, u)
 		answer()
 	}
 	switch {

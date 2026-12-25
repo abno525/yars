@@ -256,7 +256,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				}
 			}
 			issues := func() (ids []string, fresh int) {
-				l, err := e.srv.Store.ScanIssues("scanned")
+				l, err := e.srv.Store.ScanIssues("scanned", wDora)
 				if err != nil || len(l) != 2 {
 					t.Fatalf("the issues: %+v %v", l, err)
 				}

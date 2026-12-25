@@ -88,7 +88,7 @@ func TestReadScanIssueNotSeen(t *testing.T) {
 // tplOf is the template picked for issue id of acme.
 func (f *fx) tplOf(id int64) string {
 	f.t.Helper()
-	is, _, err := f.s.Store.ScanIssue("acme", id, 1)
+	is, _, err := f.s.Store.ScanIssue("acme", id, 1, dora)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestAddScanAssetsUnreadable(t *testing.T) {
 	f.scanned(alice, scanCSV)
 	f.ok(alice, "take_scan_issues", acme("issues", "1,2", "as", "drafts"))
 	f.scanned(alice, "title,host,id\nOld TLS,c.test,T-1\nDefault password,c.test,T-2\n")
-	is, _, err := f.s.Store.ScanIssue("acme", 2, 1)
+	is, _, err := f.s.Store.ScanIssue("acme", 2, 1, dora)
 	if err != nil || is.Fresh != 1 {
 		t.Fatalf("%+v %v", is, err)
 	}
