@@ -819,7 +819,7 @@ func (e *env) keepsRetry(t *testing.T, retry string) {
 	if len(h) != 1 {
 		t.Fatalf("a row was added: %+v", h)
 	}
-	if items := itemsOf(h[0]); len(items) != 1 || !items[0].retryable() {
+	if items := itemsOf(h[0]); len(items) != 1 || !items[0].Retryable() {
 		t.Fatalf("the failed send's finding: %+v", items)
 	}
 	if b := e.do(t, "dora", "GET", "/e/acme/export", nil, nil).Body.String(); !strings.Contains(b, `formaction="`+retry+`"`) {
@@ -899,7 +899,7 @@ func TestPDFRetryJobClaim(t *testing.T) {
 		if len(h) != 2 || !h[0].OK {
 			t.Fatalf("history %+v", h)
 		}
-		if items := itemsOf(h[1]); len(items) != 1 || items[0].retryable() {
+		if items := itemsOf(h[1]); len(items) != 1 || items[0].Retryable() {
 			t.Fatalf("the failed send's finding after its Retry: %+v", items)
 		}
 	})

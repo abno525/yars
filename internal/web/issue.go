@@ -451,7 +451,7 @@ func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note,
 		if err != nil { // Activity shows the destination alone
 			dest += ", failed"
 		}
-		id := s.record(u, engID, dest, rd.refs, len(rd.wd), err, nil, at)
+		id := s.recordFile(u, engID, dest, rd.refs, len(rd.wd), err, at)
 		if err != nil {
 			return none, err
 		}

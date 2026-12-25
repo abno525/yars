@@ -13,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/index"
+	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -262,17 +263,17 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 	return p, nil
 }
 
-func itemsOf(rec db.ExportRecord) []sendItem {
-	var items []sendItem
+func itemsOf(rec db.ExportRecord) []store.SentItem {
+	var items []store.SentItem
 	json.Unmarshal([]byte(rec.Findings), &items)
 	return items
 }
 
-func stateOf(rec db.ExportRecord, items []sendItem) string {
+func stateOf(rec db.ExportRecord, items []store.SentItem) string {
 	if rec.OK {
 		return "ok"
 	}
-	if slices.ContainsFunc(items, func(it sendItem) bool { return it.OK }) {
+	if slices.ContainsFunc(items, func(it store.SentItem) bool { return it.OK }) {
 		return "partial"
 	}
 	return "failed"
@@ -280,7 +281,7 @@ func stateOf(rec db.ExportRecord, items []sendItem) string {
 
 // retryURL is where a failed send is sent again ("" when it can't be).
 func (s *Server) retryURL(p *page, rec db.ExportRecord) string {
-	if rec.OK || strings.HasPrefix(rec.Destination, "download:") || !p.ExportV.CanSend || !slices.ContainsFunc(itemsOf(rec), sendItem.retryable) {
+	if rec.OK || strings.HasPrefix(rec.Destination, "download:") || !p.ExportV.CanSend || !slices.ContainsFunc(itemsOf(rec), store.SentItem.Retryable) {
 		return ""
 	}
 	if _, ok := findExporter(p.ExportV.exporters, rec.Destination); !ok {

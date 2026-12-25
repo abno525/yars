@@ -27,7 +27,7 @@ func (c atPost) Do(r *http.Request) (*http.Response, error) {
 
 // sendChanged is dora's send of F-001 and F-002 to Jira with change made before
 // the nth issue goes out: what became of each, and the page of the result.
-func sendChanged(t *testing.T, n int, change func(e *env, f2 string) error) (e *env, j *jiraStub, items []sendItem, page string) {
+func sendChanged(t *testing.T, n int, change func(e *env, f2 string) error) (e *env, j *jiraStub, items []store.SentItem, page string) {
 	t.Helper()
 	e = setupSerial(t)
 	e.toComplete(t)
@@ -81,7 +81,7 @@ func TestSendChangedIsNotMarked(t *testing.T) {
 			if len(j.texts) != 2 || strings.Contains(j.texts[1], "corrected") {
 				t.Errorf("Jira got %q", j.texts)
 			}
-			if !items[0].Marked || !items[1].OK || items[1].Marked || items[1].Error != why || items[1].retryable() {
+			if !items[0].Marked || !items[1].OK || items[1].Marked || items[1].Error != why || items[1].Retryable() {
 				t.Errorf("the findings of the send: %+v", items)
 			}
 			if st := e.statusOf(t, "acme", items[1].Dir); st != "complete" {
@@ -125,7 +125,7 @@ func TestSendAsksAgainForEachFinding(t *testing.T) {
 			if len(j.writes) != 1 || !items[0].OK {
 				t.Errorf("Jira got %v; %+v", j.writes, items)
 			}
-			if items[1].OK || items[1].Marked || items[1].URL != "" || items[1].Error != c.why || !items[1].retryable() {
+			if items[1].OK || items[1].Marked || items[1].URL != "" || items[1].Error != c.why || !items[1].Retryable() {
 				t.Errorf("F-002: %+v, want %q", items[1], c.why)
 			}
 			if st := e.statusOf(t, "acme", items[1].Dir); st == "reported" {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -13,36 +12,16 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/config"
-	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/events"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// sendItem is what became of one finding in a send (stored as JSON in the
-// export history).
-type sendItem struct {
-	ID     string `json:"id"`
-	Dir    string `json:"dir"`
-	Author string `json:"author"`
-	SentAs string `json:"sent_as"` // the author (own key), "server" or "" (a file)
-	OK     bool   `json:"ok"`
-	Marked bool   `json:"marked"`
-	Error  string `json:"error,omitempty"` // why it is not sent, or not marked
-	URL    string `json:"url,omitempty"`
-	Action string `json:"action,omitempty"` // created | updated (a page or issue)
-	// Retried: a failed finding sent again by a later send, never twice
-	Retried bool `json:"retried,omitempty"`
-}
-
-// retryable: failed and not sent again since.
-func (it sendItem) retryable() bool { return !it.OK && !it.Retried }
-
 // sendResult is a send as the result panel shows it.
 type sendResult struct {
 	Dest, State        string // ok | partial | failed
-	Items              []sendItem
+	Items              []store.SentItem
 	Sent, Total        int
 	Marked             int
 	Download, Filename string
@@ -118,9 +97,9 @@ func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, 
 // sent (pastStop): what arrived is marked and recorded.
 func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagement, ex export.Exporter, refs, wd []store.FindingRef, serverKey bool) (madeFile, error) {
 	began := time.Now()
-	items := make([]sendItem, len(refs))
+	items := make([]store.SentItem, len(refs))
 	for i, ref := range refs {
-		items[i] = sendItem{ID: ref.F.Meta.ID, Dir: ref.Dir, Author: ref.F.Meta.Author}
+		items[i] = store.SentItem{ID: ref.F.Meta.ID, Dir: ref.Dir, Author: ref.F.Meta.Author}
 	}
 	refs = slices.Clone(refs)          // as each is sent
 	files := make([]string, len(refs)) // its attachments then (store.AttachmentsHash)
@@ -156,9 +135,6 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			fid := ref.F.Meta.ID
 			in := s.exportInput(eng, refs[i:i+1], nil)
 			in.SkipStatus = noStatus
-			row := func(it export.Item) db.ExportRemote {
-				return db.ExportRemote{Destination: ex.ID, Eng: eng.ID, Finding: fid, Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
-			}
 			if serverKey {
 				items[i].SentAs = "server"
 			} else {
@@ -171,13 +147,13 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 				}
 			}
 			if d != nil {
-				if rm, ok, err := d.ExportRemote(ex.ID, eng.ID, fid); err == nil && ok && rm.Target == ex.Target() {
-					in.Known = map[string]export.Remote{fid: {ID: rm.RemoteID, Version: rm.Version}}
+				if rm, ok, err := ex.Remembered(d, eng.ID, fid); err == nil && ok {
+					in.Known = map[string]export.Remote{fid: rm}
 				}
 				if ex.Type == "jira" {
 					in.Files = d.ExportFiles(ex.ID, ex.Target(), eng.ID)
 					// stored again after the run, which logs why it is not
-					in.Sent = func(it export.Item) { _ = d.SetExportRemote(row(it)) }
+					in.Sent = func(it export.Item) { _ = d.SetExportRemote(ex.RemoteRow(eng.ID, fid, it)) }
 				}
 			}
 			run, cancel := s.pastStop(ctx)
@@ -197,16 +173,13 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 					items[i].Action = it.Action
 				}
 				if d != nil {
-					rm := row(it)
-					if err := d.SetExportRemote(rm); err != nil {
+					err, statusErr := ex.Remember(d, eng.ID, fid, it)
+					if statusErr != nil {
+						s.log().Error("export: an issue's status is not stored", "eng", eng.ID, "finding", fid, "destination", ex.ID, "err", statusErr)
+					}
+					if err != nil {
 						s.log().Error("export: the page or issue a finding became is not remembered", "eng", eng.ID, "finding", fid, "destination", ex.ID, "err", err)
 					} else if ex.Type == "jira" {
-						if it.Status.Name != "" {
-							rm.Status, rm.StatusCat, rm.StatusRead = it.Status.Name, it.Status.Category, time.Now().UTC().Format(time.RFC3339)
-							if _, err := d.SetExportStatus(rm); err != nil {
-								s.log().Error("export: an issue's status is not stored", "eng", eng.ID, "finding", fid, "destination", ex.ID, "err", err)
-							}
-						}
 						// also without a new status: the page shows the newest send's issue
 						s.Events.Publish(events.Event{Eng: eng.ID, Fid: fid, Kind: events.Tracker})
 					}
@@ -246,7 +219,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			items[i].Marked = true
 		}
 	}
-	out.row = s.record(u, eng.ID, ex.ID, refs, len(wd), nil, items, began)
+	out.row = s.record(store.Exported{By: u, Eng: eng.ID, Dest: ex.ID, Items: items, Withdrawn: len(wd)}, began)
 	return out, fileErr
 }
 
@@ -275,78 +248,31 @@ func (s *Server) sendable(u config.User, engID, dir string, statuses []string) (
 	return refs[0], ""
 }
 
-// record writes the export history, the audit line and the export's line in
-// the service log (it began at began). items nil: a download, whose findings
-// all share err. listed is how many withdrawn findings the report lists: the
-// audit line alone says it, as they are not sent.
-func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef, listed int, err error, items []sendItem, began time.Time) int64 {
-	if items == nil {
-		for _, ref := range refs {
-			it := sendItem{ID: ref.F.Meta.ID, Dir: ref.Dir, Author: ref.F.Meta.Author, OK: err == nil}
-			if err != nil {
-				it.Error = err.Error()
-			}
-			items = append(items, it)
-		}
-	}
-	// the log's line: counts, the destination's ID and the time. Never the
-	// destination's name or why a finding failed (the destination's own
-	// words: a page's title, the remote's answer); the history has those
+// recordFile records a file of refs that lists listed withdrawn findings: a
+// download, or an issued version. err is why there is none.
+func (s *Server) recordFile(u config.User, eng, dest string, refs []store.FindingRef, listed int, err error, began time.Time) int64 {
+	return s.record(store.Exported{By: u, Eng: eng, Dest: dest, Items: store.SentItems(refs, err), Withdrawn: listed, Err: err}, began)
+}
+
+// record records an export that began at began, and writes its line in the
+// service log.
+func (s *Server) record(x store.Exported, began time.Time) int64 {
+	// counts, the destination's ID and the time. Never the destination's name
+	// or why a finding failed (the destination's own words: a page's title, the
+	// remote's answer); the history has those
 	sent := 0
-	for _, it := range items {
+	for _, it := range x.Items {
 		if it.OK {
 			sent++
 		}
 	}
 	level := slog.LevelInfo
-	if sent < len(items) || err != nil {
+	if sent < len(x.Items) || x.Err != nil {
 		level = slog.LevelWarn
 	}
-	s.log().Log(context.Background(), level, "export finished", "eng", eng, "user", u.Username, "destination", dest,
-		"findings", len(items), "sent", sent, "failed", len(items)-sent, "ms", time.Since(began).Milliseconds())
-	d := s.Store.DB()
-	if d == nil {
-		return 0
-	}
-	rec := db.ExportRecord{By: u.Username, Eng: eng, Destination: dest, OK: true}
-	if err != nil { // a report without findings has no item that says it
-		rec.OK, rec.Error = false, err.Error()
-	}
-	var sentAs []string
-	for _, it := range items {
-		if !it.OK {
-			rec.OK = false
-			if rec.Error == "" {
-				rec.Error = it.Error
-			}
-		}
-		if rec.URL == "" {
-			rec.URL = it.URL
-		}
-		if it.SentAs != "" && !slices.Contains(sentAs, it.SentAs) {
-			sentAs = append(sentAs, it.SentAs)
-		}
-	}
-	rec.SentAs = strings.Join(sentAs, ", ")
-	b, _ := json.Marshal(items)
-	rec.Findings = string(b)
-	id, derr := d.AddExport(rec)
-	if derr != nil {
-		s.log().Error("export: the history entry is not written", "eng", eng, "user", u.Username, "err", derr)
-	}
-	detail := fmt.Sprintf("%s, %d findings", strings.TrimPrefix(dest, "download:"), len(refs))
-	if listed > 0 {
-		detail += fmt.Sprintf(", %d withdrawn", listed)
-	}
-	s.audit(u.Username, "export", eng, detail)
-	if !strings.HasPrefix(dest, "download:") { // sent to a destination
-		ev := store.Event{Kind: store.EventExport, Actor: u.Username, Token: u.Token, Eng: eng, Destination: dest, OK: rec.OK, Error: rec.Error, URL: rec.URL}
-		for _, it := range items {
-			ev.Findings = append(ev.Findings, it.ID)
-		}
-		s.Store.Emit(ev)
-	}
-	return id
+	s.log().Log(context.Background(), level, "export finished", "eng", x.Eng, "user", x.By.Username, "destination", x.Dest,
+		"findings", len(x.Items), "sent", sent, "failed", len(x.Items)-sent, "ms", time.Since(began).Milliseconds())
+	return s.Store.RecordExport(x)
 }
 
 // sendAndShow sends and shows the result page (a redirect, so reloading
@@ -405,7 +331,7 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 	var dirs []string
 	items := itemsOf(rec)
 	for i, it := range items {
-		if it.retryable() && (!serverKey || it.Dir == r.PostForm.Get("dir")) {
+		if it.Retryable() && (!serverKey || it.Dir == r.PostForm.Get("dir")) {
 			dirs = append(dirs, it.Dir)
 			items[i].Retried = true
 		}

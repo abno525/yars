@@ -136,7 +136,7 @@ func TestExportResendAuthorOrDirector(t *testing.T) {
 				t.Fatalf("a colleague's resend: sent %v, %s, %d history rows", j.writes, e.status(t), e.history(t))
 			}
 			h, _ = e.srv.Store.DB().Exports("acme", 1)
-			if items := itemsOf(h[0]); len(items) != 1 || !items[0].retryable() {
+			if items := itemsOf(h[0]); len(items) != 1 || !items[0].Retryable() {
 				t.Fatalf("the refused resend used the retry up: %+v", items)
 			}
 			page := e.follow(t, "alice", e.do(t, "alice", "POST", again, c.form, nil))

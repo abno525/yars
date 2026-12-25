@@ -109,7 +109,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 		}
 		began := time.Now()
 		res, err := s.download(r.Context(), dl, p.Eng, refs, wd, func() { s.liftDeadline(w) })
-		s.record(p.User, p.Eng.ID, "download:"+dl, refs, len(wd), err, nil, began)
+		s.recordFile(p.User, p.Eng.ID, "download:"+dl, refs, len(wd), err, began)
 		if err != nil {
 			fail(http.StatusInternalServerError, "export failed: "+err.Error())
 			return
@@ -256,7 +256,7 @@ func (s *Server) downloadFull(w http.ResponseWriter, r *http.Request, p *page, r
 	if err == nil {
 		_, err = f.Seek(0, io.SeekStart)
 	}
-	s.record(p.User, p.Eng.ID, "download:full", refs, len(wd), err, nil, began)
+	s.recordFile(p.User, p.Eng.ID, "download:full", refs, len(wd), err, began)
 	if err != nil {
 		s.liftDeadline(w)
 		fail(http.StatusInternalServerError, "export failed: "+err.Error())

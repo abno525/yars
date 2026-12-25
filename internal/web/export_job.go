@@ -460,7 +460,7 @@ func (s *Server) downloadJob(u config.User, engID, dl string, t ticks) func(cont
 		if err != nil && stopping(ctx) {
 			return madeFile{}, errStopping
 		}
-		return madeFile{Result: res, row: s.record(u, engID, "download:"+dl, refs, len(wd), err, nil, began)}, err
+		return madeFile{Result: res, row: s.recordFile(u, engID, "download:"+dl, refs, len(wd), err, began)}, err
 	}
 }
 

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/config"
-	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/outbound"
@@ -210,24 +209,21 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			if _, seen := in.Known[k]; seen {
 				continue
 			}
-			rm, ok, err := d.ExportRemote(ex.ID, e.ID, k)
+			rm, ok, err := ex.Remembered(d, e.ID, k)
 			if err != nil {
 				return 1, err
 			}
-			if ok && rm.Target == ex.Target() {
-				in.Known[k] = export.Remote{ID: rm.RemoteID, Version: rm.Version}
+			if ok {
+				in.Known[k] = rm
 			}
 		}
 	}
 	if ex.Type == "jira" && d != nil {
 		in.Files = d.ExportFiles(ex.ID, ex.Target(), e.ID)
 	}
-	row := func(it export.Item) db.ExportRemote {
-		return db.ExportRemote{Destination: ex.ID, Eng: e.ID, Finding: remoteKey(it.ID), Target: ex.Target(), RemoteID: it.Remote.ID, Version: it.Remote.Version, URL: it.URL}
-	}
 	if ex.Type == "jira" && d != nil {
 		// stored again by remember, which says why it is not
-		in.Sent = func(it export.Item) { _ = d.SetExportRemote(row(it)) }
+		in.Sent = func(it export.Item) { _ = d.SetExportRemote(ex.RemoteRow(e.ID, remoteKey(it.ID), it)) }
 	}
 	// with an error too: the page a failed push made, which the next run fills
 	remember := func(res export.Result) {
@@ -241,15 +237,12 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 				continue
 			}
 			stored[k] = true
-			rm := row(it)
-			if err := d.SetExportRemote(rm); err != nil {
-				// the push stands; the next run would make another page or issue
+			err, statusErr := ex.Remember(d, e.ID, k, it)
+			if err != nil { // the push stands
 				fmt.Fprintln(out, "not remembered:", err)
-			} else if it.Status.Name != "" {
-				rm.Status, rm.StatusCat, rm.StatusRead = it.Status.Name, it.Status.Category, time.Now().UTC().Format(time.RFC3339)
-				if _, err := d.SetExportStatus(rm); err != nil {
-					fmt.Fprintln(out, "status not remembered:", err)
-				}
+			}
+			if statusErr != nil {
+				fmt.Fprintln(out, "status not remembered:", statusErr)
 			}
 		}
 	}

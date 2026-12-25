@@ -788,8 +788,7 @@ func TestExportSendAsAuthor(t *testing.T) {
 	if len(h) != 1 || !h[0].OK || h[0].Destination != "jira" || h[0].SentAs != "alice, server" || !strings.HasSuffix(h[0].URL, "/browse/PEN-1") {
 		t.Fatalf("history %+v", h)
 	}
-	var items []sendItem
-	json.Unmarshal([]byte(h[0].Findings), &items)
+	items := itemsOf(h[0])
 	if len(items) != 2 || items[0].SentAs != "alice" || items[1].SentAs != "server" || !items[0].Marked || !items[1].Marked {
 		t.Fatalf("items %+v", items)
 	}
