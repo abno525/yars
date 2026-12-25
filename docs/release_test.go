@@ -256,8 +256,8 @@ func TestInstallDocs(t *testing.T) {
 		}
 	}
 	d := readRoot(t, "deploy.md")
-	for _, want := range []string{releases, "sha256sum -c SHA256SUMS --ignore-missing", "yars-v1.1.0-linux-amd64",
-		"\n## Docker\n", "docker build --build-arg VERSION=v1.1.0 -t yars:v1.1.0 .", "yars:v1.1.0 init /data",
+	for _, want := range []string{releases, "sha256sum -c SHA256SUMS --ignore-missing", "yars-v1.1.1-linux-amd64",
+		"\n## Docker\n", "docker build --build-arg VERSION=v1.1.1 -t yars:v1.1.1 .", "yars:v1.1.1 init /data",
 		"--stop-timeout 75", "docker logs yars", "no pandoc and no xelatex", "uid 10001", "dubious ownership"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("the deploy guide lacks %q", want)
