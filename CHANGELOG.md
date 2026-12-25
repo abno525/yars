@@ -2,7 +2,7 @@
 
 What changed for people who run or use YARS. Newest first.
 
-## 1.1.1 (unreleased)
+## 1.1.1 (2026-12-25)
 
 ### Upgrade notes
 
