@@ -281,56 +281,38 @@ func (s *Store) UpdateTargets(eng, list string, rows []ScopeTarget, base string,
 	if err != nil {
 		return err
 	}
-	if _, err := s.Engagement(eng); err != nil {
-		return err
-	}
 	if ok, err := s.Sees(u, eng); err != nil || !ok {
 		return cmpErr(err, ErrNotFound)
 	}
-	l := s.engLock(eng)
-	l.Lock()
-	defer l.Unlock()
-	if err := s.writable(eng); err != nil { // under the lock, as Archive
-		return err
-	}
-	rel := scopePath(eng)
-	prev, err := s.readFile(rel)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	cur, err := ParseScope(prev)
-	if err != nil {
-		return err
-	}
-	if base != "" && TargetsHash(cur.List(list)) != base {
-		return ErrConflict
-	}
-	if slices.Equal(rows, cur.List(list)) {
-		return nil
-	}
-	var v any // none: no key
-	if len(rows) > 0 {
-		v = rows
-	}
-	next, err := finding.SpliceKey(string(prev), key, v)
-	if err != nil {
-		return errScopeUnspliced
-	}
-	// the file must read back as the rows saved, with the other list kept
-	want := cur
-	if list == TargetsIn {
-		want.Targets = rows
-	} else {
-		want.OutOfScope = rows
-	}
-	if got, err := ParseScope([]byte(next)); err != nil || !slices.Equal(got.Targets, want.Targets) || !slices.Equal(got.OutOfScope, want.OutOfScope) {
-		return errScopeUnspliced
-	}
-	if err := s.root.MkdirAll(path.Dir(rel), 0o700); err != nil {
-		return err
-	}
-	if err := s.writeFile(rel, []byte(next)); err != nil {
-		return err
-	}
-	return s.commit(map[string][]byte{rel: prev}, msg, u.GitAuthor(), "")
+	return s.editEngFile(eng, scopePath(eng), msg, u.GitAuthor(), func(prev []byte) ([]byte, error) {
+		cur, err := ParseScope(prev)
+		if err != nil {
+			return nil, err
+		}
+		if base != "" && TargetsHash(cur.List(list)) != base {
+			return nil, ErrConflict
+		}
+		if slices.Equal(rows, cur.List(list)) {
+			return prev, nil
+		}
+		var v any // none: no key
+		if len(rows) > 0 {
+			v = rows
+		}
+		next, err := finding.SpliceKey(string(prev), key, v)
+		if err != nil {
+			return nil, errScopeUnspliced
+		}
+		// the file must read back as the rows saved, with the other list kept
+		want := cur
+		if list == TargetsIn {
+			want.Targets = rows
+		} else {
+			want.OutOfScope = rows
+		}
+		if got, err := ParseScope([]byte(next)); err != nil || !slices.Equal(got.Targets, want.Targets) || !slices.Equal(got.OutOfScope, want.OutOfScope) {
+			return nil, errScopeUnspliced
+		}
+		return []byte(next), nil
+	})
 }
