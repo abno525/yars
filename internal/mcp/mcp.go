@@ -431,8 +431,8 @@ func (s *Server) auditRow(ctx context.Context, u config.User, tool, target strin
 }
 
 // gate checks a tool call before it runs: the API token's scope and
-// engagements (over HTTP), and that u is on the engagement's team. It
-// returns the refusal, or nil.
+// engagements (over HTTP), that u is on the engagement's team, and that a
+// serverOnly tool has the server's database. It returns the refusal, or nil.
 func (s *Server) gate(ctx context.Context, u config.User, t tool, a args) error {
 	eng := a.str("engagement")
 	if tk, ok := tokenFrom(ctx); ok {
@@ -446,13 +446,15 @@ func (s *Server) gate(ctx context.Context, u config.User, t tool, a args) error 
 			return refuse("not_allowed", "not allowed: this token is not valid for engagement "+eng)
 		}
 	}
-	if eng == "" {
-		return nil
+	if eng != "" {
+		if ok, err := s.Store.Sees(u, eng); err != nil {
+			return err // the team read failed: the server's failure (server_error)
+		} else if !ok {
+			return refuse("not_found", "not found") // as for an engagement that doesn't exist
+		}
 	}
-	if ok, err := s.Store.Sees(u, eng); err != nil {
-		return err // the team read failed: the server's failure (server_error)
-	} else if !ok {
-		return refuse("not_found", "not found") // as for an engagement that doesn't exist
+	if t.serverOnly && s.Store.DB() == nil {
+		return store.ErrNoDB
 	}
 	return nil
 }

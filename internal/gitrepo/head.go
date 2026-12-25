@@ -137,8 +137,7 @@ func (r *Repo) CommitGitlinks(links map[string]string, msg string, a Author) err
 	if _, err := r.run(nil, args...); err != nil {
 		return err
 	}
-	env := []string{"GIT_AUTHOR_NAME=" + a.Name, "GIT_AUTHOR_EMAIL=" + a.Email, "GIT_COMMITTER_NAME=" + a.Name, "GIT_COMMITTER_EMAIL=" + a.Email}
-	if _, err := r.run(env, "commit", "-q", "-m", msg); err != nil {
+	if _, err := r.run(a.env(), "commit", "-q", "-m", msg); err != nil {
 		r.Unstage(slices.Collect(maps.Keys(links)))
 		return err
 	}
@@ -168,8 +167,7 @@ func (r *Repo) RemoveGitlink(path, file, msg string, a Author) error {
 	if strings.TrimSpace(out) == "" {
 		return nil
 	}
-	env := []string{"GIT_AUTHOR_NAME=" + a.Name, "GIT_AUTHOR_EMAIL=" + a.Email, "GIT_COMMITTER_NAME=" + a.Name, "GIT_COMMITTER_EMAIL=" + a.Email}
-	if _, err := r.run(env, "commit", "-q", "-m", msg); err != nil {
+	if _, err := r.run(a.env(), "commit", "-q", "-m", msg); err != nil {
 		return undo(err)
 	}
 	return nil

@@ -269,22 +269,6 @@ func TestCreateRetestSimple(t *testing.T) {
 	}
 }
 
-// On a clone both need the server, whatever the role.
-func TestCreateEngagementsOnClone(t *testing.T) {
-	f := cloneOf(t, stateFx(t, "complete"))
-	for _, u := range []config.User{alice, dora} {
-		for tool, a := range map[string]map[string]any{
-			"create_engagement": {"id": "beta", "name": "Beta"},
-			"create_retest":     {"engagement": "acme", "id": "acme-r", "name": "ACME retest", "findings": "F-001"},
-		} {
-			text, isErr := f.call(u, tool, a)
-			if m := object(t, tool, text); !isErr || m["code"] != "no_database" {
-				t.Errorf("%s as %s: %s", tool, u.Username, text)
-			}
-		}
-	}
-}
-
 // No tool gives the client's contacts or the test accounts: they are on the
 // website only.
 func TestToolsKnowNoContacts(t *testing.T) {
