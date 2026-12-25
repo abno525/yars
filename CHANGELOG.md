@@ -29,6 +29,7 @@ What changed for people who run or use YARS. Newest first.
 - The search of the team board keeps the letters typed while its answer is on the way.
 - The editors of the assets, the classification, the details, CVSS, the scope lists and the coverage show the time of a draft next to Restore, and `Session expired · not saved` (before: neither).
 - Saving a webhook that was deleted in another tab answers "not found" (before: an internal error, and an error in the service log).
+- Admin › AI saves all its settings or none, together with the line in the audit log (before: a save that broke off could leave the new address with the old key).
 
 ## 1.1.1 (2026-12-25)
 

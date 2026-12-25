@@ -30,12 +30,19 @@ const BackupKeysKey = "backup.keys"
 const AdminsSeeAllKey = "access.admins_see_all"
 
 // SetSetting stores value under key; an empty value removes the key.
-func (d *DB) SetSetting(key, value string) error {
+func (d *DB) SetSetting(key, value string) error { return setSetting(d, key, value) }
+
+// SetSetting is SetSetting inside a transaction: settings that belong together
+// are stored all or none. The transaction moves the change counter, so readers
+// look once for a change there is not.
+func (tx *Tx) SetSetting(key, value string) error { return setSetting(tx, key, value) }
+
+func setSetting(e execer, key, value string) error {
 	var err error
 	if value == "" {
-		_, err = d.Exec("DELETE FROM server_settings WHERE key = ?", key)
+		_, err = e.Exec("DELETE FROM server_settings WHERE key = ?", key)
 	} else {
-		_, err = d.Exec(`INSERT INTO server_settings(key, value) VALUES (?, ?)
+		_, err = e.Exec(`INSERT INTO server_settings(key, value) VALUES (?, ?)
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	}
 	return err
