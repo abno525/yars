@@ -277,7 +277,7 @@ func (s *Server) newFindingForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	p.Finders = s.othersEnabled(p.Eng.ID, p.User)
+	p.Finders = s.othersEnabled(p.User)
 	q := r.URL.Query()
 	if p.Tpl, err = s.pickerView(p.Eng.ID, q.Get("q"), q.Get("t"), q.Get("mode")); err != nil {
 		s.fail(w, err)
@@ -288,9 +288,8 @@ func (s *Server) newFindingForm(w http.ResponseWriter, r *http.Request) {
 
 // othersEnabled are the enabled accounts but u's: who can have found a finding
 // that u writes.
-func (s *Server) othersEnabled(eng string, u config.User) []string {
-	all, _ := s.enabledNames(eng)
-	return slices.DeleteFunc(all, func(n string) bool { return n == u.Username })
+func (s *Server) othersEnabled(u config.User) []string {
+	return slices.DeleteFunc(usernames(s.Auth.Users()), func(n string) bool { return n == u.Username })
 }
 
 // newFinding creates a blank finding, or one from the picked template.
@@ -306,7 +305,7 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 	title := store.CleanTitle(r.FormValue("title"))
 	mode, tpl := r.FormValue("mode"), r.FormValue("template")
 	refused := func(status int, msg string) {
-		p.Error, p.Finders = msg, s.othersEnabled(eng, p.User)
+		p.Error, p.Finders = msg, s.othersEnabled(p.User)
 		if p.Tpl, err = s.pickerView(eng, r.FormValue("q"), tpl, mode); err != nil {
 			s.fail(w, err)
 			return

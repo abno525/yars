@@ -144,7 +144,7 @@ var authorAlone = []struct{ file, line, why string }{
 	{"internal/store/board.go", `if !scanned && n.Author != writer && finding.ValidName(n.Author) {`, "a lead's writer"},
 	{"internal/store/finders.go", `case from != "" && from != m.Author:`, "the author is handed over"},
 	{"internal/store/finders.go", `case to == m.Author:`, "the author is handed over"},
-	{"internal/web/workflow.go", `hand := slices.DeleteFunc(team, func(n string) bool { return n == m.Author || slices.Contains(m.Reviewers, n) })`, "a co-author can take the finding over"},
+	{"internal/web/workflow.go", `hand := slices.DeleteFunc(usernames(team), func(n string) bool { return n == m.Author || slices.Contains(m.Reviewers, n) })`, "a co-author can take the finding over"},
 	{"internal/store/push.go", `if om.Author != nm.Author {`, "the key changed"},
 	{"internal/finding/authors.go", `if m.Author == "" {`, "Authors of a file without an author"},
 	{"internal/workflow/workflow.go", `return u.Username == m.Author || manager(u)`, "only the author chooses the co-authors"},

@@ -136,8 +136,8 @@ var leadActs = []act{
 		if err != nil {
 			return err
 		}
-		ok, err := s.MayReview(u, e, ref.F.Meta)
-		return errors.Join(err, refusedUnless(ok))
+		team, err := s.Team(e, []config.User{u})
+		return errors.Join(err, refusedUnless(len(team) == 1 && workflow.ReviewerCandidate(team[0], ref.F.Meta)))
 	}},
 	{name: "dismiss an error", do: func(s *Store, e string, u config.User) error {
 		ref, err := s.Finding(e, actComplete)
@@ -250,6 +250,45 @@ func TestLeadMayNotElsewhere(t *testing.T) {
 	}
 }
 
+// Team is who can open the engagement, each with the role of that team: no
+// disabled account, nobody of another team, and no role brought along.
+func TestTeam(t *testing.T) {
+	s := rolesStore(t, MemberLead)
+	off := uBob
+	off.Disabled = true
+	lena := uLena
+	lena.EngRole = "reviewer" // from another engagement
+	users := []config.User{lena, uAlice, off, uDora, {Username: "pen2", Role: "pentester"}, uAdmin}
+	for e, want := range map[string]string{eng: "[lena:director alice: dora: ann:]", "beta": "[lena: alice: dora: ann:]", "none": "[dora: ann:]"} {
+		team, err := s.Team(e, users)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, u := range team {
+			got = append(got, u.Username+":"+u.EngRole)
+			if sees, err := s.Sees(u, e); err != nil || !sees || s.In(u, e) != u {
+				t.Errorf("%s in %s is not as Sees and In have it: %v %v", u.Username, e, sees, err)
+			}
+		}
+		if fmt.Sprint(got) != want {
+			t.Errorf("%s: %v, want %s", e, got, want)
+		}
+	}
+	if err := s.SetAdminsSeeAll(false, uAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if team, err := s.Team(eng, []config.User{uAdmin}); err != nil || len(team) != 0 {
+		t.Errorf("an admin who sees their own teams only: %v %v", team, err)
+	}
+	if _, err := s.db.Exec("ALTER TABLE engagement_members RENAME TO away"); err != nil {
+		t.Fatal(err)
+	}
+	if team, err := s.Team(eng, users); err == nil || team != nil {
+		t.Errorf("a team that cannot be read: %v", team)
+	}
+}
+
 // A reviewer there reviews there, and is no director.
 func TestReviewerThere(t *testing.T) {
 	s := rolesStore(t, MemberReviewer)
@@ -258,8 +297,10 @@ func TestReviewerThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := ref.F.Meta
-	if !s.CanReview(uLena, eng, m) || s.CanReview(uLena, "beta", m) {
-		t.Error("may review here, or there too")
+	for e, want := range map[string]bool{eng: true, "beta": false} {
+		if team, err := s.Team(e, []config.User{uLena}); err != nil || len(team) != 1 || workflow.ReviewerCandidate(team[0], m) != want {
+			t.Errorf("reviews in %s: want %v (%v %v)", e, want, team, err)
+		}
 	}
 	if !s.CanDismiss(uLena, eng, m, "error") || s.CanDismiss(uLena, "beta", m, "error") {
 		t.Error("may dismiss an error here, or there too")

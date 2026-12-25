@@ -364,11 +364,16 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 	for _, n := range m.Reviewers {
 		v.Reviewers = append(v.Reviewers, wfReviewer{Name: n, Cleared: slices.Contains(m.ClearedBy, n)})
 	}
-	if v.CanAssign {
-		v.Candidates = s.reviewerBoxes(ref.EngID, m)
-	}
-	if workflow.CanSetCoAuthors(u, m) && !archived {
-		v.People = s.peopleOf(ref.EngID, base, m)
+	// the bar is drawn at every refresh of every open page: one read of the team
+	// for all its lists
+	if people := workflow.CanSetCoAuthors(u, m) && !archived; people || v.CanAssign {
+		team := s.team(ref.EngID)
+		if v.CanAssign {
+			v.Candidates = s.reviewerBoxes(team, m)
+		}
+		if people {
+			v.People = s.peopleOf(team, base, m)
+		}
 	}
 	for _, a := range f.Actions() {
 		if archived || f.Check(u, m, a) != nil {
@@ -390,15 +395,21 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 	return v
 }
 
-// reviewerBoxes are the accounts that can be a reviewer of m, and ticked every
-// reviewer it has, also one who can no longer be chosen (another role, off the
-// team, no account): a Save drops nobody whose box was not there. An author's
+// canReview reports whether the account n of team (Store.Team) can be a
+// reviewer of m.
+func canReview(team []config.User, n string, m finding.Meta) bool {
+	return slices.ContainsFunc(team, func(c config.User) bool { return c.Username == n && workflow.ReviewerCandidate(c, m) })
+}
+
+// reviewerBoxes are the accounts of team that can be a reviewer of m, and ticked
+// every reviewer it has, also one who can no longer be chosen (another role, off
+// the team, no account): a Save drops nobody whose box was not there. An author's
 // own sign-off has none: the store keeps it.
-func (s *Server) reviewerBoxes(eng string, m finding.Meta) []wfCandidate {
+func (s *Server) reviewerBoxes(team []config.User, m finding.Meta) []wfCandidate {
 	var out []wfCandidate
 	for _, c := range s.Auth.Users() {
 		on := slices.Contains(m.Reviewers, c.Username) && !m.IsAuthor(c.Username)
-		if on || s.Store.CanReview(c, eng, m) {
+		if on || canReview(team, c.Username, m) {
 			out = append(out, wfCandidate{Name: c.Username, Checked: on})
 		}
 	}
@@ -410,37 +421,16 @@ func (s *Server) reviewerBoxes(eng string, m finding.Meta) []wfCandidate {
 	return out
 }
 
-// peopleOf are the lists of m's co-authors (accounts on the team of eng that
-// neither wrote nor review it) and finders (any enabled account), and who it can
-// be handed over to: a co-author too. The bar is drawn at every refresh of every
-// open page, so the team is read once.
-func (s *Server) peopleOf(eng, base string, m finding.Meta) *wfPeople {
-	enabled, team := s.enabledNames(eng)
-	hand := slices.DeleteFunc(team, func(n string) bool { return n == m.Author || slices.Contains(m.Reviewers, n) })
+// peopleOf are the lists of m's co-authors (accounts of team that neither wrote
+// nor review it) and finders (any enabled account), and who it can be handed over
+// to: a co-author too.
+func (s *Server) peopleOf(team []config.User, base string, m finding.Meta) *wfPeople {
+	hand := slices.DeleteFunc(usernames(team), func(n string) bool { return n == m.Author || slices.Contains(m.Reviewers, n) })
 	co := slices.DeleteFunc(slices.Clone(hand), m.IsAuthor)
 	return &wfPeople{HandURL: base + "/handover", From: m.Author, HandTo: hand, Lists: []wfNames{
 		{Head: "Co-authors", Field: "coauthor", URL: base + "/coauthors", Base: store.CoAuthorsHash(m), Boxes: nameBoxes(m.CoAuthors, co)},
-		{Head: "Found by", Field: "finder", URL: base + "/finders", Base: store.FindersHash(m), Boxes: nameBoxes(m.FoundBy, enabled)},
+		{Head: "Found by", Field: "finder", URL: base + "/finders", Base: store.FindersHash(m), Boxes: nameBoxes(m.FoundBy, usernames(s.Auth.Users()))},
 	}}
-}
-
-// enabledNames are the accounts that are not disabled, and of them those on
-// eng's team or with rights everywhere.
-func (s *Server) enabledNames(eng string) (all, team []string) {
-	members, err := s.Store.Members(eng)
-	if err != nil {
-		s.log().Error("the team is not read", "eng", eng, "err", err)
-	}
-	for _, c := range s.Auth.Users() {
-		if c.Disabled {
-			continue
-		}
-		all = append(all, c.Username)
-		if s.Store.SeesAll(c) || slices.Contains(members, c.Username) {
-			team = append(team, c.Username)
-		}
-	}
-	return all, team
 }
 
 // nameBoxes are the names that can be ticked, and ticked every one on the list,
@@ -710,20 +700,19 @@ func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
 		s.wfDone(w, r, s.Store.SetReviewers(ref.EngID, ref.Dir, names, auth.UserFrom(r.Context())))
 		return
 	}
-	users := s.Auth.Users() // once per request, not per name
+	team, err := s.Store.Team(ref.EngID, s.Auth.Users())
+	if err != nil {
+		s.wfDone(w, r, err)
+		return
+	}
 	if r.PostForm.Get("all") != "" {
 		// add every reviewer there (of the account's role, also one that leads
 		// here, or of the team's) to the list as it is inside the change:
 		// whoever is assigned stays, also someone added since the page was
 		// read, and a director author's own sign-off
 		names = nil
-		in, err := s.membersIn(ref.EngID)
-		if err != nil {
-			s.wfDone(w, r, err)
-			return
-		}
-		for _, c := range users {
-			if (c.Role == "reviewer" || workflow.Role(in(c)) == "reviewer") && s.Store.CanReview(c, ref.EngID, ref.F.Meta) {
+		for _, c := range team {
+			if (c.Role == "reviewer" || workflow.Role(c) == "reviewer") && workflow.ReviewerCandidate(c, ref.F.Meta) {
 				names = append(names, c.Username)
 			}
 		}
@@ -738,10 +727,7 @@ func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
 		if slices.Contains(ref.F.Meta.Reviewers, n) {
 			continue // stays, whatever the account may do now (reviewerBoxes)
 		}
-		ok := slices.ContainsFunc(users, func(c config.User) bool {
-			return c.Username == n && s.Store.CanReview(c, ref.EngID, ref.F.Meta)
-		})
-		if !ok { // back to the finding's page, as every refusal here
+		if !canReview(team, n, ref.F.Meta) { // back to the finding's page, as every refusal here
 			s.wfDone(w, r, &workflow.Denied{Reason: "unknown or ineligible reviewer " + n})
 			return
 		}

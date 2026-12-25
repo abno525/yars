@@ -346,15 +346,10 @@ func (s *Server) bulkBarFor(u config.User, eng, query string, rows []index.Row) 
 		b.addRow(f, u, row, opts, blocked[row.EngID+"/"+row.Dir])
 	}
 	if b.Assign {
-		in, err := s.membersIn(eng)
-		if err != nil {
-			s.log().Error("bulk bar: the roles on the team are not read; the accounts' count", "eng", eng, "err", err)
-			in = func(c config.User) config.User { return c }
-		}
-		for _, c := range s.Auth.Users() {
+		for _, c := range s.team(eng) {
 			// below director nobody makes themselves a reviewer
 			self := c.Username == u.Username && !workflow.AtLeast(u, "director")
-			if workflow.AtLeast(in(c), "reviewer") && !c.Disabled && !self && s.Store.CanSee(c, eng) {
+			if workflow.AtLeast(c, "reviewer") && !self {
 				b.Users = append(b.Users, c.Username)
 			}
 		}
@@ -481,12 +476,13 @@ func (s *Server) bulkRef(u config.User, eng, fid string) (store.FindingRef, erro
 // review this finding (its author, say) is skipped for this row only; the
 // row is refused when no name is left.
 func (s *Server) bulkReviewers(ref store.FindingRef, names []string, users []config.User, u config.User) error {
-	m := ref.F.Meta
+	team, err := s.Store.Team(ref.EngID, users)
+	if err != nil {
+		return err
+	}
 	var ok, refused []string
 	for _, n := range names {
-		if slices.ContainsFunc(users, func(c config.User) bool {
-			return c.Username == n && s.Store.CanReview(c, ref.EngID, m)
-		}) {
+		if canReview(team, n, ref.F.Meta) {
 			ok = append(ok, n)
 		} else {
 			refused = append(refused, n+" cannot review this finding")
