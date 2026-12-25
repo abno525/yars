@@ -5,15 +5,11 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
-	"time"
 
-	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
-	"github.com/abno525/yars/internal/workflow"
 )
 
 // ReportFile is the file name (without .md) of a report-level section:
@@ -136,114 +132,4 @@ func (s *Store) RenameReportSections(renames map[string]string, a gitrepo.Author
 		l.Unlock()
 	}
 	return errors.Join(errs...)
-}
-
-var dateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-
-func validDate(d string) bool {
-	if d == "" {
-		return true
-	}
-	_, err := time.Parse("2006-01-02", d)
-	return dateRe.MatchString(d) && err == nil
-}
-
-// errUnspliced refuses a change of an engagement.yaml that finding.SpliceKey
-// cannot rewrite.
-var errUnspliced = fmt.Errorf("%w: engagement.yaml is not written one key per line, each at the first column; change it with git", ErrInvalidValue)
-
-// UpdateEngagement saves an engagement's name, client, dates, brand, overall
-// risk and testers (directors) in its engagement.yaml, with one commit. Id,
-// type and source stay. Only the lines of a value that changed are rewritten
-// (finding.SpliceKey): the file keeps its comments, its other keys and its
-// order. An emptied date, brand, risk or testers takes its key away, so a
-// caller starts from the engagement as it is. A file the splice cannot rewrite
-// is refused.
-func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
-	if !workflow.AtLeast(s.In(u, e.ID), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
-	}
-	e.Name, e.Client = strings.TrimSpace(e.Name), strings.TrimSpace(e.Client)
-	return s.editEngagement(e.ID, "engagement "+e.ID+": settings", u.GitAuthor(), func(prev string, cur Engagement) (string, error) {
-		e.Type, e.Source = cur.Type, cur.Source // fixed at creation
-		e.AI = cur.AI                           // its own switch (SetEngagementAI)
-		if e.Testers != cur.Testers {           // one that was pushed stays as it is
-			e.Testers = NameLine(CleanTitle(string(e.Testers)))
-		}
-		if err := CheckEngagement(&cur, e); err != nil {
-			return "", err
-		}
-		if p := RiskProblem(s.Config(), &cur, e); p != "" {
-			return "", fmt.Errorf("%w: %s", ErrInvalidValue, p)
-		}
-		next := prev
-		for _, kv := range []struct {
-			key, was, now string
-			always        bool // written also when empty
-		}{{"name", cur.Name, e.Name, true}, {"client", cur.Client, e.Client, true}, {"start", cur.Start, e.Start, false}, {"end", cur.End, e.End, false}, {"brand", cur.Brand, e.Brand, false}, {"risk", string(cur.Risk), string(e.Risk), false}, {"testers", string(cur.Testers), string(e.Testers), false}} {
-			if kv.was == kv.now {
-				continue
-			}
-			var v any = kv.now
-			if kv.now == "" && !kv.always {
-				v = nil
-			}
-			var err error
-			if next, err = finding.SpliceKey(next, kv.key, v); err != nil {
-				return "", errUnspliced
-			}
-		}
-		if next == prev {
-			return prev, nil
-		}
-		// the file must read back as the values saved
-		got, err := ParseEngagement([]byte(next))
-		if want := (Engagement{Name: e.Name, Client: e.Client, Type: e.Type, Source: e.Source, Start: e.Start, End: e.End, AI: e.AI, Brand: e.Brand, Risk: e.Risk, Testers: e.Testers}); err != nil || got != want {
-			return "", errUnspliced
-		}
-		return next, nil
-	})
-}
-
-// SetEngagementAI turns AI on or off for engagement id (directors): the ai
-// key of its engagement.yaml, with one commit and one audit row. Off, no AI
-// rule and no Fix with AI runs on its findings, and none of their text goes
-// to the provider. Only the key's line is rewritten (finding.SpliceKey): on
-// takes the key away. A switch that is there already is no commit.
-func (s *Store) SetEngagementAI(id string, on bool, u config.User) error {
-	if !workflow.AtLeast(s.In(u, id), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
-	}
-	var v any // on: no key
-	word := "on"
-	if !on {
-		v, word = "off", "off"
-	}
-	changed := false
-	err := s.editEngagement(id, "engagement "+id+": AI "+word, u.GitAuthor(), func(prev string, cur Engagement) (string, error) {
-		if cur.AIOff() == !on && (cur.AI == "" || cur.AI == "on" || cur.AI == "off") {
-			return prev, nil
-		}
-		changed = true
-		next, err := finding.SpliceKey(prev, "ai", v)
-		if err != nil {
-			return "", errUnspliced
-		}
-		// the file must read back as the switch set, with every other value kept
-		want := cur
-		want.AI = ""
-		if !on {
-			want.AI = "off"
-		}
-		if got, err := ParseEngagement([]byte(next)); err != nil || got != want {
-			return "", errUnspliced
-		}
-		return next, nil
-	})
-	if err != nil || !changed || s.db == nil {
-		return err
-	}
-	// the commit stands, with or without the line
-	s.audit(u.Username, "eng.ai", id, word)
-	return nil
 }
