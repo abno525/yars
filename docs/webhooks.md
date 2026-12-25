@@ -86,7 +86,7 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `finding.created` | — |
 | `finding.updated` | `changed`: what changed (`Title`, `Severity`, `CVSS`, `Details`, `Assets`, `Classification` (the CWE, OWASP and CVE IDs), `Author` (it was handed over), `Co-authors`, `Found by`, `Retest result`, section names, `Attachments`); `Severity` also when only its reason changed |
 | `chat.posted` | `message`: `{id, text, section, reply}` |
-| `export.sent` | `destination`, `ok`, `error`, `export_url`, `findings` (IDs) |
+| `export.sent` | `destination`, `ok`, `error`, `export_url`, `findings` (IDs). `actor` is `cli` when `yars export` sent it |
 | `check.finished` | `state` (`done` or `failed`), `errors`, `warnings` |
 | `finding.reviewers` | `added`, `removed` (usernames), `state` (the finding's status) |
 | `finding.retest_result` | `state` (`fixed`, `partially_fixed`, `not_fixed`, `risk_accepted` or `not_retested`), sent when the result changes |
