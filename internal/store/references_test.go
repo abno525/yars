@@ -279,6 +279,7 @@ func TestTemplateReferences(t *testing.T) {
 	if err := s.UpdateCVSS(eng, ref.Dir, vec98, map[string]string{"C": "every table", "I": "every table", "A": "drops tables"}, "", alice); err != nil {
 		t.Fatal(err)
 	}
+	canReview(t, s, eng, "bob")
 	approve(t, s, eng, ref.Dir)
 	if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{ref.Dir}, "", uDora); err != nil {
 		t.Fatal(err)

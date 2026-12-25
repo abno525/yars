@@ -14,6 +14,7 @@ import (
 // may say {{host}}.
 func TestUnfilledHoldsSubmit(t *testing.T) {
 	s, _ := withEngagement(t)
+	canReview(t, s, eng, "bob")
 	asked(t, s)
 	ref := fromTpl(t, s, "asked")
 	want := []string{"{{host}} in Description", "{{url}} in Description", "{{url}} in Location", "{{host}} in the reason for Attack Complexity"}
@@ -155,6 +156,7 @@ func TestSimpleUnfilledHoldsMerge(t *testing.T) {
 // page shows it under Other. A push changes such a row.
 func TestUnfilledForeignRow(t *testing.T) {
 	s, _ := withEngagement(t)
+	canReview(t, s, eng, "bob")
 	newTemplate(t, s, "param", "Parameter")
 	if err := s.SaveTemplate("param", alice, func(f *finding.Finding) (*finding.Finding, error) {
 		return f, f.SetMeta("details", map[string]string{"Parameter": "on {{host}}"})

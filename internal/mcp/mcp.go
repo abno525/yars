@@ -38,8 +38,8 @@ type Server struct {
 	Index *index.Index
 	Rules *rules.Engine // optional
 	Cfg   config.Config // the startup config; conf() is the current one
-	// Users lists accounts for reviewer validation (nil in stdio mode,
-	// where the server-side push policy validates instead).
+	// Users lists the accounts, for the roles list_team gives (nil in stdio
+	// mode: a clone has none).
 	Users func() []config.User
 	// Version is the build's, as initialize names it ("" says dev).
 	Version string

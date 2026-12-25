@@ -60,11 +60,7 @@ func TestMarkNotificationsRead(t *testing.T) {
 func TestChatSaysWhoIsNotNotified(t *testing.T) {
 	f := newFx(t)
 	d := f.s.Store.DB()
-	for _, u := range []config.User{alice, bob, {Username: "out", Role: "pentester"}, {Username: "gone", Role: "pentester"}} {
-		if err := d.AddUser(u); err != nil {
-			t.Fatal(err)
-		}
-	}
+	f.accounts(config.User{Username: "out", Role: "pentester"}, config.User{Username: "gone", Role: "pentester"})
 	d.SetDisabled("gone", true)
 	d.AddMembers("acme", "gone")
 	text, _ := f.wire(bob, "add_chat_message", map[string]any{"engagement": "acme", "finding": "F-001", "text": "@alice @out @gone @nobody @bob which roles?"})

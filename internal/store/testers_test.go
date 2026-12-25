@@ -135,10 +135,16 @@ func TestUpdateEngagementTesters(t *testing.T) {
 	}
 }
 
-// accounts adds us to s, and those of them in team to the test engagement.
+// accounts adds us to s, but for who is there already (ready's reviewers), and
+// those of them in team to the test engagement.
 func accounts(t *testing.T, s *Store, us []config.User, team ...string) {
 	t.Helper()
 	for _, u := range us {
+		if _, ok, err := s.db.User(u.Username); err != nil {
+			t.Fatal(err)
+		} else if ok {
+			continue
+		}
 		if err := s.db.AddUser(u); err != nil {
 			t.Fatal(err)
 		}
@@ -260,7 +266,7 @@ func TestTestersRetest(t *testing.T) {
 	if err != nil || e.Testers != "" {
 		t.Fatalf("the retest: %+v %v", e, err)
 	}
-	if team, err := s.Members("rt"); err != nil || !slices.Equal(team, []string{"alice", "carol"}) {
+	if team, err := s.Members("rt"); err != nil || !slices.Equal(team, []string{"alice", "bob", "carol"}) { // bob reviews the source
 		t.Fatalf("its team: %v %v", team, err)
 	}
 	refs, err := s.ListFindings("rt")

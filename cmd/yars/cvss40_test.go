@@ -186,6 +186,12 @@ func TestCVSS40EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	uAlice, uCarol := config.User{Username: "alice", Role: "pentester"}, config.User{Username: "carol", Role: "reviewer"}
+	if err := s.d.AddUser(uCarol); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.d.AddMembers("acme", "carol"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.st.SetReviewers("acme", ref.Dir, []string{"carol"}, uAlice); err != nil {
 		t.Fatal(err)
 	}

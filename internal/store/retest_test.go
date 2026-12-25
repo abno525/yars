@@ -354,9 +354,7 @@ func TestCreateRetestAuthorship(t *testing.T) {
 	if ref.F.Meta.Author != "alice" {
 		t.Fatalf("author %q", ref.F.Meta.Author)
 	}
-	if err := s.db.AddUser(uCarol); err != nil { // the retester is an account
-		t.Fatal(err)
-	}
+	accounts(t, s, []config.User{uCarol}) // the retester is an account
 	if err := s.CreateRetest(Engagement{ID: "rt2", Name: "RT"}, eng, []string{"F-001-sql-injection", "F-001-sql-injection"}, "carol", uDora); err != nil {
 		t.Fatal(err)
 	}
@@ -545,11 +543,7 @@ func TestCreateRetestOnlyCompleteAndReported(t *testing.T) {
 // lines, a name nobody has, or a disabled account.
 func TestCreateRetestChecksValuesAndRetester(t *testing.T) {
 	s, dir := srcFixture(t)
-	for _, u := range []config.User{{Username: "carol", Role: "reviewer"}, {Username: "gone", Role: "pentester", Disabled: true}} {
-		if err := s.db.AddUser(u); err != nil {
-			t.Fatal(err)
-		}
-	}
+	accounts(t, s, []config.User{uCarol, {Username: "gone", Role: "pentester", Disabled: true}})
 	fd := []string{"F-001-sql-injection"}
 	cases := []struct {
 		what     string

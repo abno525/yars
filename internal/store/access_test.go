@@ -632,11 +632,10 @@ func TestArchivedTeamIsFixed(t *testing.T) {
 // A retest starts with the source's team plus the retester.
 func TestRetestCopiesTeam(t *testing.T) {
 	s, _, fd := newFinding(t)
-	s.AddMembers(eng, []string{"alice", "bob"}, uDora)
-	approve(t, s, eng, fd)                         // only a complete finding is retested
-	if err := s.DB().AddUser(uCarol); err != nil { // the retester is an account
-		t.Fatal(err)
-	}
+	s.AddMembers(eng, []string{"alice"}, uDora)
+	canReview(t, s, eng, "bob")
+	approve(t, s, eng, fd)                // only a complete finding is retested
+	accounts(t, s, []config.User{uCarol}) // the retester is an account
 	if err := s.CreateRetest(Engagement{ID: "rt", Name: "Retest"}, eng, []string{fd}, "carol", uDora); err != nil {
 		t.Fatal(err)
 	}

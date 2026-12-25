@@ -34,6 +34,43 @@ func newStore(t *testing.T) (*Store, string) {
 	return New(r, config.Default(), d), dir
 }
 
+// noTeam takes everybody off eng's team.
+func noTeam(t *testing.T, s *Store, eng string) {
+	t.Helper()
+	team, err := s.db.Members(eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range team {
+		if err := s.db.RemoveMember(eng, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// canReview makes the accounts of names (uBob, uCarol, uDora or another
+// reviewer) that s does not have and puts them on eng's team: a new reviewer
+// has to be both.
+func canReview(t *testing.T, s *Store, eng string, names ...string) {
+	t.Helper()
+	for _, n := range names {
+		if _, ok, err := s.db.User(n); err != nil {
+			t.Fatal(err)
+		} else if !ok {
+			u := config.User{Username: n, Role: "reviewer"}
+			if n == uDora.Username {
+				u = uDora
+			}
+			if err := s.db.AddUser(u); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.db.AddMembers(eng, names...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // last formats the newest commit of the repo at dir. For the data dir it
 // looks at the test engagement's own repo (where finding commits go) when
 // that exists; pass an engagement dir or mainLast for others.

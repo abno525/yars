@@ -200,8 +200,14 @@ func (d *DB) SetEmail(name, email string) error {
 	})
 }
 
-func (d *DB) User(name string) (config.User, bool, error) {
-	u, err := scanUser(d.QueryRow("SELECT "+userCols+" FROM users WHERE username = ?", name))
+// User is the account of that name; false when there is none.
+func (d *DB) User(name string) (config.User, bool, error) { return user(d, name) }
+
+// User is DB.User inside a transaction: the account as the write finds it.
+func (tx *Tx) User(name string) (config.User, bool, error) { return user(tx, name) }
+
+func user(q querier, name string) (config.User, bool, error) {
+	u, err := scanUser(q.QueryRow("SELECT "+userCols+" FROM users WHERE username = ?", name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return config.User{}, false, nil
 	}

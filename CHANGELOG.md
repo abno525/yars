@@ -28,6 +28,7 @@ What changed for people who run or use YARS. Newest first.
 - A check result on the finding's page can be dismissed while the next check runs, and when a rule failed in the last check. A result of an older text cannot be dismissed over MCP any more: the refusal says to run Check again.
 - A change of several files that fails half way leaves no file changed, and a new finding that cannot be written no longer uses up its number.
 - A check run whose version of the rules cannot be recorded fails. Before, Sign off and Approve could count a run whose rules changed on the way. Other parts of a run that cannot be stored are in the service log.
+- An account that is disabled, or taken off the team, at the moment somebody makes it a reviewer is refused. The website, its bulk bar and MCP give the same reason now: `bob wrote this finding`, or `bob is not a reviewer, director or lead on this engagement's team`.
 - A change, a login or a download whose line cannot be written to the audit log leaves an error in the service log; a command prints it (before: only some did). Revoking a token no longer answers "not found" then ([docs/deploy.md](docs/deploy.md#logs)).
 
 ## 1.1.1 (2026-12-25)

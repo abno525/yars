@@ -29,13 +29,10 @@ func (r *recorder) count(kind string) int {
 // each name once. A retest with nobody on it tells no team.
 func TestRetestTeamEvent(t *testing.T) {
 	s, _, fd := newFinding(t)
-	s.AddMembers(eng, []string{"alice", "carol"}, uDora)
+	canReview(t, s, eng, "bob")
 	approve(t, s, eng, fd)
-	for _, u := range []config.User{uCarol, {Username: "dave", Role: "pentester"}} {
-		if err := s.DB().AddUser(u); err != nil {
-			t.Fatal(err)
-		}
-	}
+	noTeam(t, s, eng)
+	accounts(t, s, []config.User{uCarol, {Username: "dave", Role: "pentester"}}, "alice", "carol")
 	rec := &recorder{}
 	s.OnEvent(rec.add)
 	if err := s.CreateRetest(Engagement{ID: "rt", Name: "Retest"}, eng, []string{fd}, "dave", uDora); err != nil {
@@ -206,6 +203,7 @@ func TestPushDeletedEvent(t *testing.T) {
 // the team's change (only the names that changed) and a merge.
 func TestWebhookEvents(t *testing.T) {
 	s, _ := srcFixture(t)
+	noTeam(t, s, eng) // its retest tells of no team
 	rec := &recorder{}
 	s.OnEvent(rec.add)
 

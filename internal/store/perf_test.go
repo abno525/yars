@@ -117,6 +117,7 @@ func TestSyncPointersWarmStartsNoGit(t *testing.T) {
 // engagement (they are database writes only).
 func TestDBWritesTakeNoGitLock(t *testing.T) {
 	s, _ := withEngagement(t)
+	canReview(t, s, eng, "bob")
 	f, _ := s.CreateFinding(eng, "SQLi", alice)
 	s.UpdateSeverity(eng, f.Dir, "high", "", alice)
 	l := s.engLock(eng)
@@ -169,6 +170,7 @@ func TestEngagementsLockSeparately(t *testing.T) {
 // change counter.
 func TestOnChange(t *testing.T) {
 	s, _ := withEngagement(t)
+	canReview(t, s, eng, "bob")
 	f, _ := s.CreateFinding(eng, "SQLi", alice)
 	var mu sync.Mutex
 	var got []Change
@@ -209,6 +211,7 @@ func TestConcurrentWrites(t *testing.T) {
 	s.CreateEngagement(Engagement{ID: "beta", Name: "B"}, alice)
 	var dirs [][2]string
 	for _, e := range []string{eng, "beta"} {
+		canReview(t, s, e, "bob")
 		for i := 0; i < 3; i++ {
 			f, err := s.CreateFinding(e, fmt.Sprint("F ", i), alice)
 			if err != nil {

@@ -102,6 +102,11 @@ func newFx(t *testing.T) *fx {
 		t.Fatalf("%v %s", err, ref.Dir)
 	}
 	d.AddMembers("acme", "alice", "pen2", "bob")
+	for _, u := range users { // the store asks the database who can review
+		if err := d.AddUser(u); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f := &fx{t: t, srv: r, st: st, target: "acme", c: &Checker{Cfg: config.Default(), Users: users, DB: d}}
 	f.reclone()
 	return f

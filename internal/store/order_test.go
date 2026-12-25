@@ -117,7 +117,7 @@ func TestSetReportOrder(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	if err := s.SetReportOrder(eng, []string{"F-001"}, base, uBob); !errors.Is(err, ErrNotFound) {
+	if err := s.SetReportOrder(eng, []string{"F-001"}, base, uLena); !errors.Is(err, ErrNotFound) {
 		t.Errorf("not on the team: %v", err)
 	}
 	if err := s.SetReportOrder("nope", []string{"F-001"}, base, uDora); !errors.Is(err, ErrNotFound) {

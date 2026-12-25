@@ -331,7 +331,7 @@ func TestInboxAssignsReviewerThere(t *testing.T) {
 	}
 	hx := map[string]string{"HX-Request": "true"}
 	b := e.do(t, "dora", "POST", "/inbox/bulk", url.Values{"action": {"reviewers"}, "reviewer": {"pen2"}, "id": {"acme/" + fdir, "beta/" + other}}, hx).Body.String()
-	if !strings.Contains(b, "· 1 skipped") || !strings.Contains(b, "pen2 cannot review this finding") {
+	if !strings.Contains(b, "· 1 skipped") || !strings.Contains(b, "pen2 is not a reviewer, director or lead on this") {
 		t.Errorf("the run:\n%s", b)
 	}
 	if ref, err := e.srv.Store.Finding("acme", fdir); err != nil || !strings.Contains(strings.Join(ref.F.Meta.Reviewers, ","), "pen2") {

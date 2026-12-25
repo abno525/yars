@@ -169,7 +169,6 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 		bulkBad(w, r, "choose at least one reviewer")
 		return
 	}
-	users := s.Auth.Users()
 	// from the inbox, the lists as the user saw them, to show results in place
 	inPlace := eng == "" && r.Header.Get("HX-Request") == "true"
 	var all, before inboxView // before: all, or its side of the filter Led by others
@@ -213,7 +212,9 @@ func (s *Server) bulk(w http.ResponseWriter, r *http.Request) {
 			case late:
 				err = &workflow.Denied{Reason: "not run: time limit reached; run again"}
 			case act == "":
-				err = s.bulkReviewers(ref, names, users, u)
+				// a name that cannot review this finding (its author, say) is
+				// skipped for this row only
+				err = s.Store.AddReviewers(ref.EngID, ref.Dir, names, u)
 			default:
 				// the bulk menu's own limits, then the store's checks; both
 				// again on the finding as it is inside the change
@@ -469,27 +470,4 @@ func (s *Server) bulkRef(u config.User, eng, fid string) (store.FindingRef, erro
 		return store.FindingRef{}, store.ErrNotFound
 	}
 	return s.Store.Finding(eng, fid)
-}
-
-// bulkReviewers adds names to the finding's reviewers as u, merged with the
-// list as it is inside the change (Store.AddReviewers). A name that cannot
-// review this finding (its author, say) is skipped for this row only; the
-// row is refused when no name is left.
-func (s *Server) bulkReviewers(ref store.FindingRef, names []string, users []config.User, u config.User) error {
-	team, err := s.Store.Team(ref.EngID, users)
-	if err != nil {
-		return err
-	}
-	var ok, refused []string
-	for _, n := range names {
-		if canReview(team, n, ref.F.Meta) {
-			ok = append(ok, n)
-		} else {
-			refused = append(refused, n+" cannot review this finding")
-		}
-	}
-	if len(ok) == 0 {
-		return &workflow.Denied{Reason: strings.Join(refused, "; ")}
-	}
-	return s.Store.AddReviewers(ref.EngID, ref.Dir, ok, u)
 }

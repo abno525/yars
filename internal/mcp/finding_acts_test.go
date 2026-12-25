@@ -14,6 +14,7 @@ var carol = config.User{Username: "carol", Role: "reviewer"}
 // withCarol puts a second reviewer on acme's team.
 func withCarol(t *testing.T, f *fx) {
 	t.Helper()
+	f.accounts(carol)
 	users := append(slices.Clone(f.s.Users()), carol)
 	f.s.Users = func() []config.User { return users }
 	if err := f.s.Store.DB().AddMembers("acme", "carol"); err != nil {
@@ -59,7 +60,7 @@ func TestAddReviewerKeepsTheList(t *testing.T) {
 func TestAddReviewerRefusals(t *testing.T) {
 	f := newFx(t)
 	withCarol(t, f)
-	const noReviewer = " is not a reviewer or director account on the engagement's team (or is an author of the finding)"
+	const noReviewer = " is not a reviewer, director or lead on this engagement's team"
 	for _, c := range []struct {
 		what       string
 		u          config.User
@@ -67,7 +68,7 @@ func TestAddReviewerRefusals(t *testing.T) {
 		code, says string
 	}{
 		{"a pentester", alice, "pen2", "invalid", "pen2" + noReviewer},
-		{"the author", alice, "alice", "invalid", "alice" + noReviewer},
+		{"the author", alice, "alice", "invalid", "alice wrote this finding"},
 		{"an unknown name", alice, "zed", "invalid", "zed" + noReviewer},
 		{"two names", alice, "bob,carol", "invalid", "bob,carol" + noReviewer},
 		{"no name", alice, " ", "invalid", `missing argument "reviewer"`},
