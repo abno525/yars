@@ -290,3 +290,43 @@ func cmdTwoFactor(args []string, out io.Writer) error {
 	fmt.Fprintf(out, "two-factor login of %s is off (their sessions ended)\n", word(name))
 	return nil
 }
+
+// dataDB opens (creating if needed) the data directory's database. A new
+// one (yars.db missing: deleted, or the folder copied without it) holds no
+// accounts or states yet, so it takes the workflow config.yaml names and
+// records it, as yars init does (workflowSetting).
+func dataDB(dir string) (*db.DB, error) {
+	_, err := os.Stat(db.Path(dir))
+	fresh := errors.Is(err, os.ErrNotExist)
+	d, err := db.Open(db.Path(dir))
+	if err != nil || !fresh || fileWorkflow(dir) != config.WorkflowSimple {
+		return d, err
+	}
+	if err := d.SetSetting(workflowSetting, config.WorkflowSimple); err != nil {
+		d.Close()
+		return nil, err
+	}
+	return d, nil
+}
+
+// fileWorkflow is the workflow config.yaml in dir names, read through its
+// workflow key alone (the rest of the file may be broken): standard when
+// the file or the key does not read.
+func fileWorkflow(dir string) string {
+	var k struct {
+		Workflow string `yaml:"workflow"`
+	}
+	b, err := os.ReadFile(config.ConfigPath(dir))
+	if err != nil || yaml.Unmarshal(b, &k) != nil || k.Workflow != config.WorkflowSimple {
+		return config.WorkflowStandard
+	}
+	return config.WorkflowSimple
+}
+
+// existingDB opens the database only when there is one (a clone has none).
+func existingDB(dir string) (*db.DB, error) {
+	if _, err := os.Stat(db.Path(dir)); err != nil {
+		return nil, nil
+	}
+	return dataDB(dir)
+}
