@@ -11,7 +11,7 @@ import (
 // overviewView is the Overview tab: its numbers as tiles and bars only,
 // and the client's contacts and the test accounts (none without a database).
 type overviewView struct {
-	Lists     []teamListView
+	Lists     []listView
 	Tiles     []tile
 	SevTiles  []tile // one per configured severity with its count, then Not Defined for unscored drafts (an empty slot when there are none)
 	Bars      boardBars
@@ -93,7 +93,7 @@ func (s *Server) engOverview(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		v.Lists = []teamListView{c, a}
+		v.Lists = []listView{c, a}
 	}
 	p.Overview = v
 	s.render(w, "eng_overview.html", p)

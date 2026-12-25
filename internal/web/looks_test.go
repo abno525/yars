@@ -61,7 +61,7 @@ func TestButtonsOfARowAlike(t *testing.T) {
 	tplHas(t, "login_code.html", `<a class="btn secondary w152" href="/login">Cancel</a>`)
 	tplHas(t, "two_factor_first.html", `<button class="btn secondary w152" form="logout">Log out</button>`)
 	tplHas(t, "export_preview.html", `<a class="btn secondary w160"`)
-	for _, name := range []string{"assets.html", "refs.html", "eng_overview.html", "eng_report.html"} {
+	for _, name := range []string{"assets.html", "refs.html", "lists.html"} {
 		if s := templateText(t, name); strings.Contains(s, `w112" name="op" value="add"`) || !strings.Contains(s, `w96" name="op" value="add"`) {
 			t.Errorf("%s: Add row is not as wide as Edit, whose place it takes", name)
 		}

@@ -14,13 +14,19 @@ import (
 // targetsView is the panel of one scope list (Targets, Out of scope) on the
 // Report tab, and its editor.
 type targetsView struct {
-	List, Title               string // "in", "Targets"
-	Rows                      []store.ScopeTarget
-	Base, Error               string
-	ReadOnly                  bool
-	Broken                    bool // report/scope.yaml does not load: Edit is off
-	Dirty                     bool // the editor's fields are unsaved
-	ViewURL, EditURL, SaveURL string
+	listView
+	list  string // "in"
+	saved []store.ScopeTarget
+}
+
+var targetCols = []listCol{{Key: "target", Head: "Target", Class: "c-target", Mono: true}, {Key: "note", Head: "Note"}}
+
+func targetTexts(rows []store.ScopeTarget) [][]string {
+	var out [][]string
+	for _, t := range rows {
+		out = append(out, []string{t.Target, t.Note})
+	}
+	return out
 }
 
 // targetLists are the lists in the order of the tab and of a report.
@@ -45,9 +51,9 @@ func (s *Server) scopeOf(eng string) (sc store.Scope, broken bool, err error) {
 
 // targetsPanel is the panel of one list of sc.
 func (s *Server) targetsPanel(eng, list string, sc store.Scope, broken bool) targetsView {
-	base := "/e/" + eng + "/report/targets/" + list
-	v := targetsView{List: list, Rows: sc.List(list), Base: store.TargetsHash(sc.List(list)), ReadOnly: s.Store.Archived(eng), Broken: broken,
-		ViewURL: base, EditURL: base + "/edit", SaveURL: base}
+	rows := sc.List(list)
+	v := targetsView{list: list, saved: rows, listView: listView{ID: "targets-" + list, Class: "targets", Cols: targetCols, Rows: targetTexts(rows),
+		Base: store.TargetsHash(rows), ReadOnly: s.Store.Archived(eng), Broken: broken, Draft: true, URL: "/e/" + eng + "/report/targets/" + list}}
 	for _, l := range targetLists {
 		if l.List == list {
 			v.Title = l.Title
@@ -110,13 +116,13 @@ func scopeBroken(w http.ResponseWriter) {
 
 func (s *Server) targetsGet(w http.ResponseWriter, r *http.Request) {
 	if v, ok := s.targetsRef(w, r); ok {
-		s.exec(w, "eng_report.html", "targets_panel", v)
+		s.exec(w, "eng_report.html", "list_panel", v)
 	}
 }
 
 func (s *Server) targetsEdit(w http.ResponseWriter, r *http.Request) {
 	if v, ok := s.targetsEditable(w, r); ok {
-		s.exec(w, "eng_report.html", "targets_editor", v.editor(v.Rows, ""))
+		s.exec(w, "eng_report.html", "list_editor", v.editor(v.saved, ""))
 	}
 }
 
@@ -125,11 +131,11 @@ func (s *Server) targetsEdit(w http.ResponseWriter, r *http.Request) {
 // change.
 func (v targetsView) editor(rows []store.ScopeTarget, msg string) targetsView {
 	clean, err := store.CleanTargets(rows)
-	v.Dirty = msg != "" || err != nil || !slices.Equal(clean, v.Rows)
-	v.Rows, v.Error = rows, msg
+	v.Dirty = msg != "" || err != nil || !slices.Equal(clean, v.saved)
 	if len(rows) == 0 {
-		v.Rows = []store.ScopeTarget{{}}
+		rows = []store.ScopeTarget{{}}
 	}
+	v.Rows, v.Error = targetTexts(rows), msg
 	return v
 }
 
@@ -156,21 +162,21 @@ func (s *Server) targetsPost(w http.ResponseWriter, r *http.Request) {
 	if out, ok := rowOp(rows, r.PostForm.Get("op"), store.MaxTargets); ok {
 		v = v.editor(out, "")
 		v.Base = base // still editing against what was shown
-		s.exec(w, "eng_report.html", "targets_editor", v)
+		s.exec(w, "eng_report.html", "list_editor", v)
 		return
 	}
-	err := s.Store.UpdateTargets(r.PathValue("eng"), v.List, rows, base, auth.UserFrom(r.Context()))
+	err := s.Store.UpdateTargets(r.PathValue("eng"), v.list, rows, base, auth.UserFrom(r.Context()))
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		if v, ok = s.targetsEditable(w, r); ok {
-			s.execStatus(w, http.StatusConflict, "eng_report.html", "targets_editor", v.editor(rows, "The list changed since you read it"))
+			s.execStatus(w, http.StatusConflict, "eng_report.html", "list_editor", v.editor(rows, "The list changed since you read it"))
 		}
 	case errors.Is(err, store.ErrScopeFile):
 		scopeBroken(w)
 	case errors.Is(err, store.ErrInvalidValue):
 		v = v.editor(rows, store.Refusal(err))
 		v.Base = base
-		s.execStatus(w, http.StatusBadRequest, "eng_report.html", "targets_editor", v)
+		s.execStatus(w, http.StatusBadRequest, "eng_report.html", "list_editor", v)
 	case err != nil:
 		s.fail(w, err)
 	default:

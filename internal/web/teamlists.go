@@ -52,15 +52,23 @@ func (s *Server) routesTeamLists(mux *http.ServeMux) {
 	mux.HandleFunc("POST /e/{eng}/accounts", testAccountPanel.post(s))
 }
 
-// teamListView is a teamPanel as the templates draw it.
-type teamListView struct {
-	ID, Title, Class string
+// listView is a panel with a list of rows of text, and its editor, as
+// lists.html draws them: a teamPanel, or a scope list (targetsView).
+type listView struct {
+	ID, Title, Class string // of the panel, and of its table
 	Cols             []listCol
 	Rows             [][]string
 	Base, Error      string
 	ReadOnly         bool
+	Broken           bool   // the list is not read: Edit is off
+	Draft            bool   // the browser keeps a draft; never of personal data
 	Dirty            bool   // the editor's fields are unsaved
 	URL              string // the panel and the save; its editor is URL/edit
+}
+
+// Foot is the foot of the editor.
+func (v listView) Foot() footArgs {
+	return footArgs{Error: v.Error, URL: v.URL, Target: "#" + v.ID, NoDraft: !v.Draft}
 }
 
 func (p teamPanel[T]) texts(rows []T) [][]string {
@@ -72,19 +80,19 @@ func (p teamPanel[T]) texts(rows []T) [][]string {
 }
 
 // view is the panel of the request's engagement, for its user, and its rows.
-func (p teamPanel[T]) view(s *Server, w http.ResponseWriter, r *http.Request) (teamListView, []T, error) {
+func (p teamPanel[T]) view(s *Server, w http.ResponseWriter, r *http.Request) (listView, []T, error) {
 	w.Header().Set("Cache-Control", "no-store")
 	eng := r.PathValue("eng")
 	rows, err := p.rows(s.Store, eng, auth.UserFrom(r.Context()))
 	if err != nil {
-		return teamListView{}, nil, err
+		return listView{}, nil, err
 	}
-	return teamListView{ID: p.id, Title: p.title, Class: p.class, Cols: p.cols, Rows: p.texts(rows), Base: p.list.Hash(rows),
+	return listView{ID: p.id, Title: p.title, Class: p.class, Cols: p.cols, Rows: p.texts(rows), Base: p.list.Hash(rows),
 		ReadOnly: s.Store.Archived(eng), URL: "/e/" + eng + "/" + p.path}, rows, nil
 }
 
 // editable is view for a change: not of an archived engagement.
-func (p teamPanel[T]) editable(s *Server, w http.ResponseWriter, r *http.Request) (teamListView, []T, bool) {
+func (p teamPanel[T]) editable(s *Server, w http.ResponseWriter, r *http.Request) (listView, []T, bool) {
 	v, rows, err := p.view(s, w, r)
 	if err == nil && v.ReadOnly {
 		err = store.ErrArchived
@@ -98,7 +106,7 @@ func (p teamPanel[T]) editable(s *Server, w http.ResponseWriter, r *http.Request
 
 // editor is the editor of v, whose list is saved now, holding rows, with msg on
 // its message line. An empty list opens with one empty row, which is no change.
-func (p teamPanel[T]) editor(v teamListView, saved, rows []T, msg string) teamListView {
+func (p teamPanel[T]) editor(v listView, saved, rows []T, msg string) listView {
 	clean, err := p.list.Clean(rows)
 	v.Dirty = msg != "" || err != nil || !slices.Equal(clean, saved)
 	if len(rows) == 0 {
@@ -128,22 +136,22 @@ func (p teamPanel[T]) get(s *Server) http.HandlerFunc {
 			s.fail(w, err)
 			return
 		}
-		s.exec(w, "eng_overview.html", "teamlist_panel", v)
+		s.exec(w, "eng_overview.html", "list_panel", v)
 	}
 }
 
 func (p teamPanel[T]) edit(s *Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if v, saved, ok := p.editable(s, w, r); ok {
-			s.exec(w, "eng_overview.html", "teamlist_editor", p.editor(v, saved, saved, ""))
+			s.exec(w, "eng_overview.html", "list_editor", p.editor(v, saved, saved, ""))
 		}
 	}
 }
 
 // post edits the rows on the server (rowOp) or saves them, as targetsPost does.
 func (p teamPanel[T]) post(s *Server) http.HandlerFunc {
-	draw := func(w http.ResponseWriter, status int, v teamListView) {
-		s.execStatus(w, status, "eng_overview.html", "teamlist_editor", v)
+	draw := func(w http.ResponseWriter, status int, v listView) {
+		s.execStatus(w, status, "eng_overview.html", "list_editor", v)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		v, saved, ok := p.editable(s, w, r)

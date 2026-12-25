@@ -32,10 +32,29 @@ func TestSharedPiecesAreWrittenOnce(t *testing.T) {
 
 // The editors whose foot is a message, Restore, Cancel and Save draw one piece.
 func TestEditorFootIsWrittenOnce(t *testing.T) {
-	for file, editor := range map[string]string{"assets.html": "assets", "refs.html": "refs", "details.html": "details", "eng_report.html": "targets", "eng_coverage.html": "coverage"} {
+	for file, editor := range map[string]string{"assets.html": "assets", "refs.html": "refs", "details.html": "details", "lists.html": "list", "eng_coverage.html": "coverage"} {
 		ed := between(templateText(t, file), `{{define "`+editor+`_editor"}}`, "</form>")
-		if !strings.Contains(ed, `{{template "editor_foot" (foot .Error .ViewURL `) || strings.Contains(ed, "pfoot") {
+		if !strings.Contains(ed, `{{template "editor_foot" `) || strings.Contains(ed, "pfoot") {
 			t.Errorf("%s draws a foot of its own", file)
+		}
+	}
+}
+
+// Edit in the head of a panel, or the lock in its place, is one piece. CVSS has
+// its own: its button says Calculate when there is no score.
+func TestEditToolIsWrittenOnce(t *testing.T) {
+	files, err := templateFS.ReadDir("templates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		n := strings.Count(templateText(t, f.Name()), `aria-keyshortcuts="E" data-kskip hx-get=`)
+		want := 0
+		if f.Name() == "partials.html" || f.Name() == "cvss.html" {
+			want = 1
+		}
+		if n != want {
+			t.Errorf("%s writes the button %d times, want %d", f.Name(), n, want)
 		}
 	}
 }
