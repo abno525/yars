@@ -132,59 +132,30 @@ func (s *Store) ReportOrder(eng string) (ids []string, base string, err error) {
 // file away: the report goes by severity again. base must be ReportOrder's, else
 // ErrConflict. An order that is there already is no commit.
 func (s *Store) SetReportOrder(eng string, ids []string, base string, u config.User) error {
-	if _, err := s.Engagement(eng); err != nil {
-		return err
-	}
 	if ok, err := s.Sees(u, eng); err != nil || !ok {
 		return cmpErr(err, ErrNotFound)
 	}
-	l := s.engLock(eng)
-	l.Lock()
-	defer l.Unlock()
-	if err := s.writable(eng); err != nil { // under the lock, as Archive
-		return err
-	}
-	rel := orderPath(eng)
-	prev, err := s.readFile(rel)
-	none := errors.Is(err, fs.ErrNotExist)
-	if err != nil && !none {
-		return err
-	}
-	if BodyHash(string(prev)) != base {
-		return ErrConflict
-	}
-	const msg = "report: order of findings"
-	if len(ids) == 0 {
-		if none {
-			return nil
+	return s.editEngFile(eng, orderPath(eng), "report: order of findings", u.GitAuthor(), func(prev []byte) ([]byte, error) {
+		if BodyHash(string(prev)) != base {
+			return nil, ErrConflict
 		}
-		if err := s.root.Remove(rel); err != nil {
-			return err
+		if len(ids) == 0 {
+			return nil, nil
 		}
-		return s.commit(map[string][]byte{rel: prev}, msg, u.GitAuthor(), "")
-	}
-	next, err := orderYAML(ids)
-	if err != nil {
-		return err
-	}
-	refs, err := s.ListFindings(eng)
-	if err != nil {
-		return err
-	}
-	exists := func(id string) bool {
-		return slices.ContainsFunc(refs, func(r FindingRef) bool { return r.F.Meta.ID == id })
-	}
-	if ps := OrderProblems(prev, next, exists); len(ps) > 0 {
-		return fmt.Errorf("%w: %s", ErrInvalidValue, strings.Join(ps, "; "))
-	}
-	if string(next) == string(prev) {
-		return nil
-	}
-	if err := s.root.MkdirAll(path.Dir(rel), 0o700); err != nil {
-		return err
-	}
-	if err := s.writeFile(rel, next); err != nil {
-		return err
-	}
-	return s.commit(map[string][]byte{rel: prev}, msg, u.GitAuthor(), "")
+		next, err := orderYAML(ids)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := s.ListFindings(eng)
+		if err != nil {
+			return nil, err
+		}
+		exists := func(id string) bool {
+			return slices.ContainsFunc(refs, func(r FindingRef) bool { return r.F.Meta.ID == id })
+		}
+		if ps := OrderProblems(prev, next, exists); len(ps) > 0 {
+			return nil, fmt.Errorf("%w: %s", ErrInvalidValue, strings.Join(ps, "; "))
+		}
+		return next, nil
+	})
 }

@@ -75,34 +75,12 @@ func (s *Store) UpdateReportSection(eng, name, body, base string, a gitrepo.Auth
 	if err := finding.ValidateBody(body); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidBody, err)
 	}
-	if _, err := s.Engagement(eng); err != nil {
-		return err
-	}
-	l := s.engLock(eng)
-	l.Lock()
-	defer l.Unlock()
-	if err := s.writable(eng); err != nil { // under the lock, as Archive
-		return err
-	}
-	rel := reportPath(eng, name)
-	prev, err := s.readFile(rel)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if base != "" && BodyHash(string(prev)) != base {
-		return ErrConflict
-	}
-	next := ReportText(body)
-	if string(prev) == next {
-		return nil
-	}
-	if err := s.root.MkdirAll(path.Dir(rel), 0o700); err != nil {
-		return err
-	}
-	if err := s.writeFile(rel, []byte(next)); err != nil {
-		return err
-	}
-	return s.commit(map[string][]byte{rel: prev}, "report: edit "+name, a, "")
+	return s.editEngFile(eng, reportPath(eng, name), "report: edit "+name, a, func(prev []byte) ([]byte, error) {
+		if base != "" && BodyHash(string(prev)) != base {
+			return nil, ErrConflict
+		}
+		return []byte(ReportText(body)), nil
+	})
 }
 
 // RenameReportSections moves report-level text to the new names of renamed
@@ -183,65 +161,45 @@ func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
 		return &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
 	}
 	e.Name, e.Client = strings.TrimSpace(e.Name), strings.TrimSpace(e.Client)
-	if _, err := s.Engagement(e.ID); err != nil {
-		return err
-	}
-	l := s.engLock(e.ID)
-	l.Lock()
-	defer l.Unlock()
-	if err := s.writable(e.ID); err != nil { // under the lock, as Archive
-		return err
-	}
-	// the file as it is now, read under the lock: what is compared, spliced
-	// and put back
-	rel := path.Join(engDir(e.ID), "engagement.yaml")
-	prev, err := s.readFile(rel)
-	if err != nil {
-		return err
-	}
-	cur, err := ParseEngagement(prev)
-	if err != nil {
-		return fmt.Errorf("engagement %s: %w", e.ID, err)
-	}
-	e.Type, e.Source = cur.Type, cur.Source // fixed at creation
-	e.AI = cur.AI                           // its own switch (SetEngagementAI)
-	if e.Testers != cur.Testers {           // one that was pushed stays as it is
-		e.Testers = NameLine(CleanTitle(string(e.Testers)))
-	}
-	if err := CheckEngagement(&cur, e); err != nil {
-		return err
-	}
-	if p := RiskProblem(s.Config(), &cur, e); p != "" {
-		return fmt.Errorf("%w: %s", ErrInvalidValue, p)
-	}
-	next := string(prev)
-	for _, kv := range []struct {
-		key, was, now string
-		always        bool // written also when empty
-	}{{"name", cur.Name, e.Name, true}, {"client", cur.Client, e.Client, true}, {"start", cur.Start, e.Start, false}, {"end", cur.End, e.End, false}, {"brand", cur.Brand, e.Brand, false}, {"risk", string(cur.Risk), string(e.Risk), false}, {"testers", string(cur.Testers), string(e.Testers), false}} {
-		if kv.was == kv.now {
-			continue
+	return s.editEngagement(e.ID, "engagement "+e.ID+": settings", u.GitAuthor(), func(prev string, cur Engagement) (string, error) {
+		e.Type, e.Source = cur.Type, cur.Source // fixed at creation
+		e.AI = cur.AI                           // its own switch (SetEngagementAI)
+		if e.Testers != cur.Testers {           // one that was pushed stays as it is
+			e.Testers = NameLine(CleanTitle(string(e.Testers)))
 		}
-		var v any = kv.now
-		if kv.now == "" && !kv.always {
-			v = nil
+		if err := CheckEngagement(&cur, e); err != nil {
+			return "", err
 		}
-		if next, err = finding.SpliceKey(next, kv.key, v); err != nil {
-			return errUnspliced
+		if p := RiskProblem(s.Config(), &cur, e); p != "" {
+			return "", fmt.Errorf("%w: %s", ErrInvalidValue, p)
 		}
-	}
-	if next == string(prev) {
-		return nil
-	}
-	// the file must read back as the values saved
-	got, err := ParseEngagement([]byte(next))
-	if want := (Engagement{Name: e.Name, Client: e.Client, Type: e.Type, Source: e.Source, Start: e.Start, End: e.End, AI: e.AI, Brand: e.Brand, Risk: e.Risk, Testers: e.Testers}); err != nil || got != want {
-		return errUnspliced
-	}
-	if err := s.writeFile(rel, []byte(next)); err != nil {
-		return err
-	}
-	return s.commit(map[string][]byte{rel: prev}, "engagement "+e.ID+": settings", u.GitAuthor(), "")
+		next := prev
+		for _, kv := range []struct {
+			key, was, now string
+			always        bool // written also when empty
+		}{{"name", cur.Name, e.Name, true}, {"client", cur.Client, e.Client, true}, {"start", cur.Start, e.Start, false}, {"end", cur.End, e.End, false}, {"brand", cur.Brand, e.Brand, false}, {"risk", string(cur.Risk), string(e.Risk), false}, {"testers", string(cur.Testers), string(e.Testers), false}} {
+			if kv.was == kv.now {
+				continue
+			}
+			var v any = kv.now
+			if kv.now == "" && !kv.always {
+				v = nil
+			}
+			var err error
+			if next, err = finding.SpliceKey(next, kv.key, v); err != nil {
+				return "", errUnspliced
+			}
+		}
+		if next == prev {
+			return prev, nil
+		}
+		// the file must read back as the values saved
+		got, err := ParseEngagement([]byte(next))
+		if want := (Engagement{Name: e.Name, Client: e.Client, Type: e.Type, Source: e.Source, Start: e.Start, End: e.End, AI: e.AI, Brand: e.Brand, Risk: e.Risk, Testers: e.Testers}); err != nil || got != want {
+			return "", errUnspliced
+		}
+		return next, nil
+	})
 }
 
 // SetEngagementAI turns AI on or off for engagement id (directors): the ai
@@ -253,53 +211,34 @@ func (s *Store) SetEngagementAI(id string, on bool, u config.User) error {
 	if !workflow.AtLeast(s.In(u, id), "director") {
 		return &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
 	}
-	if _, err := s.Engagement(id); err != nil {
-		return err
-	}
-	l := s.engLock(id)
-	l.Lock()
-	defer l.Unlock()
-	if err := s.writable(id); err != nil {
-		return err
-	}
-	rel := path.Join(engDir(id), "engagement.yaml")
-	prev, err := s.readFile(rel)
-	if err != nil {
-		return err
-	}
-	cur, err := ParseEngagement(prev)
-	if err != nil {
-		return fmt.Errorf("engagement %s: %w", id, err)
-	}
-	if cur.AIOff() == !on && (cur.AI == "" || cur.AI == "on" || cur.AI == "off") {
-		return nil
-	}
 	var v any // on: no key
 	word := "on"
 	if !on {
 		v, word = "off", "off"
 	}
-	next, err := finding.SpliceKey(string(prev), "ai", v)
-	if err != nil {
-		return errUnspliced
-	}
-	// the file must read back as the switch set, with every other value kept
-	want := cur
-	want.AI = ""
-	if !on {
-		want.AI = "off"
-	}
-	if got, err := ParseEngagement([]byte(next)); err != nil || got != want {
-		return errUnspliced
-	}
-	if err := s.writeFile(rel, []byte(next)); err != nil {
+	changed := false
+	err := s.editEngagement(id, "engagement "+id+": AI "+word, u.GitAuthor(), func(prev string, cur Engagement) (string, error) {
+		if cur.AIOff() == !on && (cur.AI == "" || cur.AI == "on" || cur.AI == "off") {
+			return prev, nil
+		}
+		changed = true
+		next, err := finding.SpliceKey(prev, "ai", v)
+		if err != nil {
+			return "", errUnspliced
+		}
+		// the file must read back as the switch set, with every other value kept
+		want := cur
+		want.AI = ""
+		if !on {
+			want.AI = "off"
+		}
+		if got, err := ParseEngagement([]byte(next)); err != nil || got != want {
+			return "", errUnspliced
+		}
+		return next, nil
+	})
+	if err != nil || !changed || s.db == nil {
 		return err
-	}
-	if err := s.commit(map[string][]byte{rel: prev}, "engagement "+id+": AI "+word, u.GitAuthor(), ""); err != nil {
-		return err
-	}
-	if s.db == nil {
-		return nil
 	}
 	return s.db.Audit(u.Username, "eng.ai", id, word)
 }
