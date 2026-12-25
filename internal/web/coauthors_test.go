@@ -68,7 +68,7 @@ func TestCoAuthorsForm(t *testing.T) {
 				t.Errorf("%s: %s is offered", u, not)
 			}
 		}
-		if !strings.Contains(wf, "<h3>Reviewers</h3>") || strings.Count(wf, `<div class="picker">`) != 1 || strings.Contains(wf, `name="reviewer" value="pen2"`) {
+		if !strings.Contains(wf, "<h3>Reviewers</h3>") || strings.Count(wf, `<div class="picker wide">`) != 1 || strings.Contains(wf, `name="reviewer" value="pen2"`) {
 			t.Errorf("%s: the reviewers' form:\n%s", u, wf)
 		}
 	}

@@ -452,6 +452,7 @@ table.kv { width: 100%; border-collapse: collapse; }
 #findings { display: flex; flex-direction: column; gap: 16px; }
 .filters { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fsearch { margin: 0; flex: none; }
+.ffound { margin-left: auto; }
 /* status segments 112 each beside the 360 search (at 1440), as the team board's; narrower windows shrink them first */
 .seg.fseg { flex: 0 1 auto; min-width: 0; }
 .seg.fseg > a { --seg-w: 112px; flex: 0 1 112px; min-width: 0; white-space: nowrap; overflow: hidden; }
@@ -480,6 +481,8 @@ table.kv { width: 100%; border-collapse: collapse; }
 /* a severity set over the CVSS rating: the wider border comes out of the padding, so the tag keeps its box */
 .sevpill .tag.over { padding: 0 5px; border: 2px dashed var(--ink); background-clip: padding-box; }
 .meta .by { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* "by a · found by b": the dot has a word's space on both sides */
+.meta .by + .by { margin-left: -4px; }
 /* an author and the number of co-authors: a long name is cut, the number never */
 .names { display: flex; gap: 4px; min-width: 0; }
 .names > .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -685,9 +688,18 @@ progress::-moz-progress-bar { background: var(--accent); }
 .picker { width: 320px; }
 .picker form { margin: 0; }
 .picker h3 { height: 36px; padding: 0 16px; display: flex; align-items: center; border-bottom: 1px solid var(--line-soft); font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-/* the reviewers and under them the co-authors: four rows each */
-.picker form + form { border-top: 1px solid var(--line); }
-.picker form:not(:only-child) .picklist { max-height: 176px; }
+/* who reviews, wrote and found it, and Hand over: two columns, four rows each.
+   A gap of 1px on the line's colour rules them off */
+.picker.wide { width: 641px; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); }
+.picker.wide form { min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
+.picker.wide form:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.picker.wide .picklist { height: 176px; }
+.picker.wide .pickfoot { margin-top: auto; }
+.handto { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.handto label { min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.handto label.check { flex-direction: row; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; }
+.handto label.check input { margin-right: 4px; }
+.handto label.check .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* the finding's More menu (Rename, Merge into, Save as template) under its 40 px button */
 .pop.more > .poplist { top: 48px; }
 .pop.more[open] > summary { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -1780,6 +1792,8 @@ a.etab:hover { color: var(--ink); background: var(--panel); }
 .newf { display: flex; flex-direction: column; gap: 16px; }
 .newgrid { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 24px; align-items: start; }
 .newmain, .newside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.titlefound { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 12px; }
+.titlefound select { height: 40px; }
 input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--accent); }
 .tplbar { padding: 12px 16px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid var(--line); }
 .seg.tplmode > label > span { --seg-w: 120px; }
@@ -2231,9 +2245,9 @@ button.noteopen:focus-visible { outline: 2px solid var(--accent); outline-offset
 .notetable .tag { width: 152px; }
 .notetable .tag.tok { width: 64px; margin-left: 8px; }
 .tag.nev-returned, .tag.nev-webhook, .tag.nev-access { background: var(--red); color: var(--bg); }
-.tag.nev-review, .tag.nev-retest { background: var(--verification); color: var(--on-fill); }
+.tag.nev-review, .tag.nev-retest, .tag.nev-handed_over { background: var(--verification); color: var(--on-fill); }
 .tag.nev-reply, .tag.nev-thread { background: var(--navy-600); color: var(--on-fill); }
-.tag.nev-approved, .tag.nev-reported { background: var(--green); color: var(--bg); }
+.tag.nev-approved, .tag.nev-reported, .tag.nev-credited { background: var(--green); color: var(--bg); }
 .tag.nev-signed_off { background: var(--signed-off); color: var(--on-pale); }
 .tag.nev-reverted, .tag.nev-taken_back { background: var(--accent); color: var(--on-accent); }
 .tag.nev-unassigned, .tag.nev-withdrawn { background: var(--accent); color: var(--on-accent); }
@@ -2470,6 +2484,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .tbmenu > button:disabled { color: var(--off-fg); cursor: default; }
 .tbdlg { width: 360px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .tbdlg label { display: flex; flex-direction: column; gap: 6px; }
+.tbdlg select { width: 100%; }
 .tbdlg input[name=reason] { width: 100%; height: 32px; font-size: 14px; }
 .tbdlg .acts { display: flex; justify-content: flex-end; }
 

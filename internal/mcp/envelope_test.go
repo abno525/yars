@@ -149,10 +149,12 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 		{tool: "transition", args: func() map[string]any {
 			return with(map[string]any{"action": "withdraw", "reason": "duplicate", "withdraw_type": "other"})
 		}},
-		{tool: "move_finding", args: func() map[string]any {
+		{tool: "hand_over", args: func() map[string]any {
 			f.status("F-001", "draft")
-			return f001("to", "beta")
+			f.accounts(dora)
+			return f001("to", "dora")
 		}, user: dora},
+		{tool: "move_finding", args: func() map[string]any { return f001("to", "beta") }, user: dora},
 	}
 	seen := map[string]bool{}
 	for _, c := range calls {

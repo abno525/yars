@@ -233,7 +233,7 @@ func TestMakeFindingAsNewFinding(t *testing.T) {
 	if len(after) != len(before) || got.Finding != "" || got.Pending || got.State != "info" {
 		t.Fatalf("the lead after the refusal: %+v, %d findings (were %d)", got, len(after), len(before))
 	}
-	if b := e.do(t, "bob", "GET", "/e/acme/board?n="+store.NoteID(bidi.Num), nil, nil).Body.String(); !strings.Contains(b, `<button class="btn primary sm w136" aria-keyshortcuts="M">Make finding</button>`) {
+	if b := e.do(t, "bob", "GET", "/e/acme/board?n="+store.NoteID(bidi.Num), nil, nil).Body.String(); !strings.Contains(b, `<summary class="btn primary sm w136" aria-keyshortcuts="M">Make finding</summary>`) {
 		t.Fatal("Make finding is not offered again")
 	}
 	// a finding without a lead: the slot, empty

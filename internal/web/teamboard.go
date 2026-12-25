@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -103,6 +104,7 @@ type leadView struct {
 	SevLabel            string
 	Finding, FindingURL string
 	CanMake, CanDismiss bool
+	Writers             []string // who can write the finding, the viewer first; none when that is the viewer alone
 	CanMove, ReadOnly   bool
 	Moves               []option // Value = state, Label
 	Severity            string
@@ -318,6 +320,12 @@ func (s *Server) teamBoardFor(u config.User, eng string, q boardQuery, sel int) 
 		}
 		if v.Sel, err = s.leadViewOf(n, q, v.ReadOnly); err != nil {
 			return v, err
+		}
+		if v.Sel.CanMake {
+			_, team := s.enabledNames(eng)
+			if team = slices.DeleteFunc(team, func(n string) bool { return n == u.Username }); len(team) > 0 {
+				v.Sel.Writers = append([]string{u.Username}, team...)
+			}
 		}
 		// the edit form takes the thread's place, for a lead that can change
 		if q.Edit && v.Sel.EditURL != "" {
@@ -670,7 +678,7 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		err = s.Store.SetNoteSeverity(eng, num, r.FormValue("severity"), u)
 	case "finding":
 		answer := scanWait(w) // a scan issue's lead can wait for another's drafts
-		_, err = s.Store.MakeFinding(eng, num, u)
+		_, err = s.Store.MakeFindingFor(eng, num, r.FormValue("writer"), u)
 		answer()
 	case "edit":
 		err = s.Store.EditNote(eng, num, r.FormValue("base"), r.FormValue("title"), r.FormValue("host"), u)

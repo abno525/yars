@@ -487,7 +487,7 @@ const onClone = " On a local clone (yars mcp) the status is unknown: workflow st
 // readFindingRest is what read_finding gives besides the workflow state, as
 // both workflows word it. The numbers are maxOpenThreads and
 // maxThreadReplies.
-const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, tracker (the Jira issues it was sent to, the latest first: destination, key, url, category (new, indeterminate, done, unknown, or notfound: the issue is gone or not visible to the server), read (when the server read it) and, under untrusted, status; it says nothing about the finding's own status), and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only. So is template.dismissed, and template.updated counts no dismissal there. tracker is empty there." + theirNote
+const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), found_by (who found it, when that is not the author alone: credit, no rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, tracker (the Jira issues it was sent to, the latest first: destination, key, url, category (new, indeterminate, done, unknown, or notfound: the issue is gone or not visible to the server), read (when the server read it) and, under untrusted, status; it says nothing about the finding's own status), and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only. So is template.dismissed, and template.updated counts no dismissal there. tracker is empty there." + theirNote
 
 // retestOutcome is how a finished retest of a finding ended: the copy and its
 // result.
@@ -594,9 +594,10 @@ var coreTools = []tool{
 			}
 			return listPage(a, out)
 		}},
-	{name: "list_findings", readOnly: true, untrusted: true, desc: "List the findings of an engagement, optionally filtered by status or severity or searched (q), most severe first, a page at a time." + onClone + " The status filter is refused there, and withdrawn findings are in the list." + theirNote,
+	{name: "list_findings", readOnly: true, untrusted: true, desc: "List the findings of an engagement, optionally filtered by status, severity or finder or searched (q), most severe first, a page at a time." + onClone + " The status filter is refused there, and withdrawn findings are in the list." + theirNote,
 		required: []param{pEng}, optional: []param{{"status", "one of draft, verification, complete, reported, withdrawn (withdrawn findings are listed only with this filter)"}, {"severity", "one of the configured severities (by default critical, high, medium, low, info)"},
-			{"q", "search: the findings whose ID (as written: F-002), title, an asset's host or URL, or CWE, OWASP or CVE ID holds this text, in any case"}, pLimit, pCursor},
+			{"q", "search: the findings whose ID (as written: F-002), title, an asset's host or URL, or CWE, OWASP or CVE ID holds this text, in any case"},
+			{"found_by", "a username: the findings this person found; one without found_by was found by its author"}, pLimit, pCursor},
 		simple: &toolText{params: map[string]string{"status": "one of draft, complete, reported, withdrawn (withdrawn findings are listed only with this filter)"}},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			if err := a.need("engagement"); err != nil {
@@ -620,7 +621,7 @@ var coreTools = []tool{
 			if clone && a.str("status") != "" {
 				return "", store.ErrNoDB
 			}
-			rows, err := s.Index.Rows(index.Query{EngID: a.str("engagement"), Status: a.str("status"), Severity: a.str("severity"), Text: strings.TrimSpace(a.str("q")), Sort: "severity"})
+			rows, err := s.Index.Rows(index.Query{EngID: a.str("engagement"), Status: a.str("status"), Severity: a.str("severity"), Finder: strings.TrimSpace(a.str("found_by")), Text: strings.TrimSpace(a.str("q")), Sort: "severity"})
 			if err != nil {
 				return "", err
 			}
@@ -632,6 +633,7 @@ var coreTools = []tool{
 				Score        string   `json:"cvss_score,omitempty"`
 				Author       string   `json:"author"`
 				CoAuthors    []string `json:"co_authors,omitempty"` // usernames only
+				FoundBy      []string `json:"found_by,omitempty"`   // the same
 				Reviewers    []string `json:"reviewers,omitempty"`
 				OpenThreads  int      `json:"open_threads,omitempty"`
 				RetestResult string   `json:"retest_result,omitempty"`
@@ -642,7 +644,7 @@ var coreTools = []tool{
 			}
 			out := []row{}
 			for _, r := range rows {
-				x := row{ID: r.ID, Dir: r.Dir, Status: r.Status, Severity: r.Severity, Score: r.Score, Author: r.Author, CoAuthors: r.CoAuthors, Reviewers: r.Reviewers,
+				x := row{ID: r.ID, Dir: r.Dir, Status: r.Status, Severity: r.Severity, Score: r.Score, Author: r.Author, CoAuthors: r.CoAuthors, FoundBy: r.Finders, Reviewers: r.Reviewers,
 					OpenThreads: r.OpenThreads, RetestResult: r.RetestResult}
 				x.Theirs.Title = r.Title
 				if r.Meta.Withdrawn != nil {
@@ -751,6 +753,7 @@ var coreTools = []tool{
 				ID          string             `json:"id"`
 				Author      string             `json:"author"`
 				CoAuthors   []string           `json:"co_authors,omitempty"` // usernames only
+				FoundBy     []string           `json:"found_by,omitempty"`   // the same
 				Severity    string             `json:"severity"`
 				Rating      string             `json:"cvss_rating,omitempty"` // the severity of a valid vector
 				CVSS        string             `json:"cvss"`
@@ -772,7 +775,7 @@ var coreTools = []tool{
 				Allowed     []workflow.Allowed `json:"allowed_actions"`
 				Tracker     []trackerIssue     `json:"tracker"`
 				Theirs      theirs             `json:"untrusted"`
-			}{Engagement: ref.EngID, Dir: ref.Dir, ID: m.ID, Author: m.Author, CoAuthors: m.CoAuthorNames(), Severity: m.Severity, Rating: rating, CVSS: m.CVSS,
+			}{Engagement: ref.EngID, Dir: ref.Dir, ID: m.ID, Author: m.Author, CoAuthors: m.CoAuthorNames(), FoundBy: m.FinderNames(), Severity: m.Severity, Rating: rating, CVSS: m.CVSS,
 				Refs: append([]refs.Ref{}, known...), RefsBase: store.ReferencesHash(m), State: st, Hash: ref.Full, CVSSBase: store.CVSSHash(ref.F.Meta),
 				DetailsBase: store.DetailsHash(ref.F.Meta), AssetsBase: store.AssetsHash(ref.F.Meta),
 				CanEdit: workflow.CanEdit(u, ref.F.Meta), Threads: []thread{}, Violations: []violation{}, Bases: s.fieldBases(ref.F.Meta),
@@ -887,16 +890,16 @@ var coreTools = []tool{
 			return listPage(a, out)
 		}},
 	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS, details and references). The template's placeholders are filled once: {{host}} and {{url}} from host and url, which are the finding's first affected asset too, {{client}}, {{engagement}} and {{title}} from the engagement and the title. One without a value stays in the text and must be replaced there before the finding can go on from draft (allowed_actions of read_finding names it). On a local clone (yars mcp) the template is taken as last committed there, without edits that are not committed. Pass idempotency_key so that a retry after a lost answer makes no second finding.",
-		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}, {"host", "affected host, for {{host}} (with template only)"}, {"url", "affected URL with its scheme, for {{url}} (with template only)"}, pKey},
+		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}, {"host", "affected host, for {{host}} (with template only)"}, {"url", "affected URL with its scheme, for {{url}} (with template only)"}, {"found_by", "comma-separated usernames of who found it, when that is not you alone"}, pKey},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			if err := a.need("engagement", "title"); err != nil {
 				return "", err
 			}
 			var ref store.FindingRef
 			var err error
-			fill := store.TemplateFill{Host: a.str("host"), URL: a.str("url")}
+			fill, finders := store.TemplateFill{Host: a.str("host"), URL: a.str("url")}, usernames(a.str("found_by"))
 			if slug := a.str("template"); slug != "" {
-				ref, err = s.Store.CreateFindingFilled(a.str("engagement"), a.str("title"), slug, fill, u.GitAuthor())
+				ref, err = s.Store.CreateFindingFound(a.str("engagement"), a.str("title"), slug, fill, finders, u.GitAuthor())
 				var sec *store.SectionError
 				if errors.As(err, &sec) && !s.ownSection(sec.Name) { // a pushed template's heading
 					return "", refusal{"invalid", store.ErrInvalidBody.Error() + ": " + sec.Err.Error(), sec.Name}
@@ -909,7 +912,7 @@ var coreTools = []tool{
 			} else if fill != (store.TemplateFill{}) {
 				return "", refuse("invalid", "host and url need template")
 			} else {
-				ref, err = s.Store.CreateFinding(a.str("engagement"), a.str("title"), u.GitAuthor())
+				ref, err = s.Store.CreateFindingFound(a.str("engagement"), a.str("title"), "", fill, finders, u.GitAuthor())
 			}
 			if err != nil {
 				return "", err
@@ -951,11 +954,11 @@ var coreTools = []tool{
 			}
 			return okMsg("updated " + a.str("section"))
 		}},
-	{name: "set_field", action: "edit", destructive: true, desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (a base vector in cvss_version of get_config, or in the version the finding's vector has; empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), reviewers (comma-separated usernames; replaces the whole list, so a reviewer who is not the author or a director must include the current names and cannot add themselves; with base, the list's field_bases entry, it is refused when the list changed since, so nobody added meanwhile is dropped), co_authors (comma-separated usernames; replaces the whole list, empty to clear; the author or a director, in draft or verification; a co-author has the author's rights and cannot review), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none), references (the whole list of CWE, OWASP and CVE IDs as JSON: [\"CWE-89\",\"A03:2021\",\"CVE-2024-3094\"], [] to clear). Use transition for status.",
+	{name: "set_field", action: "edit", destructive: true, desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (a base vector in cvss_version of get_config, or in the version the finding's vector has; empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), reviewers (comma-separated usernames; replaces the whole list, so a reviewer who is not the author or a director must include the current names and cannot add themselves; with base, the list's field_bases entry, it is refused when the list changed since, so nobody added meanwhile is dropped), co_authors (comma-separated usernames; replaces the whole list, empty to clear; the author or a director, in draft or verification; a co-author has the author's rights and cannot review), found_by (comma-separated usernames of who found it, enabled accounts, on the team or not; replaces the whole list, empty to clear: then the author found it; the author or a director, in draft or verification; credit only, no rights), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none), references (the whole list of CWE, OWASP and CVE IDs as JSON: [\"CWE-89\",\"A03:2021\",\"CVE-2024-3094\"], [] to clear). Use transition for status.",
 		required: []param{pEng, pFinding, {"field", "field name"}, {"value", "new value"}},
-		optional: []param{{"base", "the field's entry in field_bases from read_finding (title, severity, co_authors, retest_result, details.*, cvss, cvss_reason.*: refused only if that one field changed since; each of these set_field answers gives the field's new base; after cvss, one base for the vector, every reason and the severity), or cvss_base, details_base, assets_base (assets) or references_base (references); refuses the edit if it changed since you read it"},
+		optional: []param{{"base", "the field's entry in field_bases from read_finding (title, severity, co_authors, found_by, retest_result, details.*, cvss, cvss_reason.*: refused only if that one field changed since; each of these set_field answers gives the field's new base; after cvss, one base for the vector, every reason and the severity), or cvss_base, details_base, assets_base (assets) or references_base (references); refuses the edit if it changed since you read it"},
 			{"reason", "severity only: why it differs from the CVSS rating; required then"}},
-		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (a base vector in cvss_version of get_config, or in the version the finding's vector has; empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), co_authors (comma-separated usernames; replaces the whole list, empty to clear; only in draft), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none), references (the whole list of CWE, OWASP and CVE IDs as JSON: [\"CWE-89\",\"A03:2021\",\"CVE-2024-3094\"], [] to clear). Use transition for status."},
+		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (a base vector in cvss_version of get_config, or in the version the finding's vector has; empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), co_authors (comma-separated usernames; replaces the whole list, empty to clear; only in draft), found_by (comma-separated usernames of who found it, enabled accounts; replaces the whole list, empty to clear: then the author found it; only in draft; credit only), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none), references (the whole list of CWE, OWASP and CVE IDs as JSON: [\"CWE-89\",\"A03:2021\",\"CVE-2024-3094\"], [] to clear). Use transition for status."},
 		run:    setField},
 	{name: "transition", action: "status", destructive: true, serverOnly: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (a director or a lead of the engagement, after a sign-off by an assigned reviewer other than them; an author of the finding needs one from a reviewer who is no author: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason and withdraw_type; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
 		required: []param{pEng, pFinding, {"action", "submit | return | clear | sign_off | approve | reopen | report | unreport | revert | withdraw | revise | take_back"}},
@@ -1274,7 +1277,7 @@ var toolByName = func() map[string]tool {
 
 // fieldBases are the per-row bases of set_field, by field name: each
 // configured details row, cvss and each cvss_reason, the reviewer list, the
-// co-authors, the title, the severity and a retest finding's result. An edit
+// co-authors, the finders, the title, the severity and a retest finding's result. An edit
 // is refused only when its own row changed since it was read. A row a pushed
 // file has and the configuration does not name has no base: set_field does not
 // take it, and its name is the pusher's text (it is in untrusted.details).
@@ -1288,6 +1291,7 @@ func (s *Server) fieldBases(m finding.Meta) map[string]string {
 		out["reviewers"] = store.ReviewersHash(m)
 	}
 	out["title"], out["severity"], out["co_authors"] = store.TitleHash(m), store.SeverityHash(m), store.CoAuthorsHash(m)
+	out["found_by"] = store.FindersHash(m)
 	// a retest finding's result: the server knows which are copies, a clone
 	// takes one whose file has a result for a copy
 	if m.Retest != nil || s.Store.DB() == nil && m.RetestResult != "" {
@@ -1384,7 +1388,7 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 	field, value, base := a.str("field"), a.str("value"), a.str("base")
 	st, eng, dir := s.Store, ref.EngID, ref.Dir
 	// own: the base of a field that is one value (title, severity, reviewers,
-	// co_authors, retest_result), its field_bases entry. A group's token (details_base,
+	// co_authors, found_by, retest_result), its field_bases entry. A group's token (details_base,
 	// cvss_base, sent with every edit) holds no entry for these: not checked.
 	// The token a cvss edit answers holds the severity's.
 	own := base
@@ -1469,11 +1473,14 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 		if err == nil {
 			return okBase("set "+field, nb[row])
 		}
-	case field == "co_authors":
+	case field == "co_authors" || field == "found_by":
 		names := usernames(value)
-		err = st.SetCoAuthors(eng, dir, own, names, u)
-		if err == nil {
-			return okBase("set co_authors", store.CoAuthorsHash(finding.Meta{CoAuthors: names}))
+		set, nb := st.SetCoAuthors, store.CoAuthorsHash(finding.Meta{CoAuthors: names})
+		if field == "found_by" {
+			set, nb = st.SetFinders, store.FindersHash(finding.Meta{FoundBy: names})
+		}
+		if err = set(eng, dir, own, names, u); err == nil {
+			return okBase("set "+field, nb)
 		}
 		var d *workflow.Denied
 		if errors.Is(err, store.ErrInvalidValue) && errors.As(err, &d) {

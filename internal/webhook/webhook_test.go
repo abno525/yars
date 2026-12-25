@@ -130,8 +130,8 @@ func TestUpdatedPayload(t *testing.T) {
 func TestPayloadCoAuthors(t *testing.T) {
 	s, _, _ := newService(t)
 	e := returned()
-	e.CoAuthors = []string{"eve", "bob"}
-	const want = `"author":"pen1","co_authors":["eve","bob"]`
+	e.CoAuthors, e.Finders = []string{"eve", "bob"}, []string{"zoe"}
+	const want = `"author":"pen1","co_authors":["eve","bob"],"found_by":["zoe"]`
 	full := s.Payload(e)
 	if !strings.Contains(string(full), want) {
 		t.Errorf("full: %s", full)
@@ -143,7 +143,7 @@ func TestPayloadCoAuthors(t *testing.T) {
 	if meta, _ := json.Marshal(p.meta("https://yars.example.com")); !strings.Contains(string(meta), want) {
 		t.Errorf("metadata: %s", meta)
 	}
-	if b := s.Payload(returned()); strings.Contains(string(b), "co_authors") {
+	if b := s.Payload(returned()); strings.Contains(string(b), "co_authors") || strings.Contains(string(b), "found_by") {
 		t.Errorf("without one: %s", b)
 	}
 }

@@ -684,8 +684,8 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 // Merge moves finding src into dst as u (a director): src's sections are
 // appended to dst's under a "### Merged from <ID>" heading, its assets
 // and its references are added to dst's, its attachments are copied (renamed when dst has one of
-// the same name), its authors become co-authors of dst (mergeAuthors), all in
-// one commit. src is withdrawn first, as a duplicate
+// the same name), its authors become co-authors of dst (mergeAuthors) and its
+// finders dst's (mergeFinders), all in one commit. src is withdrawn first, as a duplicate
 // of dst with the reason "merged into <dst ID>", so a second merge of it is
 // refused, and so is one into a dst that was withdrawn meanwhile or has
 // src's ID; when the commit fails its state is put back. Placeholders left in
@@ -918,6 +918,9 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 			}
 		}
 		if err := mergeReferences(f, sr.F.Meta); err != nil {
+			return nil, "", err
+		}
+		if err := mergeFinders(f, sr.F.Meta); err != nil {
 			return nil, "", err
 		}
 		if err := mergeAuthors(f, sr.F.Meta); err != nil {

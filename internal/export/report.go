@@ -109,11 +109,14 @@ func (in Input) period() string {
 	return strings.Trim(in.Brand.date(e.Start)+" – "+in.Brand.date(e.End), " –")
 }
 
-// testers are the findings' authors and co-authors, each once, sorted.
+// testers are the findings' authors, co-authors and finders, each once, sorted.
 func (in Input) testers() []string {
 	var out []string
 	for _, f := range in.Findings {
 		out = append(out, f.Meta.Authors()...)
+		if f.Meta.Retest == nil { // who found a copied one tested its source
+			out = append(out, f.Meta.FinderNames()...)
+		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out)

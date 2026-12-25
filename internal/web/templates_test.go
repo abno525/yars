@@ -247,6 +247,9 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	if err := st.SetCoAuthors("acme", fdir, "", []string{"dora"}, wAlice); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SetFinders("acme", fdir, "", []string{"bob"}, wAlice); err != nil {
+		t.Fatal(err)
+	}
 	// the finding page offers it to every account
 	for _, u := range []string{"alice", "bob"} {
 		if b := e.do(t, u, "GET", fshort, nil, nil).Body.String(); !strings.Contains(b, `href="`+fshort+`/template"`) {
@@ -269,7 +272,7 @@ func TestSaveFindingAsTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d, _ := tp.F.Section("Description"); !strings.Contains(d, "builds SQL") || tp.F.Meta.Severity != "high" || len(tp.F.Meta.Details) != 0 || tp.F.Meta.ID != "" || tp.F.Meta.Author != "" || strings.Contains(string(tp.F.Bytes()), "co_authors") {
+	if d, _ := tp.F.Section("Description"); !strings.Contains(d, "builds SQL") || tp.F.Meta.Severity != "high" || len(tp.F.Meta.Details) != 0 || tp.F.Meta.ID != "" || tp.F.Meta.Author != "" || strings.Contains(string(tp.F.Bytes()), "co_authors") || strings.Contains(string(tp.F.Bytes()), "found_by") {
 		t.Fatalf("template %+v", tp.F.Meta)
 	}
 	// an existing name is refused

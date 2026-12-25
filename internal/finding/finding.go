@@ -50,6 +50,10 @@ type Meta struct {
 	// coAuthorsRaw is that value as read when it is more than names (nil: it
 	// is not); encodeMeta writes it.
 	coAuthorsRaw any
+	// FoundBy credits who found it when the author did not; as CoAuthors, any
+	// text: ask FinderNames. foundByRaw is as coAuthorsRaw.
+	FoundBy    Names `yaml:"found_by,omitempty"`
+	foundByRaw any
 	// CVSSReasons explains CVSS metric values, keyed by metric (e.g. "AC"):
 	// any metric may have one, a non-standard value needs one.
 	CVSSReasons map[string]string `yaml:"cvss_reasons,omitempty"`
@@ -109,7 +113,8 @@ func (m *Meta) UnmarshalYAML(n *yaml.Node) error {
 	if err := n.Decode((*plain)(m)); err != nil {
 		return err
 	}
-	m.coAuthorsRaw = rawCoAuthors(n, m.CoAuthors)
+	m.coAuthorsRaw = rawNames(n, "co_authors", m.CoAuthors)
+	m.foundByRaw = rawNames(n, "found_by", m.FoundBy)
 	return nil
 }
 
@@ -491,7 +496,7 @@ func encodeMeta(m *Meta) string {
 	var out bytes.Buffer
 	enc := yaml.NewEncoder(&out)
 	enc.SetIndent(4)
-	_ = enc.Encode(m.withRawCoAuthors())
+	_ = enc.Encode(m.withRawNames())
 	_ = enc.Close()
 	return out.String()
 }

@@ -116,14 +116,22 @@ func CheckAssets(list []finding.Asset) error {
 	return err
 }
 
-// MaxCoAuthors is the most co-authors a finding names.
+// MaxCoAuthors is the most co-authors a finding names, and the most finders.
 const MaxCoAuthors = 8
 
 // CheckCoAuthors checks the form of a co-author list: at most MaxCoAuthors
 // usernames, none twice, not the author.
 func CheckCoAuthors(author string, names []string) error {
+	return checkNames("co_authors", author, names)
+}
+
+// CheckFinders is CheckCoAuthors for found_by, which may name the author.
+func CheckFinders(names []string) error { return checkNames("found_by", "", names) }
+
+// checkNames checks the list under key; author is who it must not name.
+func checkNames(key, author string, names []string) error {
 	if len(names) > MaxCoAuthors {
-		return fmt.Errorf("%w: co_authors takes at most %d names", ErrInvalidValue, MaxCoAuthors)
+		return fmt.Errorf("%w: %s takes at most %d names", ErrInvalidValue, key, MaxCoAuthors)
 	}
 	for i, n := range names {
 		switch {
@@ -131,18 +139,18 @@ func CheckCoAuthors(author string, names []string) error {
 			if r := []rune(n); len(r) > 40 { // it can be any text
 				n = string(r[:40]) + "…"
 			}
-			return fmt.Errorf("%w: co_authors: %q is not a username", ErrInvalidValue, n)
+			return fmt.Errorf("%w: %s: %q is not a username", ErrInvalidValue, key, n)
 		case slices.Contains(names[:i], n):
-			return fmt.Errorf("%w: co_authors names %s twice", ErrInvalidValue, n)
+			return fmt.Errorf("%w: %s names %s twice", ErrInvalidValue, key, n)
 		case n == author:
-			return fmt.Errorf("%w: co_authors names the author", ErrInvalidValue)
+			return fmt.Errorf("%w: %s names the author", ErrInvalidValue, key)
 		}
 	}
 	return nil
 }
 
-// SameCoAuthors reports whether two lists name the same people, in any order.
-func SameCoAuthors(a, b []string) bool {
+// SameNames reports whether two lists name the same people, in any order.
+func SameNames(a, b []string) bool {
 	set := func(names []string) []string { return slices.Compact(slices.Sorted(slices.Values(names))) }
 	return slices.Equal(set(a), set(b))
 }
@@ -218,12 +226,20 @@ func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []str
 	if old == nil || n.Title != o.Title {
 		add(ValidTitle(n.Title))
 	}
-	if !SameCoAuthors(n.CoAuthors, o.CoAuthors) {
+	if !SameNames(n.CoAuthors, o.CoAuthors) {
 		switch {
 		case !tpl:
 			add(CheckCoAuthors(n.Author, n.CoAuthors))
 		case len(n.CoAuthors) > 0:
 			ps = append(ps, "a template takes no co_authors; remove it")
+		}
+	}
+	if !SameNames(n.FoundBy, o.FoundBy) {
+		switch {
+		case !tpl:
+			add(CheckFinders(n.FoundBy))
+		case len(n.FoundBy) > 0:
+			ps = append(ps, "a template takes no found_by; remove it")
 		}
 	}
 	cvssChanged := old == nil || n.CVSS != o.CVSS

@@ -188,15 +188,15 @@ func TestTestersLine(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.Testers = c.typed
-		if got, err := s.Testers(e, c.authors); err != nil || got != c.want {
+		if got, err := s.Testers(e, c.authors, nil); err != nil || got != c.want {
 			t.Errorf("%s: %q %v, want %q", c.what, got, err, c.want)
 		}
 	}
 	s.db.Close()
-	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"alice"}); err == nil {
+	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"alice"}, nil); err == nil {
 		t.Errorf("a team that cannot be read: %q", got)
 	}
-	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest", Testers: "Carol"}, nil); err != nil || got != "Carol" {
+	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest", Testers: "Carol"}, nil, nil); err != nil || got != "Carol" {
 		t.Errorf("a typed line needs no team: %q %v", got, err)
 	}
 }
@@ -211,7 +211,7 @@ func TestTestersCoAuthorNames(t *testing.T) {
 	}
 	co := []string{"none", "TBD", "left", "gone", "dora", "alice"}
 	for typ, want := range map[string]string{"pentest": "alice, gone, left, old", "retest": "alice, dora, gone, left, old"} {
-		if got, err := s.Testers(Engagement{ID: eng, Type: typ}, []string{"alice", "old"}, co...); err != nil || got != want {
+		if got, err := s.Testers(Engagement{ID: eng, Type: typ}, []string{"alice", "old"}, nil, co...); err != nil || got != want {
 			t.Errorf("%s: %q %v, want %q", typ, got, err, want)
 		}
 	}
@@ -219,17 +219,17 @@ func TestTestersCoAuthorNames(t *testing.T) {
 	if err := s.db.RemoveMember(eng, "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"dora"}, "none"); err != nil || got != "dora" {
+	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"dora"}, nil, "none"); err != nil || got != "dora" {
 		t.Errorf("a director and a word: %q %v", got, err)
 	}
 	s.db.Close()
-	if got, err := s.Testers(Engagement{ID: eng, Type: "retest"}, []string{"alice"}, "none"); err == nil {
+	if got, err := s.Testers(Engagement{ID: eng, Type: "retest"}, []string{"alice"}, nil, "none"); err == nil {
 		t.Errorf("accounts that cannot be read: %q", got)
 	}
 
 	simple, _ := newSimpleStore(t)
 	accounts(t, simple, []config.User{sAnna, sBen}, "anna")
-	if got, err := simple.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"anna"}, "ben", "none"); err != nil || got != "anna, ben" {
+	if got, err := simple.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"anna"}, nil, "ben", "none"); err != nil || got != "anna, ben" {
 		t.Errorf("the simple workflow: %q %v", got, err)
 	}
 }
@@ -242,7 +242,7 @@ func TestTestersSimple(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Testers(e, []string{"gone"}); err != nil || got != "anna, ben, gone" {
+	if got, err := s.Testers(e, []string{"gone"}, nil); err != nil || got != "anna, ben, gone" {
 		t.Errorf("%q %v", got, err)
 	}
 }
@@ -271,7 +271,7 @@ func TestTestersRetest(t *testing.T) {
 	for _, ref := range refs {
 		authors = append(authors, ref.F.Meta.Author)
 	}
-	if got, err := s.Testers(e, authors); err != nil || got != "carol" {
+	if got, err := s.Testers(e, authors, nil); err != nil || got != "carol" {
 		t.Errorf("%q %v", got, err)
 	}
 }
@@ -283,7 +283,7 @@ func TestTestersWithoutDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(r, config.Default(), nil)
-	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"pen2", "alice", "pen2"}); err != nil || got != "alice, pen2" {
+	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"pen2", "alice", "pen2"}, nil); err != nil || got != "alice, pen2" {
 		t.Errorf("%q %v", got, err)
 	}
 }

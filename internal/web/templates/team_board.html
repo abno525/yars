@@ -56,7 +56,16 @@
       <span class="tbby"><strong title="{{.By}}">{{.By}}</strong> · <span class="mono">{{.When}}</span></span>
     </div>
     <div class="tbacts">
-      {{if .CanMake}}<form hx-post="{{.PostURL}}finding" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="find button">{{template "lead_keep" .}}<button class="btn primary sm w136" aria-keyshortcuts="M">Make finding</button></form>{{else}}<button type="button" class="btn sm w136" disabled>Make finding</button>{{end}}
+      {{if and .CanMake .Writers}}
+      <details class="pop tbpop">
+        <summary class="btn primary sm w136" aria-keyshortcuts="M">Make finding</summary>
+        <form class="tbdlg" hx-post="{{.PostURL}}finding" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="find button">
+          {{template "lead_keep" .}}
+          <label>Writer<select name="writer">{{range .Writers}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
+          <div class="acts"><button class="btn primary sm w136" aria-keyshortcuts="Control+Enter">Make finding</button></div>
+        </form>
+      </details>
+      {{else if .CanMake}}<form hx-post="{{.PostURL}}finding" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="find button">{{template "lead_keep" .}}<button class="btn primary sm w136" aria-keyshortcuts="M">Make finding</button></form>{{else}}<button type="button" class="btn sm w136" disabled>Make finding</button>{{end}}
       {{if .CanDismiss}}
       <details class="pop tbpop">
         <summary class="btn ghost sm w96" aria-keyshortcuts="D">Dismiss</summary>

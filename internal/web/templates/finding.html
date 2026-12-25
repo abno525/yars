@@ -38,7 +38,7 @@
 {{define "fhead_meta"}}
     {{$st := shown .Meta}}<span class="tag status-{{$st}}">{{statusLabel $st}}</span>
     {{template "sevpill" .CVSS}}
-    {{with byline .Meta.Author .Meta.CoAuthorNames}}{{if .More}}<span class="muted by names" title="{{.All}}"><span class="name">by {{.Name}}</span><span>+{{.More}}</span></span>{{else}}<span class="muted by" title="{{.Name}}">by {{.Name}}</span>{{end}}{{end}}
+    {{with byline .Meta.Author .Meta.CoAuthorNames}}{{if .More}}<span class="muted by names" title="{{.All}}"><span class="name">by {{.Name}}</span><span>+{{.More}}</span></span>{{else}}<span class="muted by" title="{{.Name}}">by {{.Name}}</span>{{end}}{{end}}{{with .Meta.FinderNames}}{{with byline (index . 0) (slice . 1)}}<span class="muted by names" title="{{.All}}"><span class="name">· found by {{.Name}}</span>{{if .More}}<span>+{{.More}}</span>{{end}}</span>{{end}}{{end}}
     {{/* the team board's lead it was made from: a fixed slot, empty without one */}}
     <span class="leadslot">{{if .LeadURL}}<a class="idchip" href="{{.LeadURL}}">{{.Lead}}</a>{{end}}</span>
 {{- end}}

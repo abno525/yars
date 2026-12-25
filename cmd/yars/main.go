@@ -216,13 +216,16 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	if in.Coverage, err = st.ReportCoverage(e.ID); err != nil {
 		return 1, fmt.Errorf("engagement %s: %w", e.ID, err)
 	}
-	var authors, coAuthors []string // of every finding, not only of those exported
+	var authors, finders, coAuthors []string // of every finding, not only of those exported
 	for _, ref := range refs {
 		if m := ref.F.Meta; workflow.Active(m.Status) {
 			authors, coAuthors = append(authors, m.Author), append(coAuthors, m.CoAuthorNames()...)
+			if m.Retest == nil { // who found a copied one tested its source
+				finders = append(finders, m.FinderNames()...)
+			}
 		}
 	}
-	if in.Testers, err = st.Testers(e, authors, coAuthors...); err != nil {
+	if in.Testers, err = st.Testers(e, authors, finders, coAuthors...); err != nil {
 		return 1, err
 	}
 	for _, p := range picked {

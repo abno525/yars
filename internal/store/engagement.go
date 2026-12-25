@@ -319,6 +319,12 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			}
 		}
 		if assignee != "" {
+			// without a finder the author is who found it: said, as another is now
+			if first := f.Meta.Author; first != assignee && finding.ValidName(first) && len(f.Meta.FoundBy) == 0 {
+				if err := setNames(f, "found_by", []string{first}); err != nil {
+					return err
+				}
+			}
 			if err := f.SetMeta("author", assignee); err != nil {
 				return err
 			}

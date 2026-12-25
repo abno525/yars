@@ -170,6 +170,8 @@ type Doc struct {
 	// CoAuthors are usernames, without the author. Without one the JSON has no
 	// such key, as with SeverityReason.
 	CoAuthors []string `json:"co_authors,omitempty"`
+	// FoundBy are usernames; without the key the author alone found it.
+	FoundBy   []string `json:"found_by,omitempty"`
 	Reviewers []string `json:"reviewers"`
 	// RetestResult is one of workflow.RetestResults, or "" (not a retest, or
 	// one without a result yet).
@@ -210,7 +212,7 @@ var attachmentUse = regexp.MustCompile(`attachments/([A-Za-z0-9][A-Za-z0-9._-]*)
 func DocOf(f *finding.Finding) Doc {
 	m := f.Meta
 	d := Doc{ID: m.ID, Engagement: m.Engagement, noAI: m.NoAI, Title: m.Title, Status: m.Status, Severity: m.Severity, CVSS: m.CVSS,
-		CVSSReasons: m.CVSSReasons, SeverityReason: strings.TrimSpace(m.SeverityReason), Details: m.Details, Author: m.Author, CoAuthors: m.CoAuthorNames(), Reviewers: m.Reviewers,
+		CVSSReasons: m.CVSSReasons, SeverityReason: strings.TrimSpace(m.SeverityReason), Details: m.Details, Author: m.Author, CoAuthors: m.CoAuthorNames(), FoundBy: m.FinderNames(), Reviewers: m.Reviewers,
 		RetestResult: m.Result(), Attachments: []string{}}
 	d.References, _ = refs.Split(m.References.Items())
 	seen := map[string]bool{}

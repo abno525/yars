@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,6 +33,21 @@ type wfCandidate struct {
 	Checked bool
 }
 
+// wfNames is a form of the picker: a list of names to tick. Base is the hash of
+// the list its boxes were ticked from: a save from an older one is refused.
+type wfNames struct {
+	Head, Field, URL, Base string
+	Boxes                  []wfCandidate
+}
+
+// wfPeople are who wrote and who found the finding, and who can write it from
+// now on: HandTo, instead of the author From.
+type wfPeople struct {
+	Lists         []wfNames
+	HandURL, From string
+	HandTo        []string
+}
+
 type wfView struct {
 	Status  string
 	Shown   string   // the current step: Status, or signed off (workflow.Shown)
@@ -56,21 +72,18 @@ type wfView struct {
 	// ReviewersBase is the list the picker's boxes were ticked from
 	// (store.ReviewersHash): a save from an older list is refused.
 	ReviewersBase string
-	// the co-authors' boxes under the reviewers' (in the simple bar alone,
-	// beside the author), for who may change them (workflow.CanSetCoAuthors);
-	// CoAuthorsBase is store.CoAuthorsHash
-	CoAuthors     []wfCandidate
-	CanCoAuthors  bool
-	CoAuthorsURL  string
-	CoAuthorsBase string
-	URL           string // the bar alone (live refresh)
-	Seen          string // the full digest of the version shown (store.ApprovalHash): Sign off, Approve and Complete are for it
-	SeenFiles     string // and the attachments shown (store.AttachmentsHash)
-	Returned      *finding.Returned
-	Withdrawn     *wfWithdrawn    // who withdrew the finding, as what and why
-	IsWithdrawn   bool            // no step is current or done
-	ReadOnly      bool            // the engagement is archived: no actions
-	withdraw      *withdrawFields // of the Withdraw panel; nil when the viewer may not
+	// the co-authors' and the finders' boxes and Hand over, beside the
+	// reviewers' (in the simple bar alone, beside the author), for who may
+	// change them (workflow.CanSetCoAuthors); nil for the others
+	People      *wfPeople
+	URL         string // the bar alone (live refresh)
+	Seen        string // the full digest of the version shown (store.ApprovalHash): Sign off, Approve and Complete are for it
+	SeenFiles   string // and the attachments shown (store.AttachmentsHash)
+	Returned    *finding.Returned
+	Withdrawn   *wfWithdrawn    // who withdrew the finding, as what and why
+	IsWithdrawn bool            // no step is current or done
+	ReadOnly    bool            // the engagement is archived: no actions
+	withdraw    *withdrawFields // of the Withdraw panel; nil when the viewer may not
 
 	// The bar as drawn: the first chips, how many more, the fixed button
 	// slots of the status, the reason forms they open and the state text.
@@ -324,7 +337,15 @@ func plural(n int, word string) string {
 func (s *Server) routesWorkflow(mux *http.ServeMux) {
 	mux.Handle("POST /e/{eng}/f/{fid}/action/{act}", s.lintLived(http.HandlerFunc(s.wfAction))) // approve and complete may run every rule (Require Check off)
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/reviewers", s.wfReviewers)
-	mux.HandleFunc("POST /e/{eng}/f/{fid}/coauthors", s.wfCoAuthors)
+	mux.HandleFunc("POST /e/{eng}/f/{fid}/coauthors", s.wfPeople(func(ref store.FindingRef, f url.Values, u config.User) error {
+		return s.Store.SetCoAuthors(ref.EngID, ref.Dir, f.Get("base"), f["coauthor"], u)
+	}))
+	mux.HandleFunc("POST /e/{eng}/f/{fid}/finders", s.wfPeople(func(ref store.FindingRef, f url.Values, u config.User) error {
+		return s.Store.SetFinders(ref.EngID, ref.Dir, f.Get("base"), f["finder"], u)
+	}))
+	mux.HandleFunc("POST /e/{eng}/f/{fid}/handover", s.wfPeople(func(ref store.FindingRef, f url.Values, u config.User) error {
+		return s.Store.HandOver(ref.EngID, ref.Dir, f.Get("to"), f.Get("from"), f.Get("stay") != "", u)
+	}))
 	mux.HandleFunc("GET /e/{eng}/f/{fid}/workflow", s.workflowBar)
 }
 
@@ -347,8 +368,7 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 		v.Candidates = s.reviewerBoxes(ref.EngID, m)
 	}
 	if workflow.CanSetCoAuthors(u, m) && !archived {
-		v.CanCoAuthors, v.CoAuthorsURL, v.CoAuthorsBase = true, base+"/coauthors", store.CoAuthorsHash(m)
-		v.CoAuthors = s.coAuthorBoxes(ref.EngID, m)
+		v.People = s.peopleOf(ref.EngID, base, m)
 	}
 	for _, a := range f.Actions() {
 		if archived || f.Check(u, m, a) != nil {
@@ -390,28 +410,45 @@ func (s *Server) reviewerBoxes(eng string, m finding.Meta) []wfCandidate {
 	return out
 }
 
-// coAuthorBoxes are the accounts that can be a co-author of m (enabled, on the
-// team of eng, neither the author nor a reviewer), and ticked every co-author
-// the file names, whoever that is: a Save drops nobody whose box was not
-// there. The bar is drawn at every refresh of every open page, so the team is
-// read once.
-func (s *Server) coAuthorBoxes(eng string, m finding.Meta) []wfCandidate {
-	team, err := s.Store.Members(eng)
+// peopleOf are the lists of m's co-authors (accounts on the team of eng that
+// neither wrote nor review it) and finders (any enabled account), and who it can
+// be handed over to: a co-author too. The bar is drawn at every refresh of every
+// open page, so the team is read once.
+func (s *Server) peopleOf(eng, base string, m finding.Meta) *wfPeople {
+	enabled, team := s.enabledNames(eng)
+	hand := slices.DeleteFunc(team, func(n string) bool { return n == m.Author || slices.Contains(m.Reviewers, n) })
+	co := slices.DeleteFunc(slices.Clone(hand), m.IsAuthor)
+	return &wfPeople{HandURL: base + "/handover", From: m.Author, HandTo: hand, Lists: []wfNames{
+		{Head: "Co-authors", Field: "coauthor", URL: base + "/coauthors", Base: store.CoAuthorsHash(m), Boxes: nameBoxes(m.CoAuthors, co)},
+		{Head: "Found by", Field: "finder", URL: base + "/finders", Base: store.FindersHash(m), Boxes: nameBoxes(m.FoundBy, enabled)},
+	}}
+}
+
+// enabledNames are the accounts that are not disabled, and of them those on
+// eng's team or with rights everywhere.
+func (s *Server) enabledNames(eng string) (all, team []string) {
+	members, err := s.Store.Members(eng)
 	if err != nil {
-		s.log().Error("workflow bar: the team is not read", "eng", eng, "finding", m.ID, "err", err)
+		s.log().Error("the team is not read", "eng", eng, "err", err)
 	}
-	var out []wfCandidate
 	for _, c := range s.Auth.Users() {
-		n := c.Username
-		on := slices.Contains(m.CoAuthors, n)
-		if on || !c.Disabled && !m.IsAuthor(n) && !slices.Contains(m.Reviewers, n) && (s.Store.SeesAll(c) || slices.Contains(team, n)) {
-			out = append(out, wfCandidate{Name: n, Checked: on})
+		if c.Disabled {
+			continue
+		}
+		all = append(all, c.Username)
+		if s.Store.SeesAll(c) || slices.Contains(members, c.Username) {
+			team = append(team, c.Username)
 		}
 	}
-	for _, n := range m.CoAuthors { // no account
-		if !slices.ContainsFunc(out, func(c wfCandidate) bool { return c.Name == n }) {
-			out = append(out, wfCandidate{Name: n, Checked: true})
-		}
+	return all, team
+}
+
+// nameBoxes are the names that can be ticked, and ticked every one on the list,
+// whoever that is: a Save drops nobody whose box was not there.
+func nameBoxes(on, can []string) []wfCandidate {
+	var out []wfCandidate
+	for _, n := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(can, on)))) {
+		out = append(out, wfCandidate{Name: n, Checked: slices.Contains(on, n)})
 	}
 	return out
 }
@@ -643,20 +680,22 @@ func nextInQueue(before, now []inboxRow, key string) string {
 	return ""
 }
 
-// wfCoAuthors replaces the co-authors by the ticked names; the store judges
-// them.
-func (s *Server) wfCoAuthors(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.cvssRef(w, r)
-	if !ok {
-		return
+// wfPeople answers a form of the picker that changes who wrote or found the
+// finding, by set; the store judges the names.
+func (s *Server) wfPeople(set func(store.FindingRef, url.Values, config.User) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ref, ok := s.cvssRef(w, r)
+		if !ok {
+			return
+		}
+		r.ParseForm()
+		err := set(ref, r.PostForm, auth.UserFrom(r.Context()))
+		var d *workflow.Denied
+		if errors.Is(err, store.ErrConflict) && !errors.As(err, &d) { // a push came in: said on the page
+			err = &workflow.Denied{Reason: err.Error(), Err: err}
+		}
+		s.wfDone(w, r, err)
 	}
-	r.ParseForm()
-	err := s.Store.SetCoAuthors(ref.EngID, ref.Dir, r.PostForm.Get("base"), r.PostForm["coauthor"], auth.UserFrom(r.Context()))
-	var d *workflow.Denied
-	if errors.Is(err, store.ErrConflict) && !errors.As(err, &d) { // a push came in: said on the page
-		err = &workflow.Denied{Reason: err.Error(), Err: err}
-	}
-	s.wfDone(w, r, err)
 }
 
 func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {

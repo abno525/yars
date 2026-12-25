@@ -173,8 +173,8 @@ func TestOwnCheckRunTellsNobody(t *testing.T) {
 }
 
 // Every notice that came after the first nine is one the database switched
-// on for the accounts that had saved choices (migration 030): a key missing
-// there would be off for them without a word.
+// on for the accounts that had saved choices (migrations 030 and 056): a key
+// missing there would be off for them without a word.
 func TestLaterKeysHaveTheirDefault(t *testing.T) {
 	first := []string{Returned, Review, Reply, Approved, Mentioned, Check, Token, TakenBack, Reverted}
 	var later []string
@@ -184,7 +184,7 @@ func TestLaterKeysHaveTheirDefault(t *testing.T) {
 		}
 	}
 	slices.Sort(later)
-	want := slices.Sorted(slices.Values(db.LaterNoticeKeys))
+	want := slices.Sorted(slices.Values(slices.Concat(db.LaterNoticeKeys, db.HandOverNoticeKeys)))
 	if !slices.Equal(later, want) {
 		t.Fatalf("later keys %v, the migration has %v: a new key needs a migration that gives it to the accounts with saved choices", later, want)
 	}
@@ -200,10 +200,10 @@ func TestNewEventsInTheSettings(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	if got := keys(false); got != "returned,review,taken_back,unassigned,reply,thread,signed_off,approved,reverted,withdrawn,reported,mentioned,check,retest,token" {
+	if got := keys(false); got != "returned,review,taken_back,unassigned,reply,thread,signed_off,approved,reverted,withdrawn,reported,handed_over,credited,mentioned,check,retest,token" {
 		t.Errorf("standard: %s", got)
 	}
-	if got := keys(true); got != "reply,thread,approved,reverted,withdrawn,reported,mentioned,check,retest,token" {
+	if got := keys(true); got != "reply,thread,approved,reverted,withdrawn,reported,handed_over,credited,mentioned,check,retest,token" {
 		t.Errorf("simple: %s", got)
 	}
 }

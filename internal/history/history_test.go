@@ -608,6 +608,8 @@ func TestPartsCoAuthors(t *testing.T) {
 		{"co_authors: [bob]\n", "co_authors: [bob, eve]\n", "co-authors"},
 		{"co_authors: {a: b}\n", "", "co-authors"},
 		{"", "co_authors: [bob]\ndetails: {Location: /a}\nassets: [{host: a.example}]\n", "details, co-authors, assets"},
+		{"", "found_by: [bob]\n", "found by"},
+		{"author: alice\n", "author: bob\nfound_by: [alice]\n", "the author, found by"}, // handed over
 	} {
 		if got := strings.Join(Parts(v(c.before), v(c.after)), ", "); got != c.want {
 			t.Errorf("%q to %q: parts %q, want %q", c.before, c.after, got, c.want)

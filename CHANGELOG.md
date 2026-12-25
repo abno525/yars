@@ -2,6 +2,23 @@
 
 What changed for people who run or use YARS. Newest first.
 
+## 1.1.1 (unreleased)
+
+### Upgrade notes
+
+- The database schema is 56. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v55` ([docs/deploy.md](docs/deploy.md#upgrade)).
+- `found_by` in a `finding.md` now names who found it. If your files use that key for something else, they still open, but a push of a change to it is refused.
+- `yars mcp` of 1.1.0 does not know `found_by`: it keeps the key as it is.
+- A token made before can use the new MCP tool `hand_over` when it has Edit findings and its account may.
+
+### Added
+
+- A finding says who found it, when that is not its author: Found by, under the + in the workflow bar and on New finding. It is credit and gives no rights: a finder can review the finding. You pick from all enabled accounts; one off the team gets no access and no notice. Its page reads `by pen2 · found by pen1`, the list of findings has a filter, and the Testers line of a report names the finders ([docs/git.md](docs/git.md#testers)).
+- Hand over, under the same +, makes somebody else on the team the author of a draft or of a finding in verification. The old author stays named as who found it, and can stay a co-author. The author, a director or a lead hands over; in the simple workflow, everyone.
+- Make finding on a lead asks who writes it. Whoever wrote the lead is named as who found it, by itself. A scan issue's lead names nobody.
+- Two new notices: Handed to me, and Credited when a finding says that you found it. They are set as your other notices are ([docs/mcp.md](docs/mcp.md#tools) has their names).
+- Scripts, webhooks and the JSON have `found_by`. Over MCP, `set_field` `found_by` sets it, `make_finding` takes `writer`, and `hand_over` is new ([docs/mcp.md](docs/mcp.md#tools)).
+
 ## 1.1.0 (2026-12-25)
 
 ### Upgrade notes

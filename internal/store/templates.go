@@ -282,7 +282,7 @@ func (s *Store) DeleteTemplate(slug string, a gitrepo.Author) error {
 // carries is left out: the affected assets are each finding's own. So is a
 // severity's reason: a template takes no override, and its severity is the
 // vector's rating, as its page shows it. And a retest result: a new finding
-// is no copy. And co-authors: they are each finding's own.
+// is no copy. And co-authors and finders: they are each finding's own.
 //
 // The template's placeholders get the title, the names of e and what fill
 // has; the finding keeps those values (TemplateFieldsKey). What fill has is
@@ -323,7 +323,7 @@ func fromTemplate(f *finding.Finding, slug, commit, id, title, author string, va
 	for _, kv := range []struct {
 		k string
 		v any
-	}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", author}, {"co_authors", nil}, {TemplateKey, slug}, {TemplateCommitKey, version}, {TemplateFieldsKey, fields}, {"assets", assets}, {"severity_reason", nil}, {"retest_result", nil}} {
+	}{{"id", id}, {"title", strings.TrimSpace(title)}, {"author", author}, {"co_authors", nil}, {"found_by", nil}, {TemplateKey, slug}, {TemplateCommitKey, version}, {TemplateFieldsKey, fields}, {"assets", assets}, {"severity_reason", nil}, {"retest_result", nil}} {
 		if err := f.SetMeta(kv.k, kv.v); err != nil {
 			return err
 		}
@@ -346,6 +346,32 @@ func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (
 // its placeholders filled. It records the version it took (TemplateSource). A
 // value that breaks a section is a *SectionError.
 func (s *Store) CreateFindingFilled(engID, title, slug string, fill TemplateFill, a gitrepo.Author) (FindingRef, error) {
+	return s.createFilled(engID, title, slug, fill, nil, a)
+}
+
+// CreateFindingFound is CreateFindingFilled, or with slug "" CreateFinding, of
+// a finding that somebody else found: finders are enabled accounts, held to
+// what SetFinders holds them to. The author alone is no name to write down.
+func (s *Store) CreateFindingFound(engID, title, slug string, fill TemplateFill, finders []string, a gitrepo.Author) (FindingRef, error) {
+	list := cleanNames(finders)
+	if err := s.checkNewFinders(nil, list); err != nil {
+		return FindingRef{}, err
+	}
+	if len(list) == 1 && list[0] == a.Name {
+		list = nil
+	}
+	if slug != "" {
+		return s.createFilled(engID, title, slug, fill, list, a)
+	}
+	title = CleanTitle(title)
+	sections := s.Config().Sections
+	return s.createFinding(engID, title, a, func(id string) (*finding.Finding, error) {
+		f := finding.New(id, title, a.Name, sections)
+		return f, setNames(f, "found_by", list)
+	})
+}
+
+func (s *Store) createFilled(engID, title, slug string, fill TemplateFill, finders []string, a gitrepo.Author) (FindingRef, error) {
 	title = CleanTitle(title)
 	raw, commit, err := s.TemplateSource(slug)
 	if err != nil {
@@ -359,7 +385,11 @@ func (s *Store) CreateFindingFilled(engID, title, slug string, fill TemplateFill
 		return FindingRef{}, err
 	}
 	build := func(id string) (*finding.Finding, error) {
-		return FromTemplate(raw, slug, commit, id, title, a.Name, e, fill)
+		f, err := FromTemplate(raw, slug, commit, id, title, a.Name, e, fill)
+		if err != nil {
+			return nil, err
+		}
+		return f, setNames(f, "found_by", finders)
 	}
 	if _, err := build("F-001"); err != nil { // before a number is spent
 		return FindingRef{}, err

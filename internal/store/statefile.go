@@ -51,6 +51,7 @@ type stateFinding struct {
 	Status     string           `yaml:"status,omitempty"`
 	Author     string           `yaml:"author,omitempty"`
 	CoAuthors  []string         `yaml:"co_authors,omitempty"`
+	FoundBy    []string         `yaml:"found_by,omitempty"`
 	SignedOff  []string         `yaml:"signed_off,omitempty"`
 	Approved   *stateStep       `yaml:"approved,omitempty"`
 	Withdrawn  *stateWithdrawal `yaml:"withdrawn,omitempty"`
@@ -195,7 +196,7 @@ func (s *Store) dropState(engID string, u config.User) error {
 // show (applyState). A step with no chat row (a finding from before the
 // database) is left out, never guessed.
 func findingState(m finding.Meta, msgs []chat.Message, dismissed []db.Dismissal) stateFinding {
-	e := stateFinding{ID: m.ID, Title: m.Title, Status: m.Status, Author: m.Author, CoAuthors: m.CoAuthorNames(), SignedOff: m.ClearedBy}
+	e := stateFinding{ID: m.ID, Title: m.Title, Status: m.Status, Author: m.Author, CoAuthors: m.CoAuthorNames(), FoundBy: m.FinderNames(), SignedOff: m.ClearedBy}
 	if m.Status == "complete" || m.Status == "reported" {
 		e.Approved = lastStep(msgs, workflow.Approve, workflow.Complete)
 	}

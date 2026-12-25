@@ -700,7 +700,13 @@ var migrations = []migration{
 	// who deleted a chat message: a director or a lead may too. '' for one
 	// deleted before this step, by its writer
 	{name: "055-chat-deleted-by", fn: addChatDeletedBy},
+	// as 030, for the notices of a hand over and of a credit
+	{name: "056-hand-over-notices", fn: func(tx *sql.Tx) error { return noticeDefaults(tx, HandOverNoticeKeys) }},
 }
+
+// HandOverNoticeKeys are the notification events migration 056 switches on as
+// 030 does LaterNoticeKeys (notify names them: HandedOver, Credited).
+var HandOverNoticeKeys = []string{"handed_over", "credited"}
 
 // addChatDeletedBy adds chat.deleted_by unless it is there.
 func addChatDeletedBy(tx *sql.Tx) error {
@@ -849,8 +855,11 @@ var LaterNoticeKeys = []string{"unassigned", "thread", "signed_off", "withdrawn"
 
 // laterNoticeDefaults gives every account that saved notification choices
 // the in-app row of each of LaterNoticeKeys.
-func laterNoticeDefaults(tx *sql.Tx) error {
-	for _, k := range LaterNoticeKeys {
+func laterNoticeDefaults(tx *sql.Tx) error { return noticeDefaults(tx, LaterNoticeKeys) }
+
+// noticeDefaults gives them the in-app row of each of keys.
+func noticeDefaults(tx *sql.Tx, keys []string) error {
+	for _, k := range keys {
 		if _, err := tx.Exec("INSERT OR IGNORE INTO notify_prefs(username, event, channel) SELECT username, ?, 'app' FROM users WHERE notify_set = 1", k); err != nil {
 			return err
 		}
