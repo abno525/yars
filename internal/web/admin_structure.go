@@ -54,8 +54,6 @@ type structView struct {
 	Base     string // hash of config.yaml the page was made from
 }
 
-const configRel = ".yars/config.yaml"
-
 // the lists, in page order: form field, title
 var structLists = []struct{ key, field, title, placeholder string }{
 	{"section", "section", "Sections", "New section"},

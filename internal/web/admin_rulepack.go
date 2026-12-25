@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,7 +31,7 @@ const (
 func starterLeft(set *rules.Set) int {
 	n := 0
 	for _, r := range rules.Starter() {
-		if _, has := findRule(set, r.ID); !has {
+		if _, has := set.Find(r.ID); !has {
 			n++
 		}
 	}
@@ -62,66 +60,16 @@ func (s *Server) packRefused(w http.ResponseWriter, r *http.Request, msg string)
 	})
 }
 
-// addRules appends the rules of rs whose ID no loaded rule has to the rule
-// file named file, each turned off, in one commit (verb names it). A rule
-// that exists is never changed. With nothing to add there is no commit. The
-// counts are in the commit's message, which is taken before the lock: a
-// rules change in that instant refuses the press instead of committing
-// under a wrong message.
-func (s *Server) addRules(r *http.Request, verb, file string, rs []rules.Rule) (added, skipped int, err error) {
-	missing := func(cur *rules.Set) []rules.Rule {
-		var out []rules.Rule
-		for _, x := range rs {
-			if _, has := findRule(cur, x.ID); !has {
-				out = append(out, x)
-			}
-		}
-		return out
-	}
-	ids := func(l []rules.Rule) []string {
-		var out []string
-		for _, x := range l {
-			out = append(out, x.ID)
-		}
-		return out
-	}
-	plan := missing(rules.Load(rules.DirFor(s.Store.Repo().Dir)))
-	added, skipped = len(plan), len(rs)-len(plan)
-	if added == 0 {
-		return added, skipped, nil
-	}
-	msg := fmt.Sprintf("rules: %s (added %d, skipped %d)", verb, added, skipped)
-	err = s.editRules(msg, auth.UserFrom(r.Context()), func(cur *rules.Set, read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		now := missing(cur)
-		if !slices.Equal(ids(now), ids(plan)) {
-			return nil, &ruleErr{"form", "the rules changed meanwhile: press again"}
-		}
-		b, err := readRuleFile(read, file)
-		if err != nil {
-			return nil, err
-		}
-		for _, x := range now {
-			off := false
-			x.Enabled = &off // read before it acts, whatever the pack says
-			if b, err = rules.SetRule(b, "", &x); err != nil {
-				return nil, &ruleErr{"form", file + ": " + err.Error()}
-			}
-		}
-		return []store.SettingsFile{{Path: rulesRel + file, Data: b}}, nil
-	})
-	return added, skipped, err
-}
-
 // packAdded answers a press that added rules (or found them all there): a
 // redirect whose address carries the two counts for the status slot. from
 // says in the log which press it was: starter or pack.
 func (s *Server) packAdded(w http.ResponseWriter, r *http.Request, from string, added, skipped int, err error) {
 	u := auth.UserFrom(r.Context()).Username
-	var re *ruleErr
+	var re *store.RuleError
 	switch {
 	case errors.As(err, &re):
 		s.log().Warn("rules: rules are not added", "user", u, "from", from)
-		s.packRefused(w, r, re.msg)
+		s.packRefused(w, r, re.Msg)
 	case err != nil:
 		s.fail(w, err)
 	default:
@@ -134,7 +82,7 @@ func (s *Server) packAdded(w http.ResponseWriter, r *http.Request, from string, 
 // (yars init writes no rules: this button is how a new server gets some).
 func (s *Server) rulesStarter(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 2*maxPack) // the panel's form carries its file field
-	added, skipped, err := s.addRules(r, "add starter rules", starterFile, rules.Starter())
+	added, skipped, err := s.Store.AddRules("add starter rules", starterFile, rules.Starter(), auth.UserFrom(r.Context()))
 	s.packAdded(w, r, "starter", added, skipped, err)
 }
 
@@ -158,11 +106,7 @@ func (s *Server) packProblem(x rules.Rule) string {
 	if !store.ValidID(x.Script) || strings.HasSuffix(x.Script, ".yaml") || strings.HasSuffix(x.Script, ".yml") {
 		return "the script name takes letters, digits, . _ - and does not end in .yaml or .yml"
 	}
-	rel, ok := scriptRel(x.Script)
-	if !ok {
-		return "the script name takes letters, digits, . _ - and does not end in .yaml or .yml"
-	}
-	if info, err := os.Lstat(filepath.Join(s.Store.Repo().Dir, filepath.FromSlash(rel))); err != nil || !info.Mode().IsRegular() {
+	if !s.Store.HasRuleScript(x.Script) {
 		return "the script " + x.Script + " is not in the rules folder"
 	}
 	return ""
@@ -206,7 +150,7 @@ func (s *Server) rulesImport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	added, skipped, err := s.addRules(r, "import a pack", importedFile, rs)
+	added, skipped, err := s.Store.AddRules("import a pack", importedFile, rs, auth.UserFrom(r.Context()))
 	s.packAdded(w, r, "pack", added, skipped, err)
 }
 

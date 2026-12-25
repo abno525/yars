@@ -259,6 +259,15 @@ type Set struct {
 	Problems []Violation
 }
 
+// Find is the rule id of the set.
+func (s *Set) Find(id string) (Rule, bool) {
+	i := slices.IndexFunc(s.Rules, func(r Rule) bool { return r.ID == id })
+	if i < 0 {
+		return Rule{}, false
+	}
+	return s.Rules[i], true
+}
+
 var checks = map[string]bool{"table-cells-no-backticks": true, "cvss-explained": true, "not-empty": true}
 
 // Load reads every *.yaml/*.yml file in dir. It never fails.

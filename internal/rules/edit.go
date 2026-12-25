@@ -163,12 +163,7 @@ func Retarget(b []byte, to map[string]string) (out []byte, n int, err error) {
 
 // Rule finds a loaded rule by id.
 func (e *Engine) Rule(id string) (Rule, bool) {
-	for _, r := range e.Rules().Rules {
-		if r.ID == id {
-			return r, true
-		}
-	}
-	return Rule{}, false
+	return e.Rules().Find(id)
 }
 
 // RunRule runs one rule (even a disabled one, scripts and AI included) on

@@ -21,7 +21,7 @@ func (e *env) teamConfig(t *testing.T, n int) {
 	t.Helper()
 	body := "# the team's settings\nbase_url: https://yars.example.com # where people open it\nchecks:\n    max_running: " + strconv.Itoa(n) + "\n"
 	err := e.srv.Store.EditSettings("config: test", gitrepo.Author{Name: "t", Email: "t@t"}, func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		return []store.SettingsFile{{Path: configRel, Data: []byte(body)}}, nil
+		return []store.SettingsFile{{Path: ".yars/config.yaml", Data: []byte(body)}}, nil
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
