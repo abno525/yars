@@ -11,10 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/abno525/yars/internal/export"
-	"github.com/abno525/yars/internal/store"
 )
 
 // brandRow is a brand in the editor's table.
@@ -29,7 +26,7 @@ type brandRow struct {
 // brandForm is the brand editor.
 type brandForm struct {
 	New, HasLogo, NoLogo                    bool
-	Base                                    string // brandHash of the brand as shown ("" for a new one)
+	Base                                    string // export.BrandHash of the brand as shown ("" for a new one)
 	ID, Name, Cover, Accent, Classification string
 	Language, DateFormat                    string   // as export.Brand has them: "" is the first of each list
 	Languages, DateFormats                  []option // what a brand can have
@@ -45,12 +42,6 @@ type brandSetup struct {
 	Form   brandForm
 	Errors []string
 }
-
-const brandsRel = ".yars/brands/"
-
-// staleBrand is the answer (409) to a save of a brand that somebody saved or
-// deleted meanwhile.
-const staleBrand = "The brand changed since you read it"
 
 func (s *Server) routesBrands(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/export/brands", s.brandPage)
@@ -149,10 +140,6 @@ func askDelete(b brandRow) string {
 	return fmt.Sprintf("%s %d engagements print it", ask, b.Engagements)
 }
 
-// brandHash is the hash of a brand as it was read: its file and its logo (nil:
-// none).
-func brandHash(file, logo []byte) string { return store.BodyHash(string(file) + string(logo)) }
-
 // formOfBrand fills the editor from brand id; false when there is none that
 // reads. One whose language is gone does: it is put right here. The values and
 // their hash are of one read of the file.
@@ -173,7 +160,7 @@ func (s *Server) formOfBrand(id string) (brandForm, bool) {
 		return brandForm{}, false
 	}
 	return brandForm{ID: id, Name: b.Name, Cover: b.Cover, Accent: b.Accent, Classification: b.Classification,
-		Language: b.Language, DateFormat: b.DateFormat, Base: brandHash(data, open.Logo), HasLogo: open.Logo != nil}, true
+		Language: b.Language, DateFormat: b.DateFormat, Base: export.BrandHash(data, open.Logo), HasLogo: open.Logo != nil}, true
 }
 
 // hasLogo reports whether brand id has a logo.
@@ -225,94 +212,29 @@ func (s *Server) brandSave(w http.ResponseWriter, r *http.Request) {
 	}
 	f, logo, err := brandFromForm(r)
 	if err == nil {
-		err = s.saveBrand(p, &f, logo)
+		err = export.SaveBrand(s.Store, export.BrandSave{Brand: export.Brand{ID: f.ID, Name: f.Name, Cover: f.Cover, Accent: f.Accent,
+			Classification: f.Classification, Language: f.Language, DateFormat: f.DateFormat, Logo: logo}, New: f.New, NoLogo: f.NoLogo, Base: f.Base}, p.User)
 	}
-	var de *destErr
+	var no *export.Refused
+	var changed *export.BrandChanged
+	status := http.StatusBadRequest
 	switch {
 	case err == nil:
 		http.Redirect(w, r, "/e/"+p.Eng.ID+"/export/brands?edit="+f.ID, http.StatusSeeOther)
-	case errors.As(err, &de):
-		status := http.StatusBadRequest
-		if de.msg == staleBrand {
-			status = http.StatusConflict
-		}
-		f.Error = de.msg
-		f.HasLogo = !f.New && export.IDRe.MatchString(f.ID) && s.hasLogo(f.ID)
-		s.renderBrands(w, p, status, f)
-	default:
+		return
+	case errors.As(err, &changed):
+		// f is on top of the brand as it is now, or a new one when it is
+		// gone: the next save writes
+		status, f.New, f.Base = http.StatusConflict, changed.Gone, changed.Hash
+	case !errors.As(err, &no):
 		s.fail(w, err)
+		return
 	}
+	f.Error = err.Error()
+	f.HasLogo = !f.New && export.IDRe.MatchString(f.ID) && s.hasLogo(f.ID)
+	s.renderBrands(w, p, status, f)
 }
 
-// saveBrand writes the brand of the editor f and its logo in one commit. A
-// *destErr is for the editor's error slot. After staleBrand f is on top of
-// the brand as it is now, or a new one when it is gone: the next save writes.
-func (s *Server) saveBrand(p *page, f *brandForm, logo []byte) error {
-	if !export.IDRe.MatchString(f.ID) {
-		return &destErr{"id: lowercase letters, digits, - and _"}
-	}
-	data, err := yaml.Marshal(export.Brand{Name: f.Name, Cover: f.Cover, Accent: f.Accent, Classification: f.Classification,
-		Language: f.Language, DateFormat: f.DateFormat})
-	if err != nil {
-		return err
-	}
-	b, err := export.ParseBrand(f.ID+".yaml", data)
-	if err == nil && logo != nil {
-		err = export.CheckLogo(logo)
-	}
-	if err != nil {
-		return &destErr{err.Error()}
-	}
-	if data, err = yaml.Marshal(b); err != nil { // the colours as a brand keeps them
-		return err
-	}
-	file, logoFile := brandsRel+f.ID+".yaml", brandsRel+f.ID+".png"
-	return s.Store.EditSettings("brands: save "+f.ID, p.User, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		was, err := read(file)
-		gone := errors.Is(err, fs.ErrNotExist)
-		if err != nil && !gone {
-			return nil, err
-		}
-		if f.New && !gone {
-			return nil, &destErr{"id already used"}
-		}
-		logoWas, err := read(logoFile)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		if hash := brandHash(was, logoWas); !f.New && (gone || hash != f.Base) {
-			f.New, f.Base = gone, hash
-			return nil, &destErr{staleBrand}
-		}
-		files := []store.SettingsFile{{Path: file, Data: data}}
-		switch {
-		case logo != nil:
-			return append(files, store.SettingsFile{Path: logoFile, Data: logo}), nil
-		case f.NoLogo, f.New: // a new brand has no logo somebody left there
-			return dropLogo(files, logoFile, read)
-		}
-		return files, nil
-	}, func() error {
-		if _, err := export.OpenBrand(s.brandsDir(), f.ID); err != nil { // the logo it keeps is broken, or its language
-			return &destErr{err.Error()}
-		}
-		return nil
-	})
-}
-
-// dropLogo is files and the removal of logoFile when it is there: git
-// refuses to remove a file it never had.
-func dropLogo(files []store.SettingsFile, logoFile string, read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-	if _, err := read(logoFile); errors.Is(err, fs.ErrNotExist) {
-		return files, nil
-	} else if err != nil {
-		return nil, err
-	}
-	return append(files, store.SettingsFile{Path: logoFile}), nil
-}
-
-// brandDelete removes a brand and its logo. An engagement that names it
-// refuses that; so does one whose engagement.yaml does not read, which might.
 func (s *Server) brandDelete(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.brandBase(w, r)
 	if !ok {
@@ -324,28 +246,13 @@ func (s *Server) brandDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	err := s.Store.EditSettings("brands: delete "+id, p.User, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		file := brandsRel + id + ".yaml"
-		if _, err := read(file); errors.Is(err, fs.ErrNotExist) { // deleted meanwhile
-			return nil, store.ErrNotFound
-		}
-		users, err := s.Store.BrandUse(id)
-		switch {
-		case errors.Is(err, store.ErrInvalidValue):
-			return nil, &destErr{err.Error()}
-		case err != nil:
-			return nil, err
-		case len(users) > 0:
-			return nil, &destErr{"still used by: " + store.FirstUses(users)}
-		}
-		return dropLogo([]store.SettingsFile{{Path: file}}, brandsRel+id+".png", read)
-	}, nil)
-	var de *destErr
+	err := export.DeleteBrand(s.Store, id, p.User)
+	var no *export.Refused
 	switch {
 	case err == nil:
 		http.Redirect(w, r, "/e/"+p.Eng.ID+"/export/brands", http.StatusSeeOther)
-	case errors.As(err, &de):
-		f.Error = de.msg
+	case errors.As(err, &no):
+		f.Error = no.Msg
 		s.renderBrands(w, p, http.StatusBadRequest, f)
 	default:
 		s.fail(w, err)

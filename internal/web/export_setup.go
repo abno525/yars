@@ -2,15 +2,11 @@ package web
 
 import (
 	"errors"
-	"io/fs"
 	"net/http"
 	"slices"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/abno525/yars/internal/export"
-	"github.com/abno525/yars/internal/store"
 )
 
 // destRow is a destination in the editor's table.
@@ -52,18 +48,6 @@ type destSetup struct {
 var destTypes = []option{{Value: "pandoc", Label: "pandoc"}, {Value: "confluence", Label: "confluence"}, {Value: "jira", Label: "jira"}, {Value: "script", Label: "script"}, {Value: "data", Label: "data"}}
 
 var pandocFormats = []string{"pdf", "docx", "odt", "html", "markdown"}
-
-var destID = export.IDRe
-
-const exportersRel = ".yars/exporters/"
-
-// prevOf is the saved destination being replaced (nil: a new one).
-func prevOf(cur export.Exporter, found bool) *export.Exporter {
-	if !found {
-		return nil
-	}
-	return &cur
-}
 
 func (s *Server) routesExportSetup(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/export/setup", s.destPage)
@@ -212,10 +196,6 @@ func destFromForm(r *http.Request, cur export.Exporter) (destForm, export.Export
 	return f, ex
 }
 
-type destErr struct{ msg string }
-
-func (e *destErr) Error() string { return e.msg }
-
 func (s *Server) destSave(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.setupBase(w, r)
 	if !ok {
@@ -227,54 +207,24 @@ func (s *Server) destSave(w http.ResponseWriter, r *http.Request) {
 		cur, found = export.Exporter{}, false
 		f, ex = destFromForm(r, cur)
 	}
-	msg := ""
+	var prev *export.Exporter
+	if found {
+		prev = &cur
+	}
+	var err error = &export.Refused{Msg: "destination " + f.ID + " not found"}
+	if f.New || found {
+		err = export.SaveExporter(s.Store, prev, ex, p.User)
+	}
+	var no *export.Refused
 	switch {
-	case !destID.MatchString(f.ID):
-		msg = "id: lowercase letters, digits, - and _"
-	case f.Name == "":
-		msg = "name is required"
-	case !f.New && !found:
-		msg = "destination " + f.ID + " not found"
-	case export.NeedsAdmin(prevOf(cur, found), ex) && !p.CanAdmin:
-		// where a service sends the keys and the findings
-		msg = export.AdminOnly
+	case err == nil:
+		http.Redirect(w, r, "/e/"+p.Eng.ID+"/export/setup?edit="+f.ID, http.StatusSeeOther)
+		return
+	case !errors.As(err, &no):
+		s.fail(w, err)
+		return
 	}
-	if msg == "" {
-		data, err := yaml.Marshal(ex)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		file := exportersRel + f.ID + ".yaml"
-		err = s.Store.EditSettings("exporters: save "+f.ID, p.User, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-			if _, err := read(file); f.New && err == nil {
-				return nil, &destErr{"id already used"}
-			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return nil, err
-			}
-			return []store.SettingsFile{{Path: file, Data: data}}, nil
-		}, func() error {
-			_, errs := export.Load(s.Export.Dir)
-			for _, e := range errs {
-				if strings.HasPrefix(e.Error(), f.ID+".yaml:") {
-					return &destErr{e.Error()}
-				}
-			}
-			return nil
-		})
-		var de *destErr
-		switch {
-		case err == nil:
-			http.Redirect(w, r, "/e/"+p.Eng.ID+"/export/setup?edit="+f.ID, http.StatusSeeOther)
-			return
-		case errors.As(err, &de):
-			msg = de.msg
-		default:
-			s.fail(w, err)
-			return
-		}
-	}
-	f.Error = msg
+	f.Error = no.Msg
 	p.ExportV.Setup.Form = f
 	edit := ""
 	if !f.New {
@@ -290,14 +240,11 @@ func (s *Server) destDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.FormValue("id")
-	if _, found := findExporter(p.ExportV.exporters, id); !found || !destID.MatchString(id) {
+	if _, found := findExporter(p.ExportV.exporters, id); !found || !export.IDRe.MatchString(id) {
 		http.NotFound(w, r)
 		return
 	}
-	err := s.Store.EditSettings("exporters: delete "+id, p.User, func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		return []store.SettingsFile{{Path: exportersRel + id + ".yaml"}}, nil
-	}, nil)
-	if err != nil {
+	if err := export.DeleteExporter(s.Store, id, p.User); err != nil {
 		s.fail(w, err)
 		return
 	}
