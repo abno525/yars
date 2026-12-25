@@ -1634,6 +1634,9 @@ func cmdUseradd(args []string, in io.Reader, out io.Writer) error {
 	if !store.ValidID(name) {
 		return fmt.Errorf("invalid username %q", name)
 	}
+	if *email = strings.TrimSpace(*email); *email != "" && !config.ValidEmail(*email) { // as the website asks
+		return fmt.Errorf("invalid email %q (want an address alone, such as bob@example.com)", *email)
+	}
 	if _, ok, err := d.User(name); err != nil {
 		return err
 	} else if ok {

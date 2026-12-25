@@ -218,6 +218,16 @@ diffParts): History and Compare */}}
     {{end}}
 {{end}}
 
+{{/* editor_foot ends an editor that keeps a draft (foot). app.js writes the
+draft's time and "Session expired · not saved" where the message stands
+(data-pstate), and shows Restore in its place. */}}
+{{define "editor_foot"}}<div class="pfoot flush">
+      <span class="pstate{{if .Error}} error{{end}}" data-pstate title="{{.Error}}">{{.Error}}</span>
+      <button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button>
+      <button type="button" class="btn secondary sm w96" hx-get="{{.URL}}" hx-target="{{.Target}}" hx-swap="outerHTML" data-guard-cancel>Cancel</button>
+      <button class="btn save sm w96" aria-keyshortcuts="Control+S">Save</button>
+    </div>{{end}}
+
 {{define "editor"}}
 <section class="panel editing{{if .Conflict}} conflict{{end}}" id="s-{{.Anchor}}" data-kpanel{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
   <form class="flush" hx-post="{{.SaveURL}}" hx-target="#s-{{.Anchor}}" hx-swap="outerHTML" data-guard{{if .Presence.URL}} data-presence="{{.Presence.URL}}"{{end}}>

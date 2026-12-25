@@ -240,7 +240,7 @@ func TestRefsRefused(t *testing.T) {
 		if got := editorForm(b); rec.Code != http.StatusBadRequest || got.Get("base") != old || got.Get("ref_0") != "cwe-89" || got.Get("ref_1") != c.typed {
 			t.Fatalf("%s: %d\n%s", c.typed, rec.Code, b)
 		}
-		wantAll(t, c.typed, b, `<span class="pstate error" title="`+c.msg+`">`+c.msg+`</span>`, " data-guard data-unsaved>")
+		wantAll(t, c.typed, b, `<span class="pstate error" data-pstate title="`+c.msg+`">`+c.msg+`</span>`, " data-guard data-unsaved>")
 	}
 	rec := e.do(t, "alice", "POST", fshort+"/refs", refsForm(old, "cwe-89"), hxReq)
 	b := rec.Body.String()

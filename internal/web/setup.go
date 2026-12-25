@@ -5,7 +5,6 @@ import (
 	"errors"
 	"html/template"
 	"net/http"
-	"net/mail"
 	"strings"
 	"time"
 
@@ -77,13 +76,10 @@ func passwordProblem(pw, repeat string) string {
 
 // emailProblem checks an optional email address ("" = fine).
 func emailProblem(email string) string {
-	if email == "" {
+	if email == "" || config.ValidEmail(email) {
 		return ""
 	}
-	if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
-		return "Email: not an address"
-	}
-	return ""
+	return "Email: not an address"
 }
 
 // setup creates the first account: an admin director, signed in at once.

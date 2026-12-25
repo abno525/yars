@@ -589,7 +589,7 @@ func TestSearchLastChoiceWins(t *testing.T) {
 func TestSearchBoxScript(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
-	keeper := jsFunc(t, js, "var yarsBoxes = {findings: 'fq', search: 'sq'};", "// The Search page opens")
+	keeper := jsFunc(t, js, "var yarsBoxes = {findings: 'fq', search: 'sq', board: 'tb-q'};", "// The Search page opens")
 	wantAll(t, "the keeper", keeper,
 		`function yarsBare(s) { return s.replace(/^[\s\u0085]+|[\s\u0085]+$/g, ''); }`,
 		"yarsBox = b && (on || b.value !== b.defaultValue) ?",
@@ -607,6 +607,9 @@ func TestSearchBoxScript(t *testing.T) {
 		wantAll(t, p, e.do(t, "alice", "GET", p, nil, nil).Body.String(),
 			`hx-trigger="input changed delay:200ms from:#`+id+`, search from:#`+id+`, submit"`)
 	}
+	// the team board's too, and a newer search of it aborts the one before
+	wantAll(t, "the board's box", between(e.do(t, "alice", "GET", "/e/acme/board", nil, nil).Body.String(), `<form class="tbsearch"`, ">"),
+		`hx-sync="this:replace"`, `hx-trigger="input changed delay:300ms from:#tb-q, search from:#tb-q, submit"`)
 	wantAll(t, "the box on opening", jsFunc(t, js, "var sq = document.getElementById('sq');", "\n});"),
 		"sq.focus({preventScroll: true});", "sq.setSelectionRange(sq.value.length, sq.value.length);")
 	if tag := between(e.searched(t, "alice", "?q=sql"), `id="sq"`, ">"); strings.Contains(tag, "autofocus") {

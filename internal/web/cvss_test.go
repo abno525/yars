@@ -425,7 +425,7 @@ func TestCVSSEditorReasonGoesWithItsValue(t *testing.T) {
 	const mark = `<input type="hidden" name="reasoncut_PR" value="1">`
 	// PR:L to PR:H, the page sends the stored words along
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", form(map[string]string{"PR": "H"}), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_PR" rows="2" aria-invalid="true" placeholder="Required"></textarea>`) || !strings.Contains(b, `<span class="pstate error">1 reason missing</span>`) || !strings.Contains(b, mark) {
+	if !strings.Contains(b, `<textarea name="reason_PR" rows="2" aria-invalid="true" placeholder="Required"></textarea>`) || !strings.Contains(b, `<span class="pstate error" data-pstate>1 reason missing</span>`) || !strings.Contains(b, mark) {
 		t.Fatalf("the old reason is offered for the new value:\n%s", between(b, `<div class="reasoning flush">`, "</form>"))
 	}
 	if !strings.Contains(b, `<textarea name="reason_AC" rows="2">race</textarea>`) {

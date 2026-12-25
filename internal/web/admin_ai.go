@@ -13,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/rules"
+	"github.com/abno525/yars/internal/store"
 )
 
 // aiAdmin is Admin › AI: the provider, address and model used by AI rules,
@@ -37,14 +38,6 @@ type aiTestResult struct {
 	At          template.HTML // when it ran (timeEl)
 	Took, Error string
 }
-
-// AI settings keys (server_settings).
-const (
-	aiProviderKey = db.AIProviderKey
-	aiBaseKey     = db.AIBaseKey
-	aiModelKey    = db.AIModelKey
-	aiKeyKey      = db.AIKeyKey // encrypted
-)
 
 var aiProviders = []option{{Value: "openai", Label: "OpenAI-compatible"}, {Value: "anthropic", Label: "Anthropic"}, {Value: rules.ProviderOff, Label: "Off"}}
 
@@ -188,41 +181,24 @@ func (s *Server) aiSave(w http.ResponseWriter, r *http.Request) {
 		s.aiPage(w, r, http.StatusBadRequest, "Address: https (http only for localhost)")
 		return
 	}
-	d := s.Store.DB()
-	for k, v := range map[string]string{aiProviderKey: prov, aiBaseKey: base, aiModelKey: model, db.AIPriceInKey: priceIn, db.AIPriceOutKey: priceOut, db.AILimitKey: limit} {
-		if err := d.SetSetting(k, v); err != nil {
-			s.fail(w, err)
-			return
-		}
-	}
+	set := store.AISettings{Provider: prov, BaseURL: base, Model: model, PriceIn: priceIn, PriceOut: priceOut, Limit: limit}
 	if key != "" {
 		box, err := s.secrets()
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
-		enc, err := box.Encrypt(key)
-		if err != nil {
+		if set.KeyEnc, err = box.Encrypt(key); err != nil {
 			s.fail(w, err)
 			return
 		}
-		if err := d.SetSetting(aiKeyKey, enc); err != nil {
-			s.fail(w, err)
-			return
-		}
+		set.KeyEnding = ending(key)
+	}
+	if err := s.Store.SetAI(set, auth.UserFrom(r.Context())); err != nil {
+		s.fail(w, err)
+		return
 	}
 	s.aiTest.Store(nil) // a new setting is untested
-	detail := prov + " " + model
-	if key != "" {
-		detail += " key " + ending(key)
-	}
-	if priceIn != "" || priceOut != "" {
-		detail += " price " + priceIn + "/" + priceOut
-	}
-	if limit != "" {
-		detail += " limit " + limit
-	}
-	s.audit(auth.UserFrom(r.Context()).Username, "settings.ai", "", strings.TrimSpace(detail))
 	http.Redirect(w, r, "/admin/ai", http.StatusSeeOther)
 }
 

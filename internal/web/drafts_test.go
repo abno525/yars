@@ -75,6 +75,39 @@ func TestEveryGuardedEditorHasRestoreSlot(t *testing.T) {
 	}
 }
 
+// The foot of an editor that keeps a draft has the place the script writes the
+// draft's time and "Session expired · not saved" in. It is drawn as an error
+// only while it holds one, or the time would look like one.
+func TestEditorFeetTakeTheState(t *testing.T) {
+	e := setup(t)
+	foot := func(user, page, save string) string {
+		t.Helper()
+		rec := e.do(t, user, "GET", page, nil, hxReq)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d", page, rec.Code)
+		}
+		b := rec.Body.String()
+		form := between(b[strings.Index(b, guardedForm(t, b, save)):], "<form", "</form>")
+		return between(form, `<div class="pfoot flush">`, "</form>")
+	}
+	for page, save := range map[string]string{
+		fpath + "/s/Impact/edit":         fshort + "/s/Impact",
+		fpath + "/cvss/edit":             fshort + "/cvss",
+		fpath + "/details/edit":          fshort + "/details",
+		fpath + "/assets/edit":           fshort + "/assets",
+		fpath + "/refs/edit":             fshort + "/refs",
+		"/e/acme/report/targets/in/edit": "/e/acme/report/targets/in",
+		"/e/acme/coverage/INFO/edit":     "/e/acme/coverage/INFO",
+	} {
+		if f := foot("alice", page, save); strings.Count(f, `<span class="pstate" data-pstate`) != 1 {
+			t.Errorf("%s: the foot has no place for the state:\n%s", page, f)
+		}
+	}
+	js := script(t, "app.js")
+	wantAll(t, "not saved", jsFunc(t, js, "function yarsNotSaved(state)", "\n}\n"), "form.querySelector('[data-pstate]')")
+	wantAll(t, "the draft's time", jsFunc(t, js, "function yarsDraftOffer(root)", "\n}\n"), "if (st && !st.textContent) st.textContent = 'Draft '")
+}
+
 // A form marked data-nodraft has no key in the browser's storage, and nothing
 // is written, read or dropped without one. A pin: no script runs here.
 func TestNoDraftForms(t *testing.T) {

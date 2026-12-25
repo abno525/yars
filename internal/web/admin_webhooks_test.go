@@ -269,4 +269,16 @@ func TestAdminWebhooks(t *testing.T) {
 	if l, _ := e.srv.Store.DB().Webhooks(); len(l) != 0 {
 		t.Fatal("not deleted")
 	}
+	// saved in another tab, whose form was open: it is not there, which is no
+	// failure of the server and no line of the audit log
+	rec = e.do(t, "dora", "POST", "/admin/webhooks/"+id, url.Values{"url": {srv.URL + "/v3"}, "event": {"export.sent"}, "all": {"1"}}, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("a save of a deleted webhook: %d %s", rec.Code, rec.Body)
+	}
+	if l := e.log.With("request failed"); len(l) != 0 {
+		t.Errorf("logged as an error: %+v", l)
+	}
+	if log, _ := e.srv.Store.DB().AuditLog(1); len(log) != 1 || log[0].Action != "webhook.delete" {
+		t.Errorf("audit %+v", log)
+	}
 }
