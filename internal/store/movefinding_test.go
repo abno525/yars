@@ -872,32 +872,6 @@ func TestMoveWithoutReviewersFlow(t *testing.T) {
 	}
 }
 
-// The issue a finding was made of stays with the scans of its engagement, and
-// is new again there, as when the finding was deleted.
-func TestMoveLeavesScans(t *testing.T) {
-	s, _ := withEngagement(t)
-	beside(t, s)
-	importScan(t, s, nessusFile(1, "10"))
-	id := scanList(t, s)[0].ID
-	fd := draftScans(t, s, id)[0].Ref
-	if is := scanList(t, s)[0]; is.State != "finding" || is.Ref != fd {
-		t.Fatalf("%+v", is)
-	}
-	moveTo(t, s, eng, fd, "beta")
-	if is := scanList(t, s); len(is) != 1 || is[0].State != "new" || is[0].Ref != "" {
-		t.Errorf("%+v", is)
-	}
-	if is, err := s.ScanIssues("beta", uDora); err != nil || len(is) != 0 {
-		t.Errorf("the other engagement has %+v %v", is, err)
-	}
-	if ims, err := s.db.ScanImports("beta"); err != nil || len(ims) != 0 {
-		t.Errorf("the other engagement has the imports %+v %v", ims, err)
-	}
-	if again := draftScans(t, s, id)[0]; again.Ref == "" || strings.HasPrefix(again.Ref, "F-001") {
-		t.Errorf("drafted again: %+v", again)
-	}
-}
-
 // A finding stays bound to its template and the version it took. That a team
 // has seen a newer one is that team's.
 func TestMoveKeepsTemplate(t *testing.T) {

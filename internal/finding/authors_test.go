@@ -141,7 +141,7 @@ var authorAlone = []struct{ file, line, why string }{
 	{"internal/finding/authors.go", `return slices.DeleteFunc(m.CoAuthors.usernames(), func(n string) bool { return n == m.Author })`, "CoAuthorNames leaves the author out"},
 	{"internal/finding/authors.go", `if len(out) == 0 || len(out) == 1 && out[0] == m.Author {`, "who found it, not who wrote it"},
 	{"internal/finding/authors.go", `return name != "" && name == m.Author`, "who found it, not who wrote it"},
-	{"internal/store/board.go", `if !scanned && n.Author != writer && finding.ValidName(n.Author) {`, "a lead's writer"},
+	{"internal/store/board.go", `if n.Author != writer && finding.ValidName(n.Author) {`, "a lead's writer"},
 	{"internal/store/finders.go", `case from != "" && from != m.Author:`, "the author is handed over"},
 	{"internal/store/finders.go", `case to == m.Author:`, "the author is handed over"},
 	{"internal/web/workflow.go", `hand := slices.DeleteFunc(usernames(team), func(n string) bool { return n == m.Author || slices.Contains(m.Reviewers, n) })`, "a co-author can take the finding over"},

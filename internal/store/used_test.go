@@ -9,6 +9,14 @@ import (
 	"github.com/abno525/yars/internal/db"
 )
 
+// dropFinding takes a finding's folder out as a push does.
+func dropFinding(t *testing.T, dir, folder string) {
+	t.Helper()
+	ed := filepath.Join(dir, "engagements", eng)
+	git(t, ed, "rm", "-rq", "findings/"+folder)
+	git(t, ed, "commit", "-qm", "drop")
+}
+
 // pushDrop deletes a finding's folder with a director's push.
 func pushDrop(t *testing.T, s *Store, dir, folder string) {
 	t.Helper()
@@ -77,13 +85,10 @@ func TestRenamedFolderKeepsLead(t *testing.T) {
 }
 
 // A lead whose finding a push deleted is a lead again: it takes messages and a
-// new finding can be made of it, with every host of its scan issue.
+// new finding can be made of it.
 func TestDeletedFindingFreesLead(t *testing.T) {
 	s, dir := withEngagement(t)
-	importScan(t, s, nessusFile(3, "10"))
-	if got, err := s.LeadScanIssues(eng, []int64{scanList(t, s)[0].ID}, bPen); err != nil || got[0].Ref != "L-001" {
-		t.Fatalf("%+v %v", got, err)
-	}
+	boardNote(t, s, "S3 bucket", "bucket", "open")
 	if err := s.SetNoteState(eng, 1, "open", "confirmed", bRev); err != nil {
 		t.Fatal(err)
 	}
@@ -108,14 +113,11 @@ func TestDeletedFindingFreesLead(t *testing.T) {
 	if msgs, _, err := s.NoteMessages(eng, 1, 50, uDora); err != nil || msgs[len(msgs)-1].Kind != db.KindGone || msgs[len(msgs)-1].Text != "F-001" || msgs[len(msgs)-1].User != "dora" {
 		t.Errorf("its thread %+v %v", msgs, err)
 	}
-	if l := scanList(t, s); l[0].State != "lead" || l[0].Ref != "L-001" {
-		t.Errorf("its issue %+v", l[0])
-	}
 	if err := s.PostNote(eng, 1, "real after all", bPen); err != nil {
 		t.Errorf("a message: %v", err)
 	}
 	again, err := s.MakeFinding(eng, 1, bPen)
-	if err != nil || again.F.Meta.ID != "F-002" || len(again.F.Meta.Assets) != 3 {
+	if err != nil || again.F.Meta.ID != "F-002" || len(again.F.Meta.Assets) != 1 {
 		t.Errorf("a new finding: %+v %v", again, err)
 	}
 }

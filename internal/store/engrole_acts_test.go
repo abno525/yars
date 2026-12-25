@@ -197,12 +197,6 @@ var leadActs = []act{
 		}
 		return s.RemoveIssue(e, "0.1", u)
 	}},
-	{name: "remove a colleague's scan", then: ErrNotFound, do: func(s *Store, e string, u config.User) error {
-		if !s.CanRemoveScan(u, e, ScanImport{By: "alice"}) {
-			return refusedUnless(false)
-		}
-		return s.RemoveScan(e, 1, u)
-	}},
 	{name: "dismiss a template version", then: ErrNotFound, do: func(s *Store, e string, u config.User) error {
 		return s.DismissTemplate(e, actDraft, "c0ffee", u)
 	}},
