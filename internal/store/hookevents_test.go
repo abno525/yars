@@ -229,6 +229,9 @@ func TestWebhookEvents(t *testing.T) {
 		t.Fatalf("retest result %d %+v", rec.count(EventRetestResult), e)
 	}
 
+	if err := s.db.AddMembers(eng, "alice", "bob"); err != nil {
+		t.Fatal(err)
+	}
 	root, err := s.PostChat(eng, "F-002-xss", chat.Message{Text: "which host?", Section: "Impact"}, uBob)
 	if err != nil {
 		t.Fatal(err)

@@ -87,6 +87,9 @@ func TestEditChatByItsWriter(t *testing.T) {
 // notices. It works in a resolved thread too.
 func TestDeleteChatLeavesNoText(t *testing.T) {
 	s, _, fd := newFinding(t)
+	if err := s.db.AddMembers(eng, "carol"); err != nil {
+		t.Fatal(err)
+	}
 	fid := load(t, s, fd).F.Meta.ID
 	root, err := s.PostChat(eng, fd, chat.Message{Text: "first MARKER-A"}, uBob)
 	if err != nil {
@@ -185,6 +188,9 @@ func TestDeleteChatByAManager(t *testing.T) {
 	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "Beta"}, a); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.db.AddMembers("beta", "alice", "bob"); err != nil {
+		t.Fatal(err)
+	}
 	ref, err := s.CreateFinding("beta", "Other", a)
 	if err != nil {
 		t.Fatal(err)
@@ -264,6 +270,9 @@ func TestChatEditRights(t *testing.T) {
 	// the id of a message in another engagement, and in another finding
 	a := gitrepo.Author{Name: "alice", Email: "alice@yars.local"}
 	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "Beta"}, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.AddMembers("beta", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	bref, err := s.CreateFinding("beta", "Other", a)
