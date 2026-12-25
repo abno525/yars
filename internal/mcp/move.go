@@ -17,9 +17,6 @@ func moveFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 	if err := a.need("engagement", "finding", "to"); err != nil {
 		return "", err
 	}
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	eng, dir, to := a.str("engagement"), a.str("finding"), strings.TrimSpace(a.str("to"))
 	addTeam, _ := a["add_team"].(bool)
 	tk, limited := tokenFrom(ctx)

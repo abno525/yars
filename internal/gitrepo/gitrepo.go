@@ -22,6 +22,14 @@ type Author struct {
 	Token int64
 }
 
+// env makes a the author and the committer of git's commit.
+func (a Author) env() []string {
+	return []string{
+		"GIT_AUTHOR_NAME=" + a.Name, "GIT_AUTHOR_EMAIL=" + a.Email,
+		"GIT_COMMITTER_NAME=" + a.Name, "GIT_COMMITTER_EMAIL=" + a.Email,
+	}
+}
+
 // ViaKey is the key of the trailer that names the API token a commit was
 // made through: "Via: token #12".
 const ViaKey = "Via"
@@ -196,17 +204,13 @@ func (r *Repo) Commit(paths []string, msg string, a Author) error {
 			return err
 		}
 	}
-	env := []string{
-		"GIT_AUTHOR_NAME=" + a.Name, "GIT_AUTHOR_EMAIL=" + a.Email,
-		"GIT_COMMITTER_NAME=" + a.Name, "GIT_COMMITTER_EMAIL=" + a.Email,
-	}
 	// --only: commit exactly these paths, never anything else staged.
 	args := []string{"commit", "-q", "--only", "-m", msg}
 	if a.Token > 0 {
 		// a paragraph of its own after the message: git's trailer block
 		args = append(args, "-m", ViaTrailer(a.Token))
 	}
-	_, err := r.run(env, append(append(args, "--"), paths...)...)
+	_, err := r.run(a.env(), append(append(args, "--"), paths...)...)
 	return err
 }
 
@@ -408,9 +412,8 @@ func (r *Repo) Untrack(path, msg string, a Author) error {
 	if _, err := r.run(nil, "rm", "-q", "--cached", "--", path); err != nil {
 		return err
 	}
-	env := []string{"GIT_AUTHOR_NAME=" + a.Name, "GIT_AUTHOR_EMAIL=" + a.Email, "GIT_COMMITTER_NAME=" + a.Name, "GIT_COMMITTER_EMAIL=" + a.Email}
 	// commit just the staged removal (a pathspec would re-read the file from disk)
-	_, err := r.run(env, "commit", "-q", "-m", msg)
+	_, err := r.run(a.env(), "commit", "-q", "-m", msg)
 	return err
 }
 

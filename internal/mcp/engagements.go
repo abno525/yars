@@ -49,9 +49,6 @@ func newEngagement(a args) store.Engagement {
 }
 
 func createEngagement(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	if err := limited(ctx); err != nil {
 		return "", err
 	}
@@ -70,9 +67,6 @@ func createEngagement(s *Server, ctx context.Context, u config.User, a args) (st
 }
 
 func createRetest(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	if err := limited(ctx); err != nil {
 		return "", err
 	}

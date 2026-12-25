@@ -59,9 +59,6 @@ const maxLeadQuery = 200
 // lead reads the arguments engagement and lead. A name that is no lead's is
 // not found.
 func (s *Server) lead(a args) (eng string, num int, err error) {
-	if s.Store.DB() == nil {
-		return "", 0, store.ErrNoDB
-	}
 	if err := a.need("engagement", "lead"); err != nil {
 		return "", 0, err
 	}
@@ -105,9 +102,6 @@ func leadRowOf(n store.Note) leadRow {
 }
 
 func listLeads(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement"); err != nil {
 		return "", err
 	}
@@ -187,9 +181,6 @@ func readLead(s *Server, ctx context.Context, u config.User, a args) (string, er
 }
 
 func createLead(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement", "title", "text"); err != nil {
 		return "", err
 	}
