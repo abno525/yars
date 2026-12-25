@@ -187,9 +187,15 @@ func TestTypedNewFindingWhenArchived(t *testing.T) {
 // request of the person's own says it again. Pins: no browser runs here.
 func TestTypedBackgroundErrorsAreSaidOnce(t *testing.T) {
 	app := script(t, "app.js")
-	wantAll(t, "yarsOwn", jsFunc(t, app, "function yarsOwn(detail)", "\n}\n"), "return !!ev && String(ev.type).indexOf('sse:') !== 0;")
+	wantAll(t, "yarsLive", app, "function yarsLive(ev) { return !!ev && String(ev.type).indexOf('sse:') === 0; }")
+	if n := strings.Count(app, "indexOf('sse:')"); n != 1 {
+		t.Errorf("a live event is told from the user's own in %d places, want yarsLive only", n)
+	}
+	wantAll(t, "yarsOwn", jsFunc(t, app, "function yarsOwn(detail)", "\n}\n"), "return !!ev && !yarsLive(ev);")
+	wantAll(t, "yarsSayOnce", jsFunc(t, app, "function yarsSayOnce(say, own, text)", "\n}\n"),
+		"if (own ? say.toast && say.toast.isConnected : say.said) return;", "say.said = true;", "say.toast = yarsToast(text, true);")
 	wantAll(t, "app.js", app, "if (xhr && xhr.status === 401) { yarsExpired(yarsOwn(evt.detail)); return; }",
 		"document.addEventListener('htmx:sendError', function (evt) { yarsLost(yarsOwn(evt.detail)); });",
-		"if (x && x.status) yarsLostSaid = false;", "var own = yarsOwn(evt.detail);")
-	wantAll(t, "yarsLost", jsFunc(t, app, "function yarsLost(own)", "\n}\n"), "yarsLostToast.isConnected", "if (own ? shown : yarsLostSaid) return;", "yarsToast('Connection lost', true)")
+		"if (x && x.status) yarsLostSay.said = false;", "var own = yarsOwn(evt.detail);",
+		"function yarsLost(own) { yarsSayOnce(yarsLostSay, own, 'Connection lost'); }")
 }

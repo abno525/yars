@@ -38,15 +38,16 @@ func TestSSERetriesFromPolling(t *testing.T) {
 
 	app := script(t, "app.js")
 	exp := jsFunc(t, app, "function yarsExpired(own)", "\n}\n")
-	if strings.Contains(exp, "Date.now() - ") || !strings.Contains(exp, "if (own ? shown : yarsExpiredSaid) return;") {
+	keep, say := strings.Index(exp, "yarsNotSaved('Session expired · not saved');"), strings.Index(exp, "yarsSayOnce(yarsExpiredSay, own, 'Session expired');")
+	if say < 0 {
 		t.Errorf("the toast repeats while the session stays expired:\n%s", exp)
 	}
 	// the draft and the editor's state are still written at every 401
-	if !strings.Contains(exp, "yarsDraftWrite(form, true);") || !strings.Contains(exp, "Session expired · not saved") {
+	if keep < 0 || keep > say {
 		t.Errorf("yarsExpired keeps no draft:\n%s", exp)
 	}
 	// an answered request ends the expiry, so a later one is said again
-	if !strings.Contains(app, "if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = yarsHeldSaid = false;") {
+	if !strings.Contains(app, "if (x && x.status >= 200 && x.status < 400) yarsExpiredSay.said = yarsHeldSay.said = false;") {
 		t.Error("nothing ends an expiry: a second one would not be said")
 	}
 }
@@ -62,16 +63,8 @@ func TestSessionExpiredSaidForOwnRequest(t *testing.T) {
 	if toast := jsFunc(t, app, "function yarsToast(text, err)", "\n}\n"); !strings.Contains(toast, "return t;") {
 		t.Errorf("yarsToast hands back no toast:\n%s", toast)
 	}
-	exp := jsFunc(t, app, "function yarsExpired(own)", "\n}\n")
-	for _, want := range []string{
-		"var shown = yarsExpiredToast && yarsExpiredToast.isConnected;",
-		"if (own ? shown : yarsExpiredSaid) return;",
-		"yarsExpiredToast = yarsToast('Session expired', true);",
-	} {
-		if !strings.Contains(exp, want) {
-			t.Errorf("yarsExpired lacks %s:\n%s", want, exp)
-		}
-	}
+	// (yarsSayOnce, TestTypedBackgroundErrorsAreSaidOnce)
+	wantAll(t, "yarsExpired", jsFunc(t, app, "function yarsExpired(own)", "\n}\n"), "yarsSayOnce(yarsExpiredSay, own, 'Session expired');")
 	// an htmx request is the user's own unless a live event or a poll sent it
 	// (yarsOwn, TestTypedBackgroundErrorsAreSaidOnce)
 	herr := jsFunc(t, app, "document.addEventListener('htmx:responseError', function (evt) {", "\n});")
@@ -80,7 +73,7 @@ func TestSessionExpiredSaidForOwnRequest(t *testing.T) {
 	if up := jsFunc(t, app, "function yarsUpload(", "\n}\n"); !strings.Contains(up, "if (r.status === 401) { yarsExpired(true); return false; }") {
 		t.Error("the 401 of an upload is not said as the user's own request")
 	}
-	if !strings.Contains(app, "if (r.status === 401) yarsExpired(); else if (r.ok) yarsExpiredSaid = false;") {
+	if !strings.Contains(app, "if (r.status === 401) yarsExpired(); else if (r.ok) yarsExpiredSay.said = false;") {
 		t.Error("the 401 of a presence beat is not under the once-rule")
 	}
 }
