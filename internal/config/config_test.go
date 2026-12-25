@@ -358,6 +358,15 @@ func TestValidRole(t *testing.T) {
 	}
 }
 
+func TestValidEmail(t *testing.T) {
+	for s, want := range map[string]bool{"bob@example.com": true, "bob+yars@mail.example.com": true, "": false, "bob": false, "bob@": false,
+		" bob@example.com": false, "Bob <bob@example.com>": false, "<bob@example.com>": false, "a@example.com, b@example.com": false} {
+		if got := ValidEmail(s); got != want {
+			t.Errorf("%q: %v", s, got)
+		}
+	}
+}
+
 // An account with a role YARS doesn't know (e.g. the old "admin") would
 // silently lose all rights, so loading fails and says how to fix it.
 func TestLoadUsersRejectsUnknownRole(t *testing.T) {

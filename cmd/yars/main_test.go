@@ -505,6 +505,37 @@ func TestUserCommands(t *testing.T) {
 	}
 }
 
+// useradd takes the email address the website takes and refuses another before
+// it asks for a password: it would be the author of the account's commits and
+// where its notices go.
+func TestUseraddEmail(t *testing.T) {
+	dir := t.TempDir()
+	if err := cmdInit([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	d := openDB(t, dir)
+	for _, bad := range []string{"bob", "bob@", "Bob <bob@example.com>", "a@example.com, b@example.com"} {
+		in := strings.NewReader("password-1\n")
+		if err := cmdUseradd([]string{"--data", dir, "--email", bad, "bob"}, in, io.Discard); err == nil || !strings.Contains(err.Error(), "invalid email") {
+			t.Errorf("%q: %v", bad, err)
+		}
+		if in.Len() == 0 {
+			t.Errorf("%q: the password was read", bad)
+		}
+		if _, ok, _ := d.User("bob"); ok {
+			t.Fatalf("%q: bob was added", bad)
+		}
+	}
+	for name, given := range map[string]string{"bob": " bob@example.com ", "cy": ""} {
+		if err := cmdUseradd([]string{"--data", dir, "--email", given, name}, strings.NewReader("password-1\n"), io.Discard); err != nil {
+			t.Fatalf("%q: %v", given, err)
+		}
+		if u, _, _ := d.User(name); u.Email != strings.TrimSpace(given) {
+			t.Errorf("%q is stored as %q", given, u.Email)
+		}
+	}
+}
+
 // useradd and passwd ask for a password as the website does: 10 characters
 // at least (characters, not bytes) and 72 bytes at most (bcrypt's limit);
 // another is refused with the reason and changes nothing.

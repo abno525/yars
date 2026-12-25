@@ -12,6 +12,7 @@ What changed for people who run or use YARS. Newest first.
 - The copy of the old database still holds the scans. Delete it when you no longer need it.
 - To bring in findings of a scanner, let an assistant write them over MCP ([docs/mcp.md](docs/mcp.md#tools)), or write them with a script in a clone, with `yars new`, and push ([docs/git.md](docs/git.md#a-new-finding)).
 - A token made before keeps its actions. An assistant that calls one of the removed MCP tools is told that there is no such tool.
+- `yars useradd --email` refuses what is not an address, as the website does. A script that gave something else there has to give an address or leave the option out. The accounts you have stay as they are.
 
 ### Removed
 
