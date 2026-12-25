@@ -75,8 +75,9 @@ func TestSetReviewersFromStaleBase(t *testing.T) {
 	}
 	// someone who may not change the list learns nothing from a wrong base
 	pen2 := config.User{Username: "pen2", Role: "pentester"}
+	joins(t, s, eng, "pen2")
 	if err := s.SetReviewersFrom(eng, fd, "stale", []string{"bob"}, pen2); errors.Is(err, ErrConflict) || !denied(err) {
-		t.Fatalf("outsider with a wrong base: %v", err)
+		t.Fatalf("another pentester with a wrong base: %v", err)
 	}
 }
 

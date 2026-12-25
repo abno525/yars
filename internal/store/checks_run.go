@@ -82,6 +82,9 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 	if s.db == nil {
 		return db.CheckRun{}, ErrNoDB
 	}
+	if err := s.onTeam(u, engID); err != nil {
+		return db.CheckRun{}, err
+	}
 	if err := s.writable(engID); err != nil {
 		return db.CheckRun{}, err
 	}

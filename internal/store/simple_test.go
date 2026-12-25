@@ -178,6 +178,7 @@ func TestSimpleCompleteRunsSlowRules(t *testing.T) {
 	if load(t, s, fd).F.Meta.Status != "draft" {
 		t.Fatal("status changed")
 	}
+	joins(t, s, eng, "alice") // who checks
 	checked(t, s, fd)
 	if err := s.DismissWhy(eng, fd, "secrets", "section:Impact", "SECRET", "a test key", sAnna); err != nil {
 		t.Fatal(err)
@@ -195,6 +196,7 @@ func TestSimpleCompleteBlockedByOpenChecks(t *testing.T) {
 	if err := s.Transition(eng, fd, workflow.Complete, "", sBen); !denied(err) || !strings.Contains(err.Error(), GateNoRun) {
 		t.Fatalf("no run: %v", err)
 	}
+	joins(t, s, eng, "bob") // who checks
 	checkNow(t, s, fd)
 	err := s.Transition(eng, fd, workflow.Complete, "", sBen)
 	if !denied(err) || !strings.Contains(err.Error(), "Avoid SQL (warning)") || strings.Contains(err.Error(), "run check first") {

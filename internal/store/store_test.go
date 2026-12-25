@@ -48,6 +48,14 @@ func noTeam(t *testing.T, s *Store, eng string) {
 	}
 }
 
+// joins puts names on the team of eng.
+func joins(t *testing.T, s *Store, eng string, names ...string) {
+	t.Helper()
+	if err := s.db.AddMembers(eng, names...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // canReview makes the accounts of names (uBob, uCarol, uDora or another
 // reviewer) that s does not have and puts them on eng's team: a new reviewer
 // has to be both.

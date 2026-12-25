@@ -94,6 +94,15 @@ func (s *Store) inTx(tx *db.Tx, u config.User, eng string) (config.User, error) 
 	return u, err
 }
 
+// teamTx is inTx for a write that only the team makes: who does not see eng is
+// told that there is no such engagement (ErrNotFound).
+func (s *Store) teamTx(tx *db.Tx, u config.User, eng string) (config.User, error) {
+	if sees, err := seesIn(tx, u, eng); err != nil || !sees {
+		return u, cmpErr(err, ErrNotFound)
+	}
+	return s.inTx(tx, u, eng)
+}
+
 var errLead = &workflow.Denied{Reason: "only a director or an admin can make, change or remove a lead"}
 
 // SetMemberRole gives user a role on eng's team as actor: MemberReviewer,

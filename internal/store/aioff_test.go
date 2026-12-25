@@ -151,6 +151,7 @@ func TestEngagementAIOff(t *testing.T) {
 	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "Beta", Type: "pentest"}, alice); err != nil {
 		t.Fatal(err)
 	}
+	joins(t, s, "beta", "bob")
 	f, err := s.CreateFinding("beta", "SQLi", alice)
 	if err != nil {
 		t.Fatal(err)

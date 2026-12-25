@@ -60,8 +60,8 @@ func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, r
 	var seq int64
 	ev, err := s.mutateLocked(engID, dir, a.GitAuthor(), func(f *finding.Finding) (string, error) {
 		status = f.Meta.Status
-		if u, ok := s.actorIn(a, engID); ok && !workflow.CanEdit(u, f.Meta) {
-			return "", &workflow.Denied{Reason: "this finding is " + status + "; only a director or a lead can edit it"}
+		if err := s.mayEdit(a, engID, f.Meta); err != nil {
+			return "", err
 		}
 		if s.db != nil && f.Meta.Retest == nil {
 			return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
@@ -306,7 +306,7 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 	fid := ""
 	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
 		fid = ref.F.Meta.ID
-		u, err := s.inTx(tx, u, engID) // the role can be gone since the rules ran
+		u, err := s.teamTx(tx, u, engID) // the role can be gone since the rules ran
 		if err != nil {
 			return nil, err
 		}
@@ -459,7 +459,7 @@ func (s *Store) MarkExported(engID, dir, destination, sent, files string, u conf
 	}
 	var done Event
 	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
-		u, err := s.inTx(tx, u, engID)
+		u, err := s.teamTx(tx, u, engID)
 		if err != nil {
 			return nil, err
 		}
@@ -523,7 +523,7 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 	var done Event
 	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
 		m := ref.F.Meta
-		u, err := s.inTx(tx, u, engID)
+		u, err := s.teamTx(tx, u, engID)
 		if err != nil {
 			return nil, err
 		}
@@ -674,7 +674,7 @@ func (s *Store) AddReviewers(engID, dir string, names []string, u config.User) e
 	var done Event
 	err := s.changeStateTx(engID, dir, func(tx *db.Tx, ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
 		m := ref.F.Meta
-		u, err := s.inTx(tx, u, engID)
+		u, err := s.teamTx(tx, u, engID)
 		if err != nil {
 			return nil, err
 		}

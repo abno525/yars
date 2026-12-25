@@ -22,6 +22,7 @@ func TestTransitionTakeBack(t *testing.T) {
 	if err := s.Transition(eng, fd, workflow.TakeBack, "", uBob); !denied(err) {
 		t.Fatalf("reviewer took back: %v", err)
 	}
+	joins(t, s, eng, "pen2")
 	if err := s.Transition(eng, fd, workflow.TakeBack, "", config.User{Username: "pen2", Role: "pentester"}); !denied(err) {
 		t.Fatalf("other pentester took back: %v", err)
 	}
@@ -84,6 +85,7 @@ func TestReviewerAssigns(t *testing.T) {
 		t.Fatalf("a reviewer dropped the reviewer who signed off: %v", err)
 	}
 	pen2 := config.User{Username: "pen2", Role: "pentester"}
+	joins(t, s, eng, "pen2")
 	if err := s.SetReviewers(eng, fd, []string{"bob", "carol", "dora"}, pen2); !denied(err) {
 		t.Fatalf("another pentester added a reviewer: %v", err)
 	}
