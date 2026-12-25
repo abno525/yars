@@ -13,7 +13,7 @@ Read [README.md](README.md) for what it does and [CONTRIBUTING.md](CONTRIBUTING.
 | `internal/workflow` | The states of a finding and who may move it. |
 | `internal/policy` | What a git push may change. |
 | `internal/gitserve`, `internal/gitrepo` | Git over HTTP, and the wrapper around the `git` command. |
-| `internal/db` | SQLite and its migrations (`db.go`). |
+| `internal/db` | SQLite and its migrations (`migrations.go`). |
 | `internal/finding`, `internal/index` | One `finding.md`, and the table of all of them in memory. |
 | `internal/web` | The website: handlers, `templates/`, `static/`. No build step, no framework but htmx. |
 | `internal/mcp` | The tools for AI assistants. |
@@ -44,7 +44,7 @@ go test -run TestSaveShortcut ./internal/web/
 - **A rule holds everywhere.** What the website refuses, a push and an MCP tool refuse too. Look at `internal/policy` and `internal/mcp` when you change `internal/store`.
 - **A new address or MCP tool says who may use it.** Add its line to `whoMay` in `internal/web/whomay_test.go` or `internal/mcp/whomay_test.go`. The test then calls it as everybody else.
 - **The state of a finding is in the database, its text is in the file.** Sign-offs and approvals belong to one version of the text.
-- **A schema change is a new migration** at the end of the list in `internal/db/db.go`. Never edit an old one. Name the new schema in `CHANGELOG.md`.
+- **A schema change is a new migration** at the end of the list in `internal/db/migrations.go`. Never edit an old one. Name the new schema in `CHANGELOG.md`.
 - **The log holds no private text.** IDs and account names only: no title, text, chat, password or token. A log message is a constant string.
 - **Text from others is marked in MCP answers.** It goes under `untrusted`.
 - **Outside addresses are called through `internal/outbound`.** Read the vendor's documentation before you change a call to Jira, Confluence or an AI provider.
