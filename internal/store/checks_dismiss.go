@@ -198,11 +198,6 @@ func (s *Store) RuleRenamed(from, to, actor string) error {
 	return nil
 }
 
-// audit writes a line on a change that is made already.
-func (s *Store) audit(actor, action, target, detail string) {
-	s.db.AuditLogged(s.Log(), actor, action, target, detail)
-}
-
 // dismissDetail names a result row in the audit log: its rule, level and
 // place. The quote stays out: it is finding text (for a secrets rule the
 // secret itself), and the audit log is kept longer and read more widely
