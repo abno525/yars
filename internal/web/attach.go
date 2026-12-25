@@ -360,6 +360,20 @@ func (s *Server) attachFail(w http.ResponseWriter, err error) {
 	}
 }
 
+// takeUpload is upload with its refusals answered.
+func (s *Server) takeUpload(w http.ResponseWriter, r *http.Request) (name string, data []byte, ok bool) {
+	name, data, code, err := upload(w, r)
+	switch {
+	case err == nil:
+		return name, data, true
+	case code == http.StatusRequestEntityTooLarge:
+		s.attachFail(w, err)
+	default:
+		http.Error(w, err.Error(), code)
+	}
+	return "", nil, false
+}
+
 // attachmentAdd stores an uploaded file, read as a stream, and answers with
 // the new strip; X-Yars-Name and X-Yars-Insert say what to put into the text.
 // The account is read again once the file is there: no timeout bounds how
@@ -401,13 +415,8 @@ func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	_, data, code, err := upload(w, r)
-	if err != nil {
-		if code == http.StatusRequestEntityTooLarge {
-			s.attachFail(w, err)
-		} else {
-			http.Error(w, err.Error(), code)
-		}
+	_, data, ok := s.takeUpload(w, r)
+	if !ok {
 		return
 	}
 	rd, err := s.Store.RedactAttachmentAt(ref.EngID, ref.Dir, r.PathValue("name"), r.URL.Query().Get("base"), data, auth.UserFrom(r.Context()))

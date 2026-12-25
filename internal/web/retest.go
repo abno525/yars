@@ -9,7 +9,6 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
-	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/store"
@@ -73,17 +72,8 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 	v.LiveURL = s.liveURL(v.URL, ref)
 	// show fills the panel's body from f; its pictures are those of at
 	show := func(f *finding.Finding, at store.FindingRef) {
-		m := f.Meta
-		v.SourceSev = store.SeverityOf(m)
-		for _, name := range s.conf().DetailsRows {
-			if x := strings.TrimSpace(m.Details[name]); x != "" {
-				v.Details = append(v.Details, detailsRow{Name: name, Value: x})
-			}
-		}
-		if vec, err := cvss.Parse(m.CVSS); err == nil {
-			n, _ := cvss.Score(vec)
-			v.Vector, v.Score = vec.String(), cvss.FormatScore(n)
-		}
+		v.SourceSev = store.SeverityOf(f.Meta)
+		v.Details, v.Vector, v.Score = s.factsOf(f.Meta)
 		for _, sec := range f.Sections {
 			if strings.TrimSpace(sec.Body) != "" {
 				v.Sections = append(v.Sections, tplSection{Name: sec.Name, HTML: s.linkAttachments(s.renderMD(sec.Body), at)})

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/cvss"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -67,6 +69,21 @@ func (s *Server) detailsFor(x subject, typed map[string]string) detailsView {
 	}
 	sort.Slice(v.Other, func(i, j int) bool { return v.Other[i].Name < v.Other[j].Name })
 	return v
+}
+
+// factsOf are m's filled Details rows and its CVSS vector and score, for a page
+// that shows them next to another finding (Merge, a retest's original).
+func (s *Server) factsOf(m finding.Meta) (rows []detailsRow, vector, score string) {
+	for _, name := range s.conf().DetailsRows {
+		if x := strings.TrimSpace(m.Details[name]); x != "" {
+			rows = append(rows, detailsRow{Name: name, Value: x})
+		}
+	}
+	if vec, err := cvss.Parse(m.CVSS); err == nil {
+		n, _ := cvss.Score(vec)
+		vector, score = vec.String(), cvss.FormatScore(n)
+	}
+	return rows, vector, score
 }
 
 func (s *Server) detailsGet(w http.ResponseWriter, r *http.Request) {
