@@ -137,7 +137,7 @@ func TestStaticHashedImmutable(t *testing.T) {
 	if m == nil || m[1] != staticHash {
 		t.Fatalf("no hashed stylesheet link:\n%s", page)
 	}
-	for _, f := range []string{"htmx.min.js", "app.js", "sse.js"} {
+	for _, f := range []string{"htmx.min.js", "app.js", "upload.js", "keys.js", "sse.js"} {
 		if !strings.Contains(page, `src="/static/`+staticHash+`/`+f+`"`) {
 			t.Fatalf("no hashed %s", f)
 		}

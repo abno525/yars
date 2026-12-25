@@ -272,9 +272,9 @@ func TestRedactNamesRetestLeft(t *testing.T) {
 	if b, _ := e.srv.Store.ReadAttachment("rt1", fdir, "attachments/shot.png"); string(b) != string(testPNG(t, color.Black)) {
 		t.Fatal("rt1's copy was not redacted")
 	}
-	if js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String(); !strings.Contains(js, "var left = r.headers.get('X-Yars-Unredacted');") ||
+	if js := e.do(t, "alice", "GET", "/static/upload.js", nil, nil).Body.String(); !strings.Contains(js, "var left = r.headers.get('X-Yars-Unredacted');") ||
 		!strings.Contains(js, "if (left) yarsToast(name + ': ' + decodeURIComponent(left), true);") {
-		t.Fatal("app.js does not show what the redaction left")
+		t.Fatal("upload.js does not show what the redaction left")
 	}
 	if got := left(color.Gray{Y: 32}); got != "not redacted in Retest rt2 (archived)" {
 		t.Fatalf("second redaction left %q", got)
