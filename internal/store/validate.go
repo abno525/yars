@@ -119,17 +119,10 @@ func CheckAssets(list []finding.Asset) error {
 // MaxCoAuthors is the most co-authors a finding names, and the most finders.
 const MaxCoAuthors = 8
 
-// CheckCoAuthors checks the form of a co-author list: at most MaxCoAuthors
-// usernames, none twice, not the author.
-func CheckCoAuthors(author string, names []string) error {
-	return checkNames("co_authors", author, names)
-}
-
-// CheckFinders is CheckCoAuthors for found_by, which may name the author.
-func CheckFinders(names []string) error { return checkNames("found_by", "", names) }
-
-// checkNames checks the list under key; author is who it must not name.
-func checkNames(key, author string, names []string) error {
+// Check checks the form of the list: at most MaxCoAuthors usernames, none
+// twice, and not the author where a name gives the author's rights.
+func (l NameList) Check(author string, names []string) error {
+	key := l.Key
 	if len(names) > MaxCoAuthors {
 		return fmt.Errorf("%w: %s takes at most %d names", ErrInvalidValue, key, MaxCoAuthors)
 	}
@@ -142,7 +135,7 @@ func checkNames(key, author string, names []string) error {
 			return fmt.Errorf("%w: %s: %q is not a username", ErrInvalidValue, key, n)
 		case slices.Contains(names[:i], n):
 			return fmt.Errorf("%w: %s names %s twice", ErrInvalidValue, key, n)
-		case n == author:
+		case l.Rights && n == author:
 			return fmt.Errorf("%w: %s names the author", ErrInvalidValue, key)
 		}
 	}
@@ -226,20 +219,13 @@ func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []str
 	if old == nil || n.Title != o.Title {
 		add(ValidTitle(n.Title))
 	}
-	if !SameNames(n.CoAuthors, o.CoAuthors) {
-		switch {
+	for _, l := range []NameList{CoAuthorList, FinderList} {
+		switch list := l.Of(n); {
+		case SameNames(list, l.Of(o)):
 		case !tpl:
-			add(CheckCoAuthors(n.Author, n.CoAuthors))
-		case len(n.CoAuthors) > 0:
-			ps = append(ps, "a template takes no co_authors; remove it")
-		}
-	}
-	if !SameNames(n.FoundBy, o.FoundBy) {
-		switch {
-		case !tpl:
-			add(CheckFinders(n.FoundBy))
-		case len(n.FoundBy) > 0:
-			ps = append(ps, "a template takes no found_by; remove it")
+			add(l.Check(n.Author, list))
+		case len(list) > 0:
+			ps = append(ps, "a template takes no "+l.Key+"; remove it")
 		}
 	}
 	cvssChanged := old == nil || n.CVSS != o.CVSS
