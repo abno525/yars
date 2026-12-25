@@ -18,7 +18,7 @@ Read [README.md](README.md) for what it does and [CONTRIBUTING.md](CONTRIBUTING.
 | `internal/web` | The website: handlers, `templates/`, `static/`. No build step, no framework but htmx. |
 | `internal/mcp` | The tools for AI assistants. |
 | `internal/export` | PDF, Word, HTML, Confluence, Jira, CSV, JSON, SARIF, scripts. |
-| `internal/rules`, `internal/scan` | Style rules, and the readers of scanner files. |
+| `internal/rules` | Style rules. |
 | `internal/program` | Runs what is not YARS's own: rule and export scripts, pandoc. |
 | `docs/` | The guides. The website serves them too. |
 

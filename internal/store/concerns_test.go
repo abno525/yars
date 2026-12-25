@@ -48,7 +48,7 @@ func TestStoreHoldsNoLockOfItsOwn(t *testing.T) {
 
 // The inner lock of a concern is taken by the methods of its type only.
 func TestConcernLocksStayInTheirTypes(t *testing.T) {
-	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu.", "s.views.setUp.", "s.scans.eng.",
+	inner := []string{"s.cfg.mu.", "s.subs.mu.", "s.locks.mu.", "s.heads.mu.", "s.repos.mu.", "s.tplHist.mu.", "s.views.setUp.",
 		"s.checks.queue.mu.", "s.checks.runs.mu."}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -149,14 +149,6 @@ func TestRepoLocksOnePerEngagement(t *testing.T) {
 		a.Unlock()
 		<-done
 	})
-}
-
-func TestScanLocksOnePerEngagement(t *testing.T) {
-	var l scanLocks
-	a := l.engagement("a")
-	if a != l.engagement("a") || a == l.engagement("b") {
-		t.Error("not one lock per engagement")
-	}
 }
 
 // A HEAD read before a push landed is not kept after it.

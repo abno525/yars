@@ -4,6 +4,22 @@ What changed for people who run or use YARS. Newest first.
 
 ## 1.2.0 (unreleased)
 
+### Upgrade notes
+
+- The database schema is 57. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v56` when you come from 1.1.1 ([docs/deploy.md](docs/deploy.md#upgrade)).
+- Scan imports are gone. The upgrade deletes the imported issues with their hosts, the list of imports and the templates picked for issues. What you have not made a finding or a lead of is then in the copy only: go through Scans before you upgrade.
+- Findings and leads made of a scan stay as they are. Make finding on such a lead takes the lead's own host, no longer every host of the issue, and names who put it on the team board as who found it.
+- The copy of the old database still holds the scans. Delete it when you no longer need it.
+- To bring in findings of a scanner, let an assistant write them over MCP ([docs/mcp.md](docs/mcp.md#tools)), or write them with a script in a clone, with `yars new`, and push ([docs/git.md](docs/git.md#a-new-finding)).
+- A token made before keeps its actions. An assistant that calls one of the removed MCP tools is told that there is no such tool.
+
+### Removed
+
+- The Scans tab, its key `z`, and the import of files of Nessus, Burp Suite, Nmap, Nuclei, SARIF and CSV. The exports stay, SARIF and CSV too, and so does the import of rules.
+- The MCP tools `list_scan_issues`, `read_scan_issue`, `take_scan_issues`, `skip_scan_issues` and `add_scan_assets`.
+- The page Imports of the docs, and the row Scan issues on the page that deletes an engagement.
+- The log lines `scan imported` and `scan refused`.
+
 ### Fixed
 
 - An export that is over its time limit, or is cancelled, stops everything it started. Before, the LaTeX of a PDF or a program started by an export script could go on running. Not on Windows.
@@ -134,16 +150,16 @@ What changed for people who run or use YARS. Newest first.
 - MCP reads the test coverage (`read_coverage`) and sets tests of a chapter (`update_coverage`) ([docs/mcp.md](docs/mcp.md#tools)).
 - MCP works the team board: list, read, create and discuss leads, set their state and severity, edit them and make a finding of one ([docs/mcp.md](docs/mcp.md#tools)). An open board shows each change without a reload.
 - MCP exports: `list_destinations`, `export` (a background job, as a press on PDF report) and `get_export`, which says what became of each finding. You download the file on Export ([docs/mcp.md](docs/mcp.md#tools)).
-- A Nessus file becomes findings: the new tab Scans lists its issues with their hosts, and To drafts makes one draft per ticked issue with every host as an affected asset. Importing again adds only what is new ([docs/imports.md](docs/imports.md)).
-- On Scans, Skip puts ticked issues aside and Unskip takes them back; a skipped issue stays skipped when its file is imported again. Remove takes back the newest import, for who imported it or a director: its issues and hosts go, the findings made of it stay ([docs/imports.md](docs/imports.md#removing-an-import)). Admin › Activity has `eng.scan_remove`.
-- Scans takes the issues Burp Suite exports as XML too. The values of cookies and authorization headers in the requests and responses become `[REDACTED]`; other secrets stay, so read the evidence ([docs/imports.md](docs/imports.md#burp)).
-- On Scans, More has three actions. One draft makes one finding of several issues. To team board makes a lead of each, and Make finding on it takes every host. Add assets puts the hosts that a later import brought into the finding, or tells its lead ([docs/imports.md](docs/imports.md#one-draft-of-several-issues)).
+- A Nessus file becomes findings: the new tab Scans lists its issues with their hosts, and To drafts makes one draft per ticked issue with every host as an affected asset. Importing again adds only what is new ([docs/imports.md](https://github.com/abno525/yars/blob/v1.1.0/docs/imports.md)).
+- On Scans, Skip puts ticked issues aside and Unskip takes them back; a skipped issue stays skipped when its file is imported again. Remove takes back the newest import, for who imported it or a director: its issues and hosts go, the findings made of it stay ([docs/imports.md](https://github.com/abno525/yars/blob/v1.1.0/docs/imports.md#removing-an-import)). Admin › Activity has `eng.scan_remove`.
+- Scans takes the issues Burp Suite exports as XML too. The values of cookies and authorization headers in the requests and responses become `[REDACTED]`; other secrets stay, so read the evidence ([docs/imports.md](https://github.com/abno525/yars/blob/v1.1.0/docs/imports.md#burp)).
+- On Scans, More has three actions. One draft makes one finding of several issues. To team board makes a lead of each, and Make finding on it takes every host. Add assets puts the hosts that a later import brought into the finding, or tells its lead ([docs/imports.md](https://github.com/abno525/yars/blob/v1.1.0/docs/imports.md#one-draft-of-several-issues)).
 - A personal access token logs in to a self-hosted Confluence (7.9 or later) and Jira (8.14 or later). A key without a user name is sent as one: the server's when the variable in `user_env` is not set, and a person's own when it is stored without `user:` ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
-- Scans takes three more formats: the JSON Lines of Nuclei, SARIF 2.1.0 and CSV. SARIF is what many code and image scanners write, and the file YARS exports comes back as issues. A CSV file needs a column `title`; one with an unknown column is refused with its name ([docs/imports.md](docs/imports.md#nuclei)).
-- Scans takes the XML of Nmap (`-oX`): each open port is an info issue with its hosts, and the product and the version are the evidence ([docs/imports.md](docs/imports.md#nmap)).
+- Scans takes three more formats: the JSON Lines of Nuclei, SARIF 2.1.0 and CSV. SARIF is what many code and image scanners write, and the file YARS exports comes back as issues. A CSV file needs a column `title`; one with an unknown column is refused with its name ([docs/imports.md](https://github.com/abno525/yars/blob/v1.1.0/docs/imports.md#nuclei)).
+- Scans takes the XML of Nmap (`-oX`): each open port is an info issue with its hosts, and the product and the version are the evidence ([docs/imports.md](https://github.com/abno525/yars/blob/v1.1.0/docs/imports.md#nmap)).
 - MCP reads the issues of imported scans (`list_scan_issues`, `read_scan_issue`), makes drafts, one draft or leads of them (`take_scan_issues`), skips them (`skip_scan_issues`) and gives their findings the assets of a later import (`add_scan_assets`). In a retest `read_scan_issue` gives the assets Not seen too. A file is imported on the website ([docs/mcp.md](docs/mcp.md#tools)).
-- On Scans, an issue can have a template: pick it in the preview, which shows the severity the draft gets. To drafts then makes the finding from the template, with the issue's title, hosts and evidence. The pick is kept for that scanner's issue in every engagement ([docs/imports.md](docs/imports.md#a-template-for-an-issue)). Over MCP it is `template` of `take_scan_issues`. Admin › Activity has `eng.scan_template`.
-- A scan imported into a retest finds the copies of its findings: such an issue is under Taken at once, `+3` counts the hosts the finding does not have, and Not seen in the preview lists those the scan does not have. The result stays yours to set. It needs an importer who is on the team of the first engagement too ([docs/imports.md](docs/imports.md#in-a-retest)).
+- On Scans, an issue can have a template: pick it in the preview, which shows the severity the draft gets. To drafts then makes the finding from the template, with the issue's title, hosts and evidence. The pick is kept for that scanner's issue in every engagement ([docs/imports.md](https://github.com/abno525/yars/blob/v1.1.0/docs/imports.md#a-template-for-an-issue)). Over MCP it is `template` of `take_scan_issues`. Admin › Activity has `eng.scan_template`.
+- A scan imported into a retest finds the copies of its findings: such an issue is under Taken at once, `+3` counts the hosts the finding does not have, and Not seen in the preview lists those the scan does not have. The result stays yours to set. It needs an importer who is on the team of the first engagement too ([docs/imports.md](https://github.com/abno525/yars/blob/v1.1.0/docs/imports.md#in-a-retest)).
 - CSV, JSON and SARIF downloads on the Export page, and a destination type `data` for them. They are downloads over MCP too ([docs/exporters.md](docs/exporters.md#data-formats)).
 - A Jira destination can upload the pictures and files that a finding's text uses to its issue: the box Attachments in Export › Destinations. The next send replaces what changed and deletes what the text no longer uses; files other people added stay. It was tried against a fake Jira only ([docs/exporters.md](docs/exporters.md#jira-attachments)).
 - A finding sent to Jira shows its issue and the issue's status, on its page, in New retest and over MCP (`tracker` in `read_finding`). It is read after each send and every 15 minutes, and never changes the finding's own status. It was tried against a fake Jira only ([docs/exporters.md](docs/exporters.md#jira-status)).

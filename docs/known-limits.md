@@ -110,7 +110,6 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | `diff_finding` gives at most 2,000 lines | The changed parts share them. Kept lines far from a change are left out first, then the end of a part; with `full: true` only the end. `lines_more` counts what is missing. Read the rest with `read_finding` or on the History page. The limits of History and of Since my sign-off hold for it too: it answers `unread` where the page shows a dash. |
 | `read_lead` gives at most 200 entries of a thread | The first and the newest 199; `messages_more` counts those between. The team board shows more of them. |
 | The team board does not show that a lead or a message came through a token | It names the account. The notice of a mention names the token, and Admin › Activity has a row for each write. |
-| No MCP tool imports a scanner's file or removes an import | Do it on **Scans** ([imports.md](imports.md)). A scanner's file does not fit into a call. |
 | An export over MCP gives no file | `get_export` names the file; its account downloads it on the Export page within 10 minutes. The Full export is on the website only. |
 | The export history does not show that a token sent | It names the account. Admin › Activity has a row `mcp.export` with the token for each. |
 | A pushed commit can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name a push carries. Only a write over MCP gets the chat row's number and the audit row. |
@@ -261,35 +260,14 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An upload cannot be cancelled or resumed | Leaving the page stops it, and the file must be sent again. |
 | A section saved or cancelled while a file goes up gets no link to it | The file is stored. Open the section again and press Insert. The files that still waited are not sent, and the page says how many: add them again. |
 | Evidence is downloaded, never shown on the page | A PDF or a video opens in a program on your computer. |
-| Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. A lead made of a scan issue gives every host of the issue, but its solution, evidence and references are not copied ([imports.md](imports.md#leads)). |
+| Make finding copies a lead's title, host, severity and first message only | The later messages stay on the team board, which never leaves the database. The finding's head links to the lead. |
 | The team board draws at most 2,000 leads and 2,000 entries of a thread | Past that the table says how many it shows; filter or search to reach the others. |
 | A lead's first message cannot be edited | Title and host can. Post a reply to correct the text. |
 | A deleted chat message is gone from the chat, the kept earlier texts and the in-app notices only | An edit or a delete empties the in-app notices of every message of that writer in that thread, not only the one changed. A notification mail that was sent, a webhook delivery until it is pruned, a backup taken before and the database copy kept before an upgrade still hold the text. A leaked password must be changed all the same. |
 | An edited chat message keeps its earlier texts in the database until the message is deleted | No page shows them, and the in-app notices of the message lose their text at the edit. Delete the message to remove the kept texts. A mail that was sent, a webhook delivery and a backup still hold the first text. |
 | Only its writer edits a chat message, and a workflow event, a check's thread and an AI reply are nobody's to edit or delete | A director or a lead of the engagement deletes another account's message; the chat then says `Deleted by` with their name. |
 | An edit of a chat message notifies nobody and reads no `@name` | Names are read when a message is posted. |
-| A draft of a scan issue has the evidence of one host only | It is the scanner's output for the first host that has one. The other hosts are affected assets ([imports.md](imports.md)). |
-| A newer scan changes no finding | New hosts of an issue show as `+3` on Scans; Add assets puts them into the finding ([imports.md](imports.md#importing-again)). A host that is no longer in the scan stays. |
-| Compliance audits in a Nessus file are left out | One plugin stands for all their checks. |
-| Of an Nmap file only the open ports are read | What its scripts found is left out. A port whose service has another name in a later scan is another issue ([imports.md](imports.md#nmap)). |
-| A SARIF file with results of several tools is refused | Export one file for each tool. |
-| A SARIF issue does not have the lines of code | They can be the secret a scanner found. The file and the line number are there ([imports.md](imports.md#sarif)). |
-| The CSV file YARS exports cannot be imported | Its columns are those of a finding. The SARIF file comes back as issues ([imports.md](imports.md#sarif)). |
-| A finding of a retest whose issue is not in the new scan does not show on Scans | Nothing in the file names it. Not seen lists the missing hosts of the issues that are in the file ([imports.md](imports.md#in-a-retest)). |
-| A host counts as seen in a retest once one of its imports has it | A later scan without it does not bring it back under Not seen. Remove the import, or go by the date. |
-| A retest's import by somebody who is not on the first engagement's team links nothing | The issues are new. A colleague on both teams imports the file again. |
-| Only cookies and authorization headers are masked in a Burp or a Nuclei file, and nothing in a CSV file | A token in an address, a body, another header or the issue's detail stays in the evidence ([imports.md](imports.md#burp)). Read it before you send a report. |
-| One draft of several scan issues has the solution and the evidence of the worst one only | The descriptions, references and hosts of all are in it. |
-| A template of a scan issue is not used by One draft, To team board and Make finding | These have several issues or a lead to start from. To drafts uses it ([imports.md](imports.md#a-template-for-an-issue)). |
-| The list on Scans does not say which issues have a template | A colleague can have picked it, in another engagement too. Open the issue to see it. |
-| Two CSV files with the same ID for different issues share a template | YARS knows a CSV issue by its ID alone. Use IDs of your own, such as `web-12`. |
-| Use on the evidence section of a draft made from a scan issue's template takes the evidence out | Use replaces the whole section ([templates.md](templates.md#when-a-template-changes)). History › Restore brings it back. |
-| A scan issue with more than 5,000 assets, or with more than 512 KB of text in them, makes no draft | It stays on Scans; make the finding yourself ([imports.md](imports.md#limits)). The draft of one with more than 2,000 has no assets editor on the website, as every list of that length. |
-| A finding's folder renamed by a push makes its scan issue new again | The issue knows the finding by its folder. |
-| Restoring a merged finding does not give it its scan issues back | They stay with the finding it was merged into, which has their hosts. A retest that was made before the merge, with a copy of each, links the issue to the copy of the second one. |
-| An import cannot be removed once a later one is there | The later one may have added hosts to its issues. Remove the later one first ([imports.md](imports.md#removing-an-import)). |
-| An issue that became a finding stays on Scans when its import is removed | When the finding's folder is gone later, the issue is new again, or its lead's when it was made of one. Skip a new one. |
-| Scans does not refresh itself | What a colleague imports or takes shows after a reload. An issue taken meanwhile is skipped, never made twice. |
+| YARS reads no scanner's file | An assistant can write the findings over MCP ([mcp.md](mcp.md)), or a script in a clone, which you push ([git.md](git.md)). |
 | After the login a page is opened again, a typed form is not sent again | The login comes back to the page the form was on. The reasons of the workflow bar stay in their box; other forms are filled again. |
 
 ## Simple workflow

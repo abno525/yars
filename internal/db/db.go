@@ -25,11 +25,13 @@ func Path(dataDir string) string { return filepath.Join(dataDir, ".yars", "yars.
 // records the names it has applied (schema_migrations), so a step added
 // anywhere in the list runs on every database that lacks it, and no step
 // runs twice. sql runs first, then fn, in one transaction with the record.
-// A name never changes once released.
+// A name never changes once released. What a step with scrub deletes is
+// overwritten in the file, as a deletion's (scrubbing).
 type migration struct {
-	name string
-	sql  string
-	fn   func(*sql.Tx) error
+	name  string
+	sql   string
+	fn    func(*sql.Tx) error
+	scrub bool
 }
 
 // schemaVersion is the number of migrations: the schema number a current
@@ -542,8 +544,8 @@ var migrations = []migration{
 		PRIMARY KEY (eng, fid)
 	) WITHOUT ROWID;`},
 	// the files of scanners that were imported, their issues (one row for each
-	// ID a tool gives in an engagement) and the assets of those (scans.go). An
-	// issue's number does not come back after its import was removed: a list
+	// ID a tool gives in an engagement) and the assets of those (057 drops them).
+	// An issue's number does not come back after its import was removed: a list
 	// drawn before would tick another issue. IF NOT EXISTS, as v21
 	{name: "044-scans", sql: `CREATE TABLE IF NOT EXISTS scan_imports (
 		id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -702,6 +704,30 @@ var migrations = []migration{
 	{name: "055-chat-deleted-by", fn: addChatDeletedBy},
 	// as 030, for the notices of a hand over and of a credit
 	{name: "056-hand-over-notices", fn: func(tx *sql.Tx) error { return noticeDefaults(tx, HandOverNoticeKeys) }},
+	// the tables of 044 and 049: findings are not made of scanners' files any
+	// more, and no deletion of an engagement would clear them
+	{name: "057-drop-scans", fn: dropScanTables, scrub: true},
+}
+
+// dropScanTables drops the tables of the scan imports. An issue that became a
+// finding named it by its folder, and that can be the last row to know the
+// number of one that was deleted: the number stays taken.
+func dropScanTables(tx *sql.Tx) error {
+	var n int
+	if err := tx.QueryRow("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'scan_issues'").Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO used_numbers(eng, fid) SELECT eng, substr(ref, 1, 1 + instr(substr(ref || '-', 3), '-'))
+			FROM scan_issues WHERE state = 'finding' AND substr(ref, 1, 2) = 'F-'`); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(`DROP TABLE IF EXISTS scan_assets;
+	DROP TABLE IF EXISTS scan_issues;
+	DROP TABLE IF EXISTS scan_imports;
+	DROP TABLE IF EXISTS scan_templates;`)
+	return err
 }
 
 // HandOverNoticeKeys are the notification events migration 056 switches on as
@@ -1192,8 +1218,8 @@ func pruneSnapshots(path string, keep int) {
 // n is the number of migrations applied before; the number the database
 // stores follows it.
 func (d *DB) runMigrations(legacy []string, pending []migration, n int) error {
-	step := func(fn func(tx *sql.Tx) error) error {
-		tx, err := d.Begin()
+	step := func(begin func() (*sql.Tx, error), fn func(tx *sql.Tx) error) error {
+		tx, err := begin()
 		if err != nil {
 			return err
 		}
@@ -1211,7 +1237,7 @@ func (d *DB) runMigrations(legacy []string, pending []migration, n int) error {
 		_, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", v))
 		return err
 	}
-	err := step(func(tx *sql.Tx) error {
+	err := step(d.Begin, func(tx *sql.Tx) error {
 		if _, err := tx.Exec("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied TEXT NOT NULL) WITHOUT ROWID"); err != nil {
 			return err
 		}
@@ -1227,7 +1253,7 @@ func (d *DB) runMigrations(legacy []string, pending []migration, n int) error {
 	}
 	for _, m := range pending {
 		n++
-		err := step(func(tx *sql.Tx) error {
+		run := func(tx *sql.Tx) error {
 			if m.sql != "" {
 				if _, err := tx.Exec(m.sql); err != nil {
 					return err
@@ -1242,7 +1268,12 @@ func (d *DB) runMigrations(legacy []string, pending []migration, n int) error {
 				return err
 			}
 			return number(tx, n)
-		})
+		}
+		if m.scrub {
+			err = d.scrubbing(func(begin func() (*sql.Tx, error)) error { return step(begin, run) })
+		} else {
+			err = step(d.Begin, run)
+		}
 		if err != nil {
 			return fmt.Errorf("migration %s: %w", m.name, err)
 		}

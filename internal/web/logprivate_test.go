@@ -226,54 +226,6 @@ func TestNoPrivateTextInLog(t *testing.T) {
 				}
 			}
 			do("dora", "POST", rp+"/"+picName+"/purge", url.Values{})
-			// a scanner's file, imported, refused, and an issue to a draft: in
-			// an engagement of its own, so the numbers here stay
-			do("dora", "POST", "/engagements/new", url.Values{"id": {"scanned"}, "name": {"Scanned"}, "member": {"alice"}})
-			scanFile := nessusFile(scanItem{id: 1, sev: 3, title: mark("scantitle"), hosts: 1, extra: "<plugin_output>" + mark("scanoutput") + "</plugin_output>"})
-			scanFile = bytes.ReplaceAll(scanFile, []byte("h0000.example"), []byte(mark("scanhost")+".example"))
-			for _, c := range []struct {
-				data []byte
-				code int
-			}{{scanFile, http.StatusSeeOther}, {[]byte(mark("scanbroken")), http.StatusBadRequest}, {[]byte("title," + mark("scancolumn") + "\na,b\n"), http.StatusBadRequest}} {
-				if rec := e.importScan(t, "alice", "/e/scanned/scans", mark("scanfile")+".nessus", c.data); rec.Code != c.code {
-					t.Fatalf("import %d %.300s", rec.Code, rec.Body.String())
-				}
-			}
-			do("alice", "POST", "/e/scanned/scans/issues/1/template", url.Values{"template": {""}})
-			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": {"1"}, "action": {"drafts"}})
-			if dirs, err := e.srv.Store.FindingDirs("scanned"); err != nil || len(dirs) != 1 {
-				t.Fatalf("no draft of the issue: %v %v", dirs, err)
-			}
-			do("alice", "POST", "/e/scanned/scans/imports/1/remove", nil)
-			// a Burp file, its issue to a lead, and a new host into each
-			burp := func(path string) []byte {
-				return []byte(`<issues burpVersion="1"><issue><type>7</type><name>` + mark("burptitle") + `</name><host>https://` + mark("burphost") + `.example</host><path>/` + path + `</path><severity>High</severity><issueDetail>` + mark("burpdetail") + `</issueDetail></issue></issues>`)
-			}
-			importOK := func(data []byte) {
-				t.Helper()
-				if rec := e.importScan(t, "alice", "/e/scanned/scans", mark("burpfile")+".xml", data); rec.Code != http.StatusSeeOther {
-					t.Fatalf("import %d %.300s", rec.Code, rec.Body.String())
-				}
-			}
-			issues := func() (ids []string, fresh int) {
-				l, err := e.srv.Store.ScanIssues("scanned", wDora)
-				if err != nil || len(l) != 2 {
-					t.Fatalf("the issues: %+v %v", l, err)
-				}
-				return []string{fmt.Sprint(l[0].ID), fmt.Sprint(l[1].ID)}, l[0].Fresh + l[1].Fresh
-			}
-			importOK(burp(mark("burppath")))
-			ids, _ := issues()
-			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": {ids[1]}, "action": {"lead"}})
-			importOK(burp(mark("burpnew")))
-			importOK(bytes.ReplaceAll(scanFile, []byte(mark("scanhost")), []byte(mark("scannew"))))
-			if _, n := issues(); n != 2 {
-				t.Fatalf("%d new assets, want one of each issue", n)
-			}
-			do("alice", "POST", "/e/scanned/scans/pick", url.Values{"id": ids, "action": {"add"}})
-			if _, n := issues(); n != 0 {
-				t.Fatalf("%d assets are new still", n)
-			}
 			do("alice", "POST", "/e/acme/report/targets/in", url.Values{"n": {"1"}, "target_0": {mark("target")}, "note_0": {mark("targetnote")}})
 			do("alice", "POST", "/e/acme/coverage/INFO", url.Values{"state_WSTG-INFO-01": {"tested"}, "note_WSTG-INFO-01": {mark("coveragenote")}})
 			do("alice", "POST", "/e/acme/contacts", contactsForm1(store.ContactList.Hash(nil), db.Contact{Name: mark("contactname"), Role: mark("contactrole"), Email: mark("contactmail") + "@client.example", Phone: mark("contactphone"), Hours: mark("contacthours")}))
@@ -442,7 +394,7 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			// the background work's lines, each driven above
 			jobs := []string{"check run finished", "export finished", "webhook delivered", "webhook delivery failed; it is tried again",
 				"notification email sent", "notification email not sent", "ai call finished", "ai call failed", "ai call failed; it is tried again",
-				"checks: an AI rule could not run; the gate stayed open", "scan imported", "scan refused"}
+				"checks: an AI rule could not run; the gate stayed open"}
 			for _, m := range jobs {
 				wants = append(wants, `msg="`+m+`"`)
 			}

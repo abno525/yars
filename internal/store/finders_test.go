@@ -24,7 +24,7 @@ func withFinders(t *testing.T, s *Store, fd string, names ...string) {
 }
 
 // Who wrote a lead found it: the finding made of it by somebody else says so.
-// One's own lead, and a lead that a scanner's issue became, credit nobody.
+// One's own lead credits nobody.
 func TestMakeFindingCreditsTheFinder(t *testing.T) {
 	s, _ := withEngagement(t)
 	boardNote(t, s, "Open bucket", "s3.acme.test", "info") // alice's

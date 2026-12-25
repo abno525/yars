@@ -83,8 +83,8 @@ func TestPreviewChapterNumbers(t *testing.T) {
 	}
 }
 
-// The Checks strip, Possible duplicates, the merge targets and the Scans page
-// grow with what they show: only the page scrolls.
+// The Checks strip, Possible duplicates and the merge targets grow with what
+// they show: only the page scrolls.
 func TestGrowsWithThePage(t *testing.T) {
 	css := styleSheet(t)
 	fixed := append([]string{"scrollbar-gutter"}, fixedHeight...)
@@ -99,25 +99,9 @@ func TestGrowsWithThePage(t *testing.T) {
 	for _, sel := range []string{".panel.checks.empty", ".panel.checks.strip > .checkbody", ".checks .checkbody", ".side .dups .dscroll", ".mscroll", ".tplscroll", ".tpllist"} {
 		css.never(t, sel, fixed...)
 	}
-	// Scans shares the team board's frame, which fits the window: here each
-	// part of it is as high as its content
-	css.want(t, ".tboard.scboard", "height: auto", "align-items: start")
-	css.want(t, ".scboard .tbscroll", "overflow: visible")
-	css.want(t, ".scboard .tbmsgs", "overflow: visible")
-	css.want(t, ".scboard .tbthread", "height: auto")
-	css.want(t, ".scboard .tbtable th", "position: static")
 	css.want(t, ".tpltable input[type=radio]", "vertical-align: middle") // on the text's line, as the tick boxes
 	// the merge page: a severity tag keeps its room to the panel's edge, a CVSS
 	// vector breaks instead of widening the page
 	css.want(t, ".mtable th.c-tag:last-child", "width: 160px")
 	css.want(t, ".newside table.kv td", "overflow-wrap: anywhere")
-	// a preview opened from far down a long list starts in sight. The place is
-	// kept on the root: htmx takes a style off a swapped element with an id
-	// (#scans, #scan-open) when it settles
-	css.want(t, ".scboard .tbthread", "margin-top: var(--scan-top, 0)")
-	js := script(t, "app.js")
-	fn := between(js, "function yarsScanInSight(", "\n}")
-	if !strings.Contains(fn, "document.documentElement.style") || !strings.Contains(fn, "setProperty('--scan-top', ") || strings.Contains(fn, "open.style") {
-		t.Errorf("app.js: the preview's place:\n%s", fn)
-	}
 }

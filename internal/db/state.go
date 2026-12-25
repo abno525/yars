@@ -83,16 +83,14 @@ func (d *DB) Known(eng, fid string) (bool, error) {
 }
 
 // knownSQL lists what Known counts. Before used_numbers a deleted draft was
-// recorded nowhere, so every table that names a finding by its ID counts, and
-// the folder that a scan issue became.
+// recorded nowhere, so every table that names a finding by its ID counts.
 const knownSQL = `SELECT eng, fid FROM used_numbers UNION SELECT eng, fid FROM finding_state UNION SELECT eng, fid FROM reviewers UNION SELECT eng, fid FROM chat
 	UNION SELECT from_eng, from_fid FROM moves UNION SELECT to_eng, to_fid FROM moves WHERE to_eng <> ''
 	UNION SELECT eng, withdrawn_dup FROM finding_state WHERE substr(withdrawn_dup, 1, 2) = 'F-'
 	UNION SELECT eng, fid FROM check_runs UNION SELECT eng, fid FROM dismissals UNION SELECT eng, fid FROM redactions UNION SELECT eng, fid FROM template_seen
 	UNION SELECT eng, fid FROM notifications WHERE eng <> '' AND fid <> ''
 	UNION SELECT eng, finding FROM board_notes WHERE finding NOT IN ('', '` + pendingFinding + `')
-	UNION SELECT eng, finding FROM export_remote WHERE substr(finding, 1, 2) = 'F-' UNION SELECT eng, finding FROM export_files WHERE substr(finding, 1, 2) = 'F-'
-	UNION SELECT eng, substr(ref, 1, 1 + instr(substr(ref || '-', 3), '-')) FROM scan_issues WHERE state = 'finding' AND substr(ref, 1, 2) = 'F-'`
+	UNION SELECT eng, finding FROM export_remote WHERE substr(finding, 1, 2) = 'F-' UNION SELECT eng, finding FROM export_files WHERE substr(finding, 1, 2) = 'F-'`
 
 // KnownIDs lists the finding IDs of an engagement that Known reports, sorted
 // as text.
@@ -126,7 +124,7 @@ func (tx *Tx) ClearRetestResult(eng, fid string) error {
 // (purge_test.go).
 var purgeTables = []string{"finding_state", "reviewers", "chat", "chat_edits", "chat_hidden", "check_runs", "dismissals", "engagement_members", "engagement_meta",
 	"board_notes", "board_messages", "board_seen", "redactions", "purged_blobs", "report_issues", "id_reservations", "template_seen",
-	"used_numbers", "scan_issues", "scan_imports", "engagement_contacts", "engagement_accounts", "export_history", "export_remote", "export_files", "notifications"}
+	"used_numbers", "engagement_contacts", "engagement_accounts", "export_history", "export_remote", "export_files", "notifications"}
 
 // deletedEvent is store.EventEngDeleted: the one webhook delivery that
 // outlives its engagement.
@@ -134,15 +132,13 @@ const deletedEvent = "engagement.deleted"
 
 // purgeSQL are the statements that delete the rows of the engagements that
 // match: "= ?" for one, or "IN (…)". Besides purgeTables these are the
-// results of its check runs, the assets of its scan issues, the webhook
-// deliveries whose payload names it (one that is no JSON names none) and its
-// journal rows (intentKey). Of the moves those from it go, and those to it
-// that are not done: the finding is still where it was, and the row would lock
-// it. One that is done leads nowhere then and keeps the old number taken. Each
-// takes the arguments of match once.
+// results of its check runs, the webhook deliveries whose payload names it (one
+// that is no JSON names none) and its journal rows (intentKey). Of the moves
+// those from it go, and those to it that are not done: the finding is still
+// where it was, and the row would lock it. One that is done leads nowhere then
+// and keeps the old number taken. Each takes the arguments of match once.
 func purgeSQL(match string) []string {
-	out := []string{"DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng " + match + ")",
-		"DELETE FROM scan_assets WHERE issue IN (SELECT id FROM scan_issues WHERE eng " + match + ")"}
+	out := []string{"DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng " + match + ")"}
 	for _, t := range purgeTables {
 		out = append(out, "DELETE FROM "+t+" WHERE eng "+match)
 	}
@@ -187,7 +183,7 @@ func purge(tx *sql.Tx, match string, args ...any) error {
 			return err
 		}
 	}
-	return dropScanTemplates(tx)
+	return nil
 }
 
 // Purge deletes every row of an engagement but those of keptTables

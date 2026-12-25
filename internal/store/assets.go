@@ -690,7 +690,7 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 // refused, and so is one into a dst that was withdrawn meanwhile or has
 // src's ID; when the commit fails its state is put back. Placeholders left in
 // src's sections are to be filled first (mergeFilled). A src with nothing
-// to move makes no commit. Then dst gets src's scan issues and a merge event.
+// to move makes no commit. Then dst gets a merge event.
 func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -738,7 +738,6 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 		}
 		return err
 	}
-	s.mergeScanLinks(engID, src, dst)
 	err = s.changeState(engID, dst.Dir, func(FindingRef, *db.State, string) ([]chat.Message, error) {
 		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: EventMerge, Text: srcID, Token: u.Token}}, nil
 	})
@@ -761,16 +760,6 @@ func (s *Store) mergeFilled(src FindingRef) error {
 		return nil
 	}
 	return &workflow.Denied{Reason: "cannot merge " + src.F.Meta.ID + ": fill " + strings.Join(left, "; fill ")}
-}
-
-// mergeScanLinks gives dst the scan issues of src, whose assets it has now. The
-// caller holds no lock: a pick holds the scan lock and then the engagement's.
-// Without it the issues are found through src (mergedInto).
-func (s *Store) mergeScanLinks(engID string, src, dst FindingRef) {
-	defer s.scanLock(engID)()
-	if err := s.db.MergeScanRef(engID, src.Dir, dst.Dir); err != nil {
-		s.Log().Error("merge: the scan issues of the source are not the target's", "eng", engID, "finding", dst.F.Meta.ID, "err", err)
-	}
 }
 
 // mergedInto is the finding that a merge (Merge) put ref into, through further

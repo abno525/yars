@@ -6,9 +6,8 @@ type Gone struct{ ID, Number string }
 
 // FindingsGone records that the numbers of the findings gone of eng were
 // used, so Known reports them, and gives back the leads they were made of: such
-// a lead has no finding again, keeps its state, gets a KindGone entry by user,
-// and the scan issues of the finding are the lead's. leads are the numbers of
-// those leads. All of it is written, or nothing.
+// a lead has no finding again, keeps its state and gets a KindGone entry by
+// user. leads are the numbers of those leads. All of it is written, or nothing.
 //
 // An archived engagement is not refused: the folder is gone already.
 func (d *DB) FindingsGone(eng, user string, gone []Gone) (leads []int, err error) {
@@ -47,11 +46,6 @@ func (tx *Tx) leadsOf(eng, fid string) ([]int, error) {
 // freeLead takes the link to finding fid, which is gone, off note num.
 func (tx *Tx) freeLead(eng string, num int, user, fid string) error {
 	if _, err := tx.Exec("UPDATE board_notes SET finding = '' WHERE eng = ? AND num = ?", eng, num); err != nil {
-		return err
-	}
-	// ref is the finding's folder: its ID, or that and the title's slug
-	if _, err := tx.Exec("UPDATE scan_issues SET state = 'lead', ref = printf('L-%03d', ?1) WHERE eng = ?2 AND state = 'finding' AND (ref = ?3 OR substr(ref, 1, length(?3) + 1) = ?3 || '-')",
-		num, eng, fid); err != nil {
 		return err
 	}
 	_, err := tx.addEntry(eng, num, user, KindGone, fid)

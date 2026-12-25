@@ -41,20 +41,17 @@ func TestKnownByAnyRow(t *testing.T) {
 		"INSERT INTO board_notes(eng, num, title, author, state, finding, created) VALUES ('acme', 1, 't', 'bob', 'info', 'F-007', '')",
 		"INSERT INTO export_remote(destination, eng, finding, remote_id, updated) VALUES ('jira', 'acme', 'F-008', '1', '')",
 		"INSERT INTO export_files(destination, target, eng, finding, remote_id, name, sha256) VALUES ('jira', '', 'acme', 'F-009', '1', 'a', '')",
-		"INSERT INTO scan_issues(eng, tool, key, import, title, severity, score, description, solution, refs, evidence, state, ref) VALUES ('acme', 'n', '1', 1, '', '', '', '', '', '', '', 'finding', 'F-010-smb-signing')",
-		"INSERT INTO scan_issues(eng, tool, key, import, title, severity, score, description, solution, refs, evidence, state, ref) VALUES ('acme', 'n', '2', 1, '', '', '', '', '', '', '', 'finding', 'F-011')",
-		"INSERT INTO finding_state(eng, fid, status, withdrawn_dup) VALUES ('acme', 'F-001', 'withdrawn', 'F-012')",
+		"INSERT INTO finding_state(eng, fid, status, withdrawn_dup) VALUES ('acme', 'F-001', 'withdrawn', 'F-010')",
 		// none of these names a finding
 		"INSERT INTO board_notes(eng, num, title, author, state, finding, created) VALUES ('acme', 2, 't', 'bob', 'info', 'pending', '')",
 		"INSERT INTO export_remote(destination, eng, finding, remote_id, updated) VALUES ('wiki', 'acme', '', '1', '')",
 		"INSERT INTO notifications(username, event, eng, fid, ts) VALUES ('bob', 'retest', 'acme', '', '')",
-		"INSERT INTO scan_issues(eng, tool, key, import, title, severity, score, description, solution, refs, evidence, state, ref) VALUES ('acme', 'n', '3', 1, '', '', '', '', '', '', '', 'lead', 'L-001')",
 	} {
 		if _, err := d.Exec(q); err != nil {
 			t.Fatalf("%d: %v", i, err)
 		}
 	}
-	want := []string{"F-001", "F-002", "F-003", "F-004", "F-005", "F-006", "F-007", "F-008", "F-009", "F-010", "F-011", "F-012"}
+	want := []string{"F-001", "F-002", "F-003", "F-004", "F-005", "F-006", "F-007", "F-008", "F-009", "F-010"}
 	if ids, err := d.KnownIDs("acme"); err != nil || !slices.Equal(ids, want) {
 		t.Errorf("KnownIDs %v %v", ids, err)
 	}
@@ -69,10 +66,9 @@ func TestKnownByAnyRow(t *testing.T) {
 }
 
 // The deletion of a finding gives its lead back as it was, with an entry that
-// says so and the scan issue it came from; other leads stay.
+// says so; other leads stay.
 func TestFindingsGone(t *testing.T) {
 	d, _ := open(t)
-	addScan(t, d, "acme", scanOf("1", "2"))
 	for i, title := range []string{"one", "two", "three"} {
 		n, err := d.CreateNote(Note{Eng: "acme", Title: title, Author: "alice", State: "info"}, "x")
 		if err != nil {
@@ -87,13 +83,6 @@ func TestFindingsGone(t *testing.T) {
 		if err := d.LinkNote("acme", n.Num, "alice", []string{"F-001", "F-0012"}[i]); err != nil {
 			t.Fatal(err)
 		}
-	}
-	l := scanIssues(t, d, "acme")
-	if err := d.TakeScanIssue("acme", l[0].ID, "finding", "F-001-one"); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.TakeScanIssue("acme", l[1].ID, "finding", "F-0012-two"); err != nil {
-		t.Fatal(err)
 	}
 	if fids, err := d.LedFindings("acme"); err != nil || !slices.Equal(fids, []string{"F-001", "F-0012"}) {
 		t.Fatalf("LedFindings %v %v", fids, err)
@@ -112,10 +101,6 @@ func TestFindingsGone(t *testing.T) {
 	}
 	if n, _ := d.Note("acme", 2); n.Finding != "F-0012" {
 		t.Errorf("another lead %+v", n)
-	}
-	l = scanIssues(t, d, "acme")
-	if l[0].State != "lead" || l[0].Ref != "L-001" || l[1].State != "finding" || l[1].Ref != "F-0012-two" {
-		t.Errorf("the scan issues %+v", l)
 	}
 	if ids, err := d.KnownIDs("acme"); err != nil || !slices.Equal(ids, []string{"F-001", "F-0012", "F-009"}) {
 		t.Errorf("KnownIDs %v %v", ids, err)

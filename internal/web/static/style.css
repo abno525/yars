@@ -2398,8 +2398,8 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .bdlg textarea { min-height: 96px; height: 96px; border: 2px solid var(--accent); font: 400 15px/1.5 var(--sans); color: var(--text); resize: none; }
 .bdlg .wtypes ~ label textarea:not(:focus) { border-color: var(--field-line); } /* the focus starts at Type */
 .bdlg .acts { display: flex; justify-content: flex-end; gap: 12px; }
-:is(.findings, .sctable) th.col-pick, :is(.findings, .sctable) td.c-pick { width: 40px; padding: 0 4px 0 16px; }
-:is(.findings, .sctable) th.col-pick input, :is(.findings, .sctable) td.c-pick input { width: 20px; height: 20px; accent-color: var(--ink); vertical-align: middle; cursor: pointer; }
+.findings th.col-pick, .findings td.c-pick { width: 40px; padding: 0 4px 0 16px; }
+.findings th.col-pick input, .findings td.c-pick input { width: 20px; height: 20px; accent-color: var(--ink); vertical-align: middle; cursor: pointer; }
 .table.findings tbody tr.sel td { background: var(--pick-bg); }
 .table.findings tbody tr.skip td { background: var(--panel); }
 
@@ -2522,44 +2522,6 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .tbfields .seg { width: fit-content; }
 .tbfields .seg > label { position: relative; } /* keeps the hidden radio inside, no page scroll */
 .tbnew > .tbcrow { padding: 12px 20px; border-top: 1px solid var(--line); }
-
-/* ---------- scans: the team board's frame under the Import panel, as high as its content ---------- */
-.panel.sys.scimport .panelhead { height: 46px; padding: 0 20px; border-bottom: 0; }
-/* 560 from 1440 up; the severity beside the search needs more room than the board's left side has at 1280 */
-.tboard.scboard { height: auto; align-items: start; grid-template-columns: minmax(0, 1fr) clamp(480px, 40vw, 560px); }
-.scboard .tbscroll { overflow: visible; }
-.scboard .tbtable th { position: static; }
-.scboard .tbthread { height: auto; margin-top: var(--scan-top, 0); } /* app.js: beside the row, however far down */
-.scboard .tbmsgs { overflow: visible; }
-/* the severity keeps its 176, the search takes the rest and never less than
-   112: the state's segments give way first */
-.scsearch { min-width: 300px; gap: 12px; }
-.scsearch select { flex: none; }
-.sctable th.c-sev { width: 136px; }
-.sctable th.c-assets { width: 112px; text-align: right; }
-.sctable th.c-status { width: 96px; }
-.table.sctable td.num { font-size: 13px; white-space: nowrap; }
-.scfresh { color: var(--accent-text); font-weight: 600; }
-.scboard .bsum { flex: 1; width: auto; min-width: 0; }
-/* the open issue's row has the bar; the ticked ones a tint alone */
-.sctable tbody tr:is(.cur, .skip) td { background: var(--panel); }
-.sctable tbody tr.sel td { background: var(--pick-bg); }
-.sctable tbody tr.sel td:first-child { box-shadow: none; }
-.sctable tbody tr.cur td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-/* the template of the open issue's draft, and the severity it gives */
-.sctpl { margin: 0; display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
-.sctpl select { flex: 1; min-width: 0; height: 32px; padding: 0 10px; background: var(--surface); font: 400 15px var(--sans); color: var(--text); }
-.sctpl select:disabled { border-color: var(--line-soft); color: var(--off-fg); }
-.sctpl .tag { flex: none; }
-.schead { padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.schead .mono { font-size: 13px; color: var(--muted); }
-.table.scassets { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 13px; }
-.scassets th, .scassets td { height: 36px; padding: 0 20px; }
-.scassets th.c-port { width: 96px; }
-.scassets th.c-note { width: 184px; }
-.table.scimports { font-size: 14px; }
-.scimports th.c-by, .scimports th.c-tool { width: 136px; }
-.scimports th.c-num { width: 104px; text-align: right; }
 
 /* search: title 24% | severity 136 | status 136 | engagement · ID 186 | start 96 | match the rest; 16 between, 20 at the ends */
 #search { display: flex; flex-direction: column; gap: 24px; }

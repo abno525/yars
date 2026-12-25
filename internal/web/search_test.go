@@ -589,7 +589,7 @@ func TestSearchLastChoiceWins(t *testing.T) {
 func TestSearchBoxScript(t *testing.T) {
 	e := setup(t)
 	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
-	keeper := jsFunc(t, js, "var yarsBoxes = {findings: 'fq', search: 'sq', scans: 'sc-q'};", "// The Search page opens")
+	keeper := jsFunc(t, js, "var yarsBoxes = {findings: 'fq', search: 'sq'};", "// The Search page opens")
 	wantAll(t, "the keeper", keeper,
 		`function yarsBare(s) { return s.replace(/^[\s\u0085]+|[\s\u0085]+$/g, ''); }`,
 		"yarsBox = b && (on || b.value !== b.defaultValue) ?",

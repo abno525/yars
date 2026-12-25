@@ -123,7 +123,6 @@ type FindingRef struct {
 // Lock order: what stands on the left is taken first, never the other way
 // round.
 //
-//	an engagement's scan lock -> that engagement's lock
 //	an engagement's lock -> another's, the smaller ID first (lockTwo only)
 //	an engagement's lock -> locks.main
 //	cfg.apply -> locks.main
@@ -149,7 +148,6 @@ type Store struct {
 	repos   repoCache
 	tplHist tplHistCache
 	views   mainViews
-	scans   scanLocks
 	checks  checkRunner
 
 	merging sync.Map // "<eng>/<dir>" of a finding being merged away

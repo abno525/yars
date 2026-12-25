@@ -123,6 +123,6 @@ func TestFocusKeepsPlace(t *testing.T) {
 func TestCtrlSHelp(t *testing.T) {
 	e := setup(t)
 	wantAll(t, "the ? list", e.do(t, "alice", "GET", fpath, nil, nil).Body.String(),
-		`<div class="krow" data-keys-if="#fq, #sq, #tb-q, #tpl-q, #sc-q"><dt><kbd>Ctrl+S</kbd></dt><dd>Save the form, else Search</dd></div>`,
-		`<div class="krow" data-keys-if="body:not(:has(#fq, #sq, #tb-q, #tpl-q, #sc-q))"><dt><kbd>Ctrl+S</kbd></dt><dd>Save the form</dd></div>`)
+		`<div class="krow" data-keys-if="#fq, #sq, #tb-q, #tpl-q"><dt><kbd>Ctrl+S</kbd></dt><dd>Save the form, else Search</dd></div>`,
+		`<div class="krow" data-keys-if="body:not(:has(#fq, #sq, #tb-q, #tpl-q))"><dt><kbd>Ctrl+S</kbd></dt><dd>Save the form</dd></div>`)
 }

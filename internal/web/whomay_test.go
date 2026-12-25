@@ -162,12 +162,6 @@ GET /e/{eng}/board team
 POST /e/{eng}/board team
 GET /e/{eng}/board/n/{note} team
 POST /e/{eng}/board/n/{note}/{act} team *
-GET /e/{eng}/scans team
-GET /e/{eng}/scans/issues/{id} team
-POST /e/{eng}/scans/issues/{id}/template team
-POST /e/{eng}/scans/import team
-POST /e/{eng}/scans/pick team
-POST /e/{eng}/scans/imports/{id}/remove team *
 GET /e/{eng}/coverage team
 GET /e/{eng}/coverage/{chapter} team
 GET /e/{eng}/coverage/{chapter}/edit team

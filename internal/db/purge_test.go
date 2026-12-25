@@ -137,8 +137,8 @@ func engRow(t *testing.T, d *DB, table, eng, text string) {
 }
 
 // fillEng gives eng a row in every table that has the column eng, a check
-// result and step, an asset of a scan issue, a journal row and a delivery to
-// webhook hook. text is in each but those of keptTables.
+// result and step, a journal row and a delivery to webhook hook. text is in
+// each but those of keptTables.
 func fillEng(t *testing.T, d *DB, hook int64, eng, text string) {
 	t.Helper()
 	for _, table := range tableNames(t, d) {
@@ -153,7 +153,6 @@ func fillEng(t *testing.T, d *DB, hook int64, eng, text string) {
 	for _, q := range []string{
 		"INSERT INTO check_results(run_id, rule, level, message, target) SELECT id, 'r', 'error', ?1, 'title' FROM check_runs WHERE eng = ?2",
 		"INSERT INTO check_steps(run_id, pos, rule, state, message) SELECT id, 1, 'r', 'done', ?1 FROM check_runs WHERE eng = ?2",
-		"INSERT INTO scan_assets(issue, host, url, port, note, import) SELECT id, ?1, '', '', ?1, import FROM scan_issues WHERE eng = ?2",
 	} {
 		if _, err := d.Exec(q, text, eng); err != nil {
 			t.Fatal(err)
@@ -229,7 +228,7 @@ func TestPurgeTakesEveryRow(t *testing.T) {
 	if len(whole) != len(purgeTables)+2 {
 		t.Fatalf("the engagement has rows in %v", whole)
 	}
-	results, steps, assets := count(t, d, "check_results"), count(t, d, "check_steps"), count(t, d, "scan_assets")
+	results, steps := count(t, d, "check_results"), count(t, d, "check_steps")
 
 	if err := d.Tx(func(tx *Tx) error { return tx.Purge("acme_2") }); err != nil {
 		t.Fatal(err)
@@ -239,9 +238,6 @@ func TestPurgeTakesEveryRow(t *testing.T) {
 	}
 	if r, s := count(t, d, "check_results"), count(t, d, "check_steps"); r != results-1 || s != steps-1 {
 		t.Errorf("%d results and %d steps left of %d and %d", r, s, results, steps)
-	}
-	if n := count(t, d, "scan_assets"); assets != 4 || n != assets-1 {
-		t.Errorf("%d assets of scan issues left of %d", n, assets)
 	}
 	for _, eng := range others {
 		if left := rowsOf(t, d, eng); len(left) != len(whole) {

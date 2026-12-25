@@ -186,9 +186,8 @@ type Server struct {
 	backupBuilt func(path string)
 	// uploadIdle is how long the client of an attachment's upload may send
 	// nothing, and that of evidence's or a Full ZIP's download take nothing
-	// (0 = defaultUploadIdle); uploadMax how long the upload of a scanner's
-	// file may take in all (0 = defaultUploadMax)
-	uploadIdle, uploadMax time.Duration
+	// (0 = defaultUploadIdle)
+	uploadIdle time.Duration
 }
 
 // boardPage is how many findings the board shows before "Load more".
@@ -315,7 +314,6 @@ type page struct {
 	Docs        docsView   // the developer docs
 	Search      searchView // the Search page
 	TeamBoard   teamBoardView
-	Scans       scansView   // the Scans tab
 	ErrPage     errPageView // an error answered as a page (errorPages)
 	// Trackers is New retest's Tracker column: a finding's Jira issue, by its ID
 	Trackers map[string]*trackView
@@ -482,7 +480,6 @@ func (s *Server) Handler() http.Handler {
 	s.routesNotifications(private)
 	s.routesDocs(private)
 	s.routesTeamBoard(private)
-	s.routesScans(private)
 	s.routesPassword(private)
 	s.routesSearch(private)
 	private.HandleFunc("POST /e/{eng}/archive", s.engArchive(true))
@@ -529,8 +526,8 @@ const formMax = 2 << 20
 // could not be read is refused (badForm): a handler's ParseForm, PostForm and
 // FormValue then hold the whole form, never an empty one in its place. Git,
 // MCP, the uploads (attachments, a redacted copy, a backup to restore, a
-// rule's script, a scanner's file) and Save all (every open editor's text) set
-// their own caps: an outer cap could not be raised inside them.
+// rule's script) and Save all (every open editor's text) set their own caps:
+// an outer cap could not be raised inside them.
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ownBodyLimit(r) || r.Body == nil || r.Body == http.NoBody {
@@ -610,8 +607,7 @@ func ownBodyLimit(r *http.Request) bool {
 	saveAll := len(seg) == 5 && seg[0] == "e" && seg[2] == "f" && seg[4] == "save-all" // POST /e/{eng}/f/{fid}/save-all
 	// POST /e/{eng}/report/attachments and …/{name}/redact
 	report := len(seg) >= 4 && seg[0] == "e" && seg[2] == "report" && seg[3] == "attachments" && (len(seg) == 4 || len(seg) == 6 && seg[5] == "redact")
-	scans := len(seg) == 4 && seg[0] == "e" && seg[2] == "scans" && seg[3] == "import" // POST /e/{eng}/scans/import
-	return upload || redact || saveAll || report || scans
+	return upload || redact || saveAll || report
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, p *page) {

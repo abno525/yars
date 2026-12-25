@@ -3,7 +3,6 @@ package docs
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -167,44 +166,6 @@ func TestTemplatesGuide(t *testing.T) {
 	for _, bad := range []string{"reviewers and directors only", "CVSS vector field"} {
 		if strings.Contains(g, bad) {
 			t.Errorf("the guide says %q", bad)
-		}
-	}
-}
-
-// The imports guide says what is read of a file, what becomes of it, what a
-// second import does, what is left out, and the limits as the code has them.
-func TestImportsGuide(t *testing.T) {
-	g, err := Page("imports")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasPrefix(g, "# Imports\n") {
-		t.Errorf("the title: %.30q", g)
-	}
-	for _, want := range []string{
-		"`.nessus`", "on the first host", "**To drafts**", "There is no CVSS vector",
-		"| File | 1 GB, sent within an hour |", "| Issues in a file | 5,000 |", "250,000 |", "| Assets of one draft | 5,000 |",
-		"| One value in a file | 32 MB |", "| One tag with its attributes | 1 MB |", "| Tags inside each other | 64 levels |",
-		"| Text of the assets of one draft | 512 KB |", "| The finding's file of one draft | 1 MB |", "`too much text in the assets`",
-		fmt.Sprintf("Tick up to %d issues", store.MaxScanPick), "Export a larger scan in parts",
-		"compliance audits", "credentials", "## Importing again", "No finding changes", "not in git",
-		"## Burp", "Burp Suite", "`[REDACTED]`", "`Set-Cookie`", "are not masked", "Of bold and italic text only the words stay",
-		"**One draft**", "**To team board**", "**Add assets**", "2 to 50 issues", "`too much text: take fewer issues`", "notifies nobody",
-		"| Text of several issues in one draft | 500 KB |",
-		"press **Skip**", "**Unskip**", "## Removing an import", "press **Remove**", "Only the newest import can be removed", "or a director",
-		"## Nmap", "`-oX`", "`22/tcp ssh`", "`open|filtered`", "Every open port is an info issue", "(mcp.md)",
-		"## Nuclei", "`-jsonl`", "## SARIF", "SARIF 2.1.0", "`security-severity`", "## CSV", "`unknown column: owner`",
-		"`title`", "`severity`", "`host`", "`url`", "`port`", "`id`", "`description`", "`solution`", "`references`", "`evidence`",
-		"## A template for an issue", "in every engagement", "the severity the draft gets", "(templates.md#placeholders)",
-		"## In a retest", "**Not seen**", "You set the result", "| Lists and objects inside each other, in JSON | 64 levels |", "| One row of a CSV file | 32 MB |",
-	} {
-		if !strings.Contains(g, want) {
-			t.Errorf("the guide lacks %q", want)
-		}
-	}
-	for name, want := range map[string]string{"../README.md": "(docs/imports.md)", "../CHANGELOG.md": "(docs/imports.md)", "known-limits.md": "(imports.md#removing-an-import)"} {
-		if b, err := os.ReadFile(name); err != nil || !strings.Contains(string(b), want) {
-			t.Errorf("%s does not link to the guide: %v", name, err)
 		}
 	}
 }
@@ -576,7 +537,7 @@ func TestDeployGuideLogs(t *testing.T) {
 		"| `req` |", "| `user` |", "| `token` |", "| `eng` |", "| `finding` |", "| `route` |", "| `status` |", "| `ms` |", "| `err` |",
 		"never holds", "the setup code",
 		"`check run finished`", "`ai call failed`", "`export finished`", "`webhook delivery failed; it is tried again`", "`notification email not sent`",
-		"`push accepted`", "`push refused`", "| `scan imported` |", "| `scan refused` |", "| `evidence purged` |", "| `export: the order of the findings is not read` |",
+		"`push accepted`", "`push refused`", "| `evidence purged` |", "| `export: the order of the findings is not read` |",
 		"| `the engagement is reopened, but its workflow.yaml is not removed` |", "| `the engagement is archived, but its workflow.yaml is not committed` |", "`backup downloaded`", "`retention: the daily prune finished`", "`lock: a long wait for a repository's lock`", "`yars serving`",
 		"`check run dropped`", "`restore: an uploaded backup is restored into a new folder`", "`restore: an uploaded backup is refused`",
 		"`tracker: the statuses were read`", "`tracker: the server's key was refused`", "`tracker: a status was not read`", "`tracker: the sent issues are not listed`", "`tracker: a status is not stored`",

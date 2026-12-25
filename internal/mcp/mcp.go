@@ -379,10 +379,8 @@ func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key st
 // audit writes the audit row of a write made through a token (u.Token):
 // the account, mcp.<tool>, the engagement and the ID of the finding or the
 // lead (a new one's, and a new engagement's, from the answer), and the
-// token's number. Never an argument's text. A call on scan issues has a row
-// for each finding or lead it made or added to, and none when it changed nothing;
-// a template it picked has a row before (pickTemplate). Best effort, as the
-// other audit rows: a failure is logged and the write stands.
+// token's number. Never an argument's text. Best effort, as the other audit
+// rows: a failure is logged and the write stands.
 func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answer string) {
 	if s.Store.DB() == nil {
 		return
@@ -414,19 +412,8 @@ func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answe
 	if num, ok := store.ParseNoteID(strings.TrimSpace(lead)); ok && fid == "" && target != "" {
 		target += "/" + store.NoteID(num)
 	}
-	targets := []string{target}
-	if t.name == "take_scan_issues" || t.name == "skip_scan_issues" || t.name == "add_scan_assets" {
-		targets = scanTargets(target, answer)
-	}
-	for _, target := range targets {
-		s.auditRow(ctx, u, t.name, target)
-	}
-}
-
-// auditRow writes one row of audit; the server has a database.
-func (s *Server) auditRow(ctx context.Context, u config.User, tool, target string) {
-	if err := s.Store.DB().Audit(u.Username, "mcp."+tool, target, gitrepo.ViaValue(u.Token)); err != nil {
-		s.log().Error("mcp: the audit row of a write is not written", "req", logs.ReqID(ctx), "tool", tool, "user", u.Username, "token", u.Token, "err", err)
+	if err := s.Store.DB().Audit(u.Username, "mcp."+t.name, target, gitrepo.ViaValue(u.Token)); err != nil {
+		s.log().Error("mcp: the audit row of a write is not written", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", u.Token, "err", err)
 	}
 }
 
