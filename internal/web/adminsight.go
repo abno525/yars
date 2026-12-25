@@ -60,8 +60,12 @@ func auditSeenBy(a db.AuditEntry, sees func(eng string) bool) db.AuditEntry {
 
 // structureStop is why a change of the structure stops, for an admin who sees
 // the engagements of sees: in another it does not say where. The full error
-// goes to the log.
+// goes to the log. The users of a name that are in others are only counted.
 func (s *Server) structureStop(err error, user string, sees func(eng string) bool) string {
+	var used *store.NameInUse
+	if errors.As(err, &used) {
+		return used.Use.SeenBy(sees).String()
+	}
 	var at *store.PlaceError
 	if !errors.As(err, &at) || sees(at.Eng) {
 		return err.Error()

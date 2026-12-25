@@ -14,10 +14,7 @@ import (
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
-	"github.com/abno525/yars/internal/finding"
-	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/index"
-	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -231,21 +228,19 @@ func cleanWas(c config.Config, was structWas, disk config.Config) structWas {
 	return out
 }
 
-// renamesOf is the renames (old → new) per list key: the rows whose
+// renamesOf is the renames (old → new) of each list: the rows whose
 // original differs from their name. was must be clean (cleanWas).
-func renamesOf(c config.Config, was structWas) map[string]map[string]string {
-	out := map[string]map[string]string{}
-	for _, l := range structLists {
-		for i, x := range listOf(c, l.key) {
-			if o := was[l.key][i]; o != "" && o != x {
-				if out[l.key] == nil {
-					out[l.key] = map[string]string{}
-				}
-				out[l.key][o] = x
+func renamesOf(c config.Config, was structWas) store.StructureNames {
+	of := func(key string) map[string]string {
+		out := map[string]string{}
+		for i, x := range listOf(c, key) {
+			if o := was[key][i]; o != "" && o != x {
+				out[o] = x
 			}
 		}
+		return out
 	}
-	return out
+	return store.StructureNames{Sections: of("section"), Details: of("detail"), Severities: of("severity"), Reports: of("report")}
 }
 
 // applyOp moves, removes or adds one list item, with its original name and its
@@ -353,10 +348,6 @@ func changesOf(a, b config.Config, was structWas) int {
 	}
 	return n
 }
-
-// checkStructure rejects names that can't be used (the rules a git push
-// of config.yaml is held to as well).
-func checkStructure(c config.Config) error { return store.CheckStructure(c) }
 
 // diskStructure is the structure as config.yaml has it now (a push
 // included) and a hash of the file's bytes: the base a save must match.
@@ -495,13 +486,6 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 	for _, l := range structLists {
 		applyOp(&c, was, "add:"+l.key, r.PostForm)
 	}
-	if err := checkStructure(c); err != nil {
-		s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, err.Error(), "")
-		return
-	}
-	// the renames of this save: the rows that kept their identity under a
-	// new name, and nothing else
-	renames := renamesOf(c, cleanWas(c, was, disk))
 	// what is refused names the engagements this admin sees
 	u := auth.UserFrom(r.Context())
 	sees, err := s.Store.SeenBy(u)
@@ -509,225 +493,25 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	// a name findings or templates still use cannot be removed (a
-	// rename is not a removal: the rename reaches them below)
-	if msg, err := s.removedInUse(disk, c, renames, sees); err != nil || msg != "" {
-		if err != nil {
-			msg = s.structureStop(err, u.Username, sees)
-		}
-		s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, msg, "")
-		return
-	}
-	// nor a rename that would stop at a finding or template (text under
-	// both names): tried before the save, so none is left behind
-	for _, l := range renameLists(renames) {
-		if err := s.Store.RenameConflict(l.list, l.renames); err != nil {
-			s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, s.structureStop(err, u.Username, sees), "")
-			return
-		}
-	}
-	dir := s.Store.Repo().Dir
-	var loaded config.Config
-	// the rule targets that name a renamed section or details row follow it
-	// in the same commit: the structure and the rules change together or
-	// not at all (no database row belongs to a rule's target)
-	targets := ruleTargets(renames)
-	rulesDir := rules.DirFor(dir)
-	var rulesBefore *rules.Set
-	retargeted := 0
-	err = s.Store.EditSettings("config: report structure", u, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		raw, err := read(configRel)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		if store.BodyHash(string(raw)) != base {
-			return nil, store.ErrConflict
-		}
-		b, err := config.SetStructure(raw, c)
-		if err != nil {
-			return nil, err
-		}
-		files := []store.SettingsFile{{Path: configRel, Data: b}}
-		if retargeted = 0; len(targets) > 0 {
-			rulesBefore = rules.Load(rulesDir)
-			rf, n, err := retargetRules(rulesDir, read, targets)
-			if err != nil {
-				return nil, err
-			}
-			files, retargeted = append(files, rf...), n
-		}
-		return files, nil
-	}, func() error {
-		var err error
-		if loaded, err = config.Load(dir); err != nil {
-			return err
-		}
-		// as the rule editor and a push: no change that breaks a rule file
-		if rulesBefore != nil {
-			if ps := rules.NewProblems(rulesBefore, rules.Load(rulesDir)); len(ps) > 0 {
-				return errors.New(ps[0].Message)
-			}
-		}
-		return nil
-	})
-	if errors.Is(err, store.ErrConflict) {
+	// the renames of this save: the rows that kept their identity under a
+	// new name, and nothing else
+	saved, err := s.Store.SaveStructure(store.StructureChange{Was: disk, Now: c, Base: base, Renames: renamesOf(c, cleanWas(c, was, disk))}, u)
+	var stopped *store.RenameStopped
+	switch {
+	case errors.As(err, &stopped):
+		now, nowBase := s.diskStructure()
+		s.structureRender(w, r, http.StatusInternalServerError, now, now, nil, nowBase,
+			"Renamed in "+plural(saved.Findings, "finding")+"; then: "+s.structureStop(stopped.Err, u.Username, sees), "")
+	case errors.Is(err, store.ErrConflict):
 		// the page shows the edits against the file as it is now; saving
 		// again overwrites it knowingly
 		now, nowBase := s.diskStructure()
 		// (a row whose original is gone from the new file reads as added)
 		s.structureRender(w, r, http.StatusConflict, c, now, was, nowBase, "The structure changed since you read it", "")
-		return
+	case err != nil:
+		msg := strings.TrimPrefix(s.structureStop(err, u.Username, sees), "config: ")
+		s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, msg, "")
+	default:
+		http.Redirect(w, r, "/admin/structure?saved="+saved.Head[:min(7, len(saved.Head))], http.StatusSeeOther)
 	}
-	if err != nil {
-		s.structureRender(w, r, http.StatusBadRequest, c, disk, was, base, strings.TrimPrefix(err.Error(), "config: "), "")
-		return
-	}
-	if retargeted > 0 {
-		// counts only: a rule's ID and a section's name are the admin's text
-		s.log().Info("structure: rule targets follow the rename", "user", u.Username, "rules", retargeted)
-	}
-	// read again as it is on disk now, in order with a push's: never a
-	// stale copy applied after a newer one
-	if now, err := s.Store.ReloadConfig(); err == nil {
-		loaded = now
-	} else {
-		s.setConfig(loaded)
-	}
-	// the renames of the form, less any the file on disk no longer holds (a
-	// push that came in between): the old name gone and the new one there
-	for _, l := range structLists {
-		on := listOf(loaded, l.key)
-		for o, n := range renames[l.key] {
-			if slices.Contains(on, o) || !slices.Contains(on, n) {
-				delete(renames[l.key], o)
-			}
-		}
-	}
-	head, _ := gitrepo.ReadHead(dir)
-	// renamed report sections keep their text in every engagement
-	if rn := renames["report"]; len(rn) > 0 {
-		if err := s.Store.RenameReportSections(rn, author(u)); err != nil {
-			s.log().Error("structure: report sections are not renamed", "user", u.Username, "err", err)
-		}
-	}
-	// renamed sections, details rows and severities are renamed inside
-	// every finding and template
-	done := 0
-	for _, l := range renameLists(renames) {
-		changed, err := s.Store.RenameNames(l.list, l.renames, author(u))
-		done += len(changed)
-		if err != nil {
-			now, nowBase := s.diskStructure()
-			s.structureRender(w, r, http.StatusInternalServerError, now, now, nil, nowBase,
-				"Renamed in "+plural(done, "finding")+"; then: "+s.structureStop(err, u.Username, sees), "")
-			return
-		}
-	}
-	if len(head) > 7 {
-		head = head[:7]
-	}
-	http.Redirect(w, r, "/admin/structure?saved="+head, http.StatusSeeOther)
-}
-
-// ruleTargets are the rule targets a save's renames change: section:<old>
-// and details:<old> to the new name. Severities are no targets.
-func ruleTargets(renames map[string]map[string]string) map[string]string {
-	out := map[string]string{}
-	for key, prefix := range map[string]string{"section": "section:", "detail": "details:"} {
-		for o, n := range renames[key] {
-			if o != n {
-				out[prefix+o] = prefix + n
-			}
-		}
-	}
-	return out
-}
-
-// retargetRules gives every rule file of the rules folder dir whose rules
-// name a target of targets its new content (rules.Retarget), read through
-// read; n is how many rules changed. A file that does not read as a list of
-// rules is left as it is: it reports its own problem on every check.
-func retargetRules(dir string, read func(string) ([]byte, error), targets map[string]string) (files []store.SettingsFile, n int, err error) {
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, 0, nil
-		}
-		return nil, 0, err
-	}
-	for _, e := range ents {
-		name := e.Name()
-		if e.IsDir() || !(strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")) {
-			continue
-		}
-		b, err := read(rulesRel + name)
-		if err != nil {
-			return nil, 0, err
-		}
-		nb, changed, err := rules.Retarget(b, targets)
-		if err != nil || changed == 0 {
-			continue
-		}
-		files = append(files, store.SettingsFile{Path: rulesRel + name, Data: nb})
-		n += changed
-	}
-	return files, n, nil
-}
-
-// nameRenames is one list's renames (old → new) for Store.RenameNames.
-type nameRenames struct {
-	list    string // "section", "details row", "severity"
-	renames map[string]string
-}
-
-// renameLists is the renames of the finding sections, details rows and
-// severities (renamesOf), under the names Store.RenameNames knows.
-func renameLists(renames map[string]map[string]string) []nameRenames {
-	var out []nameRenames
-	for _, l := range []nameRenames{
-		{"section", renames["section"]},
-		{"details row", renames["detail"]},
-		{"severity", renames["severity"]},
-	} {
-		if len(l.renames) > 0 {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-// removedInUse is the refusal for a structure that removes a name findings
-// or templates still use (NameUse.String of the first, as a push gives it),
-// "" when none does, for an admin who sees the engagements of sees. Renamed
-// names do not count: they are renamed in place.
-func (s *Server) removedInUse(was, now config.Config, renames map[string]map[string]string, sees func(eng string) bool) (string, error) {
-	chk := now
-	chk.Sections = slices.Clone(now.Sections)
-	chk.DetailsRows = slices.Clone(now.DetailsRows)
-	chk.Severities = slices.Clone(now.Severities)
-	for _, l := range renameLists(renames) {
-		for old := range l.renames {
-			switch l.list {
-			case "section":
-				chk.Sections = append(chk.Sections, old)
-			case "details row":
-				chk.DetailsRows = append(chk.DetailsRows, old)
-			case "severity":
-				chk.Severities = append(chk.Severities, old)
-			}
-		}
-	}
-	tpls, err := s.Store.Templates()
-	if err != nil {
-		return "", err
-	}
-	extra := map[string]*finding.Finding{}
-	for _, t := range tpls {
-		extra["template "+t.Slug+".md"] = t.F
-	}
-	uses, err := s.Store.DroppedInUse(was, chk, extra)
-	if err != nil || len(uses) == 0 {
-		return "", err
-	}
-	return uses[0].SeenBy(sees).String(), nil
 }
