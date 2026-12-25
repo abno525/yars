@@ -276,8 +276,8 @@ func TestNoPrivateTextInLog(t *testing.T) {
 			}
 			do("alice", "POST", "/e/acme/report/targets/in", url.Values{"n": {"1"}, "target_0": {mark("target")}, "note_0": {mark("targetnote")}})
 			do("alice", "POST", "/e/acme/coverage/INFO", url.Values{"state_WSTG-INFO-01": {"tested"}, "note_WSTG-INFO-01": {mark("coveragenote")}})
-			do("alice", "POST", "/e/acme/contacts", contactsForm1(store.ContactsHash(nil), db.Contact{Name: mark("contactname"), Role: mark("contactrole"), Email: mark("contactmail") + "@client.example", Phone: mark("contactphone"), Hours: mark("contacthours")}))
-			do("alice", "POST", "/e/acme/accounts", testAccountsForm1(store.TestAccountsHash(nil), db.TestAccount{Account: mark("testaccount"), Role: mark("testaccountrole"), Kept: mark("testaccountkept")}))
+			do("alice", "POST", "/e/acme/contacts", contactsForm1(store.ContactList.Hash(nil), db.Contact{Name: mark("contactname"), Role: mark("contactrole"), Email: mark("contactmail") + "@client.example", Phone: mark("contactphone"), Hours: mark("contacthours")}))
+			do("alice", "POST", "/e/acme/accounts", testAccountsForm1(store.TestAccountList.Hash(nil), db.TestAccount{Account: mark("testaccount"), Role: mark("testaccountrole"), Kept: mark("testaccountkept")}))
 			// a commit that fails: git's error names its command line, and the
 			// commit message holds the attachment's name
 			engDir := filepath.Join(e.dir, "engagements", "acme")

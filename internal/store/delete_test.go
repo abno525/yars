@@ -45,8 +45,8 @@ func doomed(t *testing.T) (*Store, string) {
 	_, noteErr := s.CreateNote(eng, "A lead", "10.0.0.1", "open", "look here", uDora)
 	if err := errors.Join(s.UpdateEngagement(e, uDora), noteErr,
 		s.AddMembers(eng, []string{"alice"}, uDora),
-		s.UpdateContacts(eng, []db.Contact{{Name: "Zoe"}}, ContactsHash(nil), uDora),
-		s.UpdateTestAccounts(eng, []db.TestAccount{{Account: "test-user"}}, TestAccountsHash(nil), uDora),
+		s.UpdateContacts(eng, []db.Contact{{Name: "Zoe"}}, ContactList.Hash(nil), uDora),
+		s.UpdateTestAccounts(eng, []db.TestAccount{{Account: "test-user"}}, TestAccountList.Hash(nil), uDora),
 		s.CreateEngagement(Engagement{ID: "other", Name: "Other"}, alice)); err != nil {
 		t.Fatal(err)
 	}
@@ -732,7 +732,7 @@ func TestContactsAfterADelete(t *testing.T) {
 	if !errors.Is(err, ErrArchived) {
 		t.Errorf("a write in the middle: %v", err)
 	}
-	if err := s.UpdateContacts(eng, []db.Contact{{Name: "Late"}}, ContactsHash(nil), uDora); err == nil {
+	if err := s.UpdateContacts(eng, []db.Contact{{Name: "Late"}}, ContactList.Hash(nil), uDora); err == nil {
 		t.Error("contacts saved")
 	}
 	gone(t, s, dir, "after them")

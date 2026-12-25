@@ -113,7 +113,7 @@ func TestCreateRetestCopies(t *testing.T) {
 	if err := st.UpdateTargets("acme", store.TargetsIn, []store.ScopeTarget{{Target: "app.example"}}, "", dora); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.UpdateContacts("acme", []db.Contact{{Name: "Zoe"}}, store.ContactsHash(nil), dora); err != nil {
+	if err := st.UpdateContacts("acme", []db.Contact{{Name: "Zoe"}}, store.ContactList.Hash(nil), dora); err != nil {
 		t.Fatal(err)
 	}
 	for id, with := range map[string]bool{"r1": false, "r2": true} {
@@ -291,11 +291,11 @@ func TestToolsKnowNoContacts(t *testing.T) {
 	f := newFx(t)
 	const mark = "Marker8c4v"
 	zoe := db.Contact{Name: mark, Role: mark, Email: mark, Phone: mark, Hours: mark}
-	if err := f.s.Store.UpdateContacts("acme", []db.Contact{zoe}, store.ContactsHash(nil), alice); err != nil {
+	if err := f.s.Store.UpdateContacts("acme", []db.Contact{zoe}, store.ContactList.Hash(nil), alice); err != nil {
 		t.Fatal(err)
 	}
 	admin := db.TestAccount{Account: mark, Role: mark, Kept: mark}
-	if err := f.s.Store.UpdateTestAccounts("acme", []db.TestAccount{admin}, store.TestAccountsHash(nil), alice); err != nil {
+	if err := f.s.Store.UpdateTestAccounts("acme", []db.TestAccount{admin}, store.TestAccountList.Hash(nil), alice); err != nil {
 		t.Fatal(err)
 	}
 	for tool, args := range map[string]map[string]any{

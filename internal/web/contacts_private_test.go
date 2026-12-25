@@ -86,11 +86,11 @@ func TestContactsStayInTheDatabase(t *testing.T) {
 	}
 	const mark, accMark = "Marker8c4v", "Marker5k2w"
 	zoe := db.Contact{Name: "Zoe " + mark, Role: "CISO " + mark, Email: mark + "@client.example", Phone: "+1 " + mark, Hours: "9 to 17 " + mark}
-	e.postContacts(t, "alice", contactsForm1(store.ContactsHash(nil), zoe, zoe), http.StatusOK)
-	e.postContacts(t, "alice", contactsForm1(store.ContactsHash([]db.Contact{zoe, zoe}), zoe), http.StatusOK)
+	e.postContacts(t, "alice", contactsForm1(store.ContactList.Hash(nil), zoe, zoe), http.StatusOK)
+	e.postContacts(t, "alice", contactsForm1(store.ContactList.Hash([]db.Contact{zoe, zoe}), zoe), http.StatusOK)
 	admin := db.TestAccount{Account: "test-admin " + accMark, Role: "administrator " + accMark, Kept: "Vault entry " + accMark}
-	e.postTestAccounts(t, "alice", testAccountsForm1(store.TestAccountsHash(nil), admin, admin), http.StatusOK)
-	e.postTestAccounts(t, "alice", testAccountsForm1(store.TestAccountsHash([]db.TestAccount{admin, admin}), admin), http.StatusOK)
+	e.postTestAccounts(t, "alice", testAccountsForm1(store.TestAccountList.Hash(nil), admin, admin), http.StatusOK)
+	e.postTestAccounts(t, "alice", testAccountsForm1(store.TestAccountList.Hash([]db.TestAccount{admin, admin}), admin), http.StatusOK)
 	// each list: its mark, its table, words of its rows beside the mark and its
 	// lines in Activity
 	lists := []struct {

@@ -39,7 +39,7 @@ func auditOf(t *testing.T, s *Store, action string) (out []db.AuditEntry) {
 
 func TestCleanContacts(t *testing.T) {
 	long := strings.Repeat("ä", 200)
-	got, err := CleanContacts([]db.Contact{{Name: " Zoe\u202e ", Role: "\tCISO", Email: "not an address", Phone: "ask first", Hours: "9\u200e to 17 "}, {}, {Name: " ", Hours: "\u200e"},
+	got, err := ContactList.Clean([]db.Contact{{Name: " Zoe\u202e ", Role: "\tCISO", Email: "not an address", Phone: "ask first", Hours: "9\u200e to 17 "}, {}, {Name: " ", Hours: "\u200e"},
 		{Name: long, Role: long, Email: long, Phone: long, Hours: long}, {Name: "a\tb"}, {Name: "a\tb"}})
 	want := []db.Contact{{Name: "Zoe", Role: "CISO", Email: "not an address", Phone: "ask first", Hours: "9 to 17"},
 		{Name: long, Role: long, Email: long, Phone: long, Hours: long}, {Name: "a\tb"}, {Name: "a\tb"}}
@@ -59,18 +59,18 @@ func TestCleanContacts(t *testing.T) {
 		"a field of 201 signs":   {db.Contact{Name: "a", Hours: long + "ä"}, oneLine},
 		"a control and no other": {db.Contact{Name: "\x07"}, oneLine},
 	} {
-		if got, err := CleanContacts([]db.Contact{{Name: "a"}, tc.row}); got != nil || !errors.Is(err, ErrInvalidValue) || !strings.HasSuffix(err.Error(), ": "+tc.want) {
+		if got, err := ContactList.Clean([]db.Contact{{Name: "a"}, tc.row}); got != nil || !errors.Is(err, ErrInvalidValue) || !strings.HasSuffix(err.Error(), ": "+tc.want) {
 			t.Errorf("%s: %q %v", what, got, err)
 		}
 	}
-	many := make([]db.Contact, MaxContacts)
+	many := make([]db.Contact, ContactList.Max)
 	for i := range many {
 		many[i].Name = "c" + strconv.Itoa(i)
 	}
-	if got, err := CleanContacts(append(many, db.Contact{})); err != nil || len(got) != MaxContacts {
-		t.Errorf("%d rows: %d %v", MaxContacts, len(got), err)
+	if got, err := ContactList.Clean(append(many, db.Contact{})); err != nil || len(got) != ContactList.Max {
+		t.Errorf("%d rows: %d %v", ContactList.Max, len(got), err)
 	}
-	if _, err := CleanContacts(append(many, db.Contact{Name: "x"})); err == nil || !strings.HasSuffix(err.Error(), ": at most 50 rows") {
+	if _, err := ContactList.Clean(append(many, db.Contact{Name: "x"})); err == nil || !strings.HasSuffix(err.Error(), ": at most 50 rows") {
 		t.Errorf("a row more: %v", err)
 	}
 }
@@ -79,7 +79,7 @@ func TestCleanContacts(t *testing.T) {
 func TestContactsHash(t *testing.T) {
 	seen := map[string]int{}
 	for i, rows := range [][]db.Contact{nil, {{Name: "a"}}, {{Role: "a"}}, {{Email: "a"}}, {{Phone: "a"}}, {{Hours: "a"}}, {{Name: "a"}, {Name: "b"}}, {{Name: "b"}, {Name: "a"}}, {{Name: "ab"}}, {{Name: "a", Role: "b"}}} {
-		h := ContactsHash(rows)
+		h := ContactList.Hash(rows)
 		if j, twice := seen[h]; twice || h == "" {
 			t.Errorf("list %d has the hash of list %d: %q", i, j, h)
 		}
@@ -89,7 +89,7 @@ func TestContactsHash(t *testing.T) {
 
 func TestUpdateContacts(t *testing.T) {
 	s, dir := withTeam(t)
-	none := ContactsHash(nil)
+	none := ContactList.Hash(nil)
 	commits := commitCount(t, dir)
 	zoe, adam := db.Contact{Name: "Zoe Marker7q", Role: "CISO", Email: "zoe@marker7q.example", Phone: "+1 555 0100", Hours: "9 to 17"}, db.Contact{Name: "Adam"}
 	if err := s.UpdateContacts(eng, []db.Contact{{}}, none, uAlice); err != nil || len(auditOf(t, s, "eng.contacts")) != 0 {
@@ -113,7 +113,7 @@ func TestUpdateContacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateContacts(eng, two, ContactsHash(two), uBob); err != nil {
+	if err := s.UpdateContacts(eng, two, ContactList.Hash(two), uBob); err != nil {
 		t.Fatalf("the same rows again: %v", err)
 	}
 	for what, tc := range map[string]struct {
@@ -124,7 +124,7 @@ func TestUpdateContacts(t *testing.T) {
 		"stale":           {eng, none, []db.Contact{adam}, ErrConflict},
 		"no base":         {eng, "", []db.Contact{adam}, ErrConflict},
 		"stale, the same": {eng, none, two, ErrConflict},
-		"a bad row":       {eng, ContactsHash(two), []db.Contact{{Role: "CISO"}}, ErrInvalidValue},
+		"a bad row":       {eng, ContactList.Hash(two), []db.Contact{{Role: "CISO"}}, ErrInvalidValue},
 		"no engagement":   {"nope", none, []db.Contact{adam}, ErrNotFound},
 	} {
 		if err := s.UpdateContacts(tc.eng, tc.rows, tc.base, uDora); !errors.Is(err, tc.want) || strings.Contains(strings.ToLower(err.Error()), "marker7q") {
@@ -134,7 +134,7 @@ func TestUpdateContacts(t *testing.T) {
 	if now, _ := s.db.Seq(); now != seq || !slices.Equal(contactsNow(t, s), two) || len(auditOf(t, s, "eng.contacts")) != 1 {
 		t.Fatalf("a save that changes nothing or is refused wrote: %+v", contactsNow(t, s))
 	}
-	if err := s.UpdateContacts(eng, nil, ContactsHash(two), uBob); err != nil || contactsNow(t, s) != nil {
+	if err := s.UpdateContacts(eng, nil, ContactList.Hash(two), uBob); err != nil || contactsNow(t, s) != nil {
 		t.Fatalf("emptied: %+v %v", contactsNow(t, s), err)
 	}
 	if got := auditOf(t, s, "eng.contacts"); len(got) != 2 || got[0] != line("bob", "contacts 2 → 0") {
@@ -154,7 +154,7 @@ func TestUpdateContactsAuditFails(t *testing.T) {
 	if _, err := s.db.Exec("CREATE TRIGGER boom BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateContacts(eng, []db.Contact{{Name: "Zoe"}}, ContactsHash(nil), uAlice); err == nil || !strings.Contains(err.Error(), "disk full") {
+	if err := s.UpdateContacts(eng, []db.Contact{{Name: "Zoe"}}, ContactList.Hash(nil), uAlice); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatal(err)
 	}
 	if got := contactsNow(t, s); got != nil {
@@ -165,14 +165,14 @@ func TestUpdateContactsAuditFails(t *testing.T) {
 func TestContactsArchived(t *testing.T) {
 	s, _ := withTeam(t)
 	rows := []db.Contact{{Name: "Zoe"}}
-	if err := s.UpdateContacts(eng, rows, ContactsHash(nil), uAlice); err != nil {
+	if err := s.UpdateContacts(eng, rows, ContactList.Hash(nil), uAlice); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Archive(eng, uDora); err != nil {
 		t.Fatal(err)
 	}
 	for _, u := range []config.User{uAlice, uDora} {
-		if err := s.UpdateContacts(eng, nil, ContactsHash(rows), u); !errors.Is(err, ErrArchived) {
+		if err := s.UpdateContacts(eng, nil, ContactList.Hash(rows), u); !errors.Is(err, ErrArchived) {
 			t.Errorf("%s: %v", u.Username, err)
 		}
 		if got, err := s.Contacts(eng, u); err != nil || !slices.Equal(got, rows) {
@@ -183,7 +183,7 @@ func TestContactsArchived(t *testing.T) {
 
 func TestContactsTeamOnly(t *testing.T) {
 	s, _ := withEngagement(t) // nobody is on the team
-	base, rows := ContactsHash(nil), []db.Contact{{Name: "Zoe"}}
+	base, rows := ContactList.Hash(nil), []db.Contact{{Name: "Zoe"}}
 	if err := s.UpdateContacts(eng, rows, base, uAlice); !errors.Is(err, ErrNotFound) {
 		t.Errorf("off the team, a save: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestContactsTeamOnly(t *testing.T) {
 		if got, err := s.Contacts(eng, u); err != nil || !slices.Equal(got, rows) {
 			t.Errorf("%s reads %+v %v", u.Username, got, err)
 		}
-		base, rows = ContactsHash(rows), append(slices.Clone(rows), db.Contact{Name: "Adam"})
+		base, rows = ContactList.Hash(rows), append(slices.Clone(rows), db.Contact{Name: "Adam"})
 	}
 }
 
@@ -211,7 +211,7 @@ func TestContactsRemovedMeanwhile(t *testing.T) {
 	if err := s.RemoveMember(eng, "alice", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateContacts(eng, []db.Contact{{Name: "Zoe"}}, ContactsHash(nil), uAlice); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateContacts(eng, []db.Contact{{Name: "Zoe"}}, ContactList.Hash(nil), uAlice); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 	if got := contactsNow(t, s); got != nil {
@@ -222,7 +222,7 @@ func TestContactsRemovedMeanwhile(t *testing.T) {
 func TestContactsSimple(t *testing.T) {
 	s, _, _ := simpleDraft(t)
 	rows := []db.Contact{{Name: "Zoe"}}
-	if err := s.UpdateContacts(eng, rows, ContactsHash(nil), sBen); err != nil {
+	if err := s.UpdateContacts(eng, rows, ContactList.Hash(nil), sBen); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Contacts(eng, sBen); err != nil || !slices.Equal(got, rows) {
@@ -233,7 +233,7 @@ func TestContactsSimple(t *testing.T) {
 func TestRetestTakesNoContacts(t *testing.T) {
 	s, _ := srcFixture(t)
 	rows := []db.Contact{{Name: "Zoe"}}
-	if err := s.UpdateContacts(eng, rows, ContactsHash(nil), uDora); err != nil {
+	if err := s.UpdateContacts(eng, rows, ContactList.Hash(nil), uDora); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-001-sql-injection"}, "", uDora); err != nil {
@@ -253,7 +253,7 @@ func TestContactsWithoutDatabase(t *testing.T) {
 	if _, err := clone.Contacts(eng, uDora); !errors.Is(err, ErrNoDB) {
 		t.Errorf("read: %v", err)
 	}
-	if err := clone.UpdateContacts(eng, nil, ContactsHash(nil), uDora); !errors.Is(err, ErrNoDB) {
+	if err := clone.UpdateContacts(eng, nil, ContactList.Hash(nil), uDora); !errors.Is(err, ErrNoDB) {
 		t.Errorf("save: %v", err)
 	}
 }

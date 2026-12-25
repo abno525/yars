@@ -23,7 +23,7 @@ func testAccountsNow(t *testing.T, s *Store) []db.TestAccount {
 
 func TestCleanAccounts(t *testing.T) {
 	long := strings.Repeat("ä", 200)
-	got, err := CleanTestAccounts([]db.TestAccount{{Account: " test-admin\u202e ", Role: "\tadmin", Kept: "ACME\u200e / admin "}, {}, {Account: " ", Kept: "\u200e"},
+	got, err := TestAccountList.Clean([]db.TestAccount{{Account: " test-admin\u202e ", Role: "\tadmin", Kept: "ACME\u200e / admin "}, {}, {Account: " ", Kept: "\u200e"},
 		{Account: long, Role: long, Kept: long}, {Account: "a\tb"}, {Account: "a\tb"}})
 	want := []db.TestAccount{{Account: "test-admin", Role: "admin", Kept: "ACME / admin"}, {Account: long, Role: long, Kept: long}, {Account: "a\tb"}, {Account: "a\tb"}}
 	if err != nil || !slices.Equal(got, want) {
@@ -41,18 +41,18 @@ func TestCleanAccounts(t *testing.T) {
 		"a field of 201 signs":   {db.TestAccount{Account: "a", Kept: long + "ä"}, oneLine},
 		"a control and no other": {db.TestAccount{Account: "\x07"}, oneLine},
 	} {
-		if got, err := CleanTestAccounts([]db.TestAccount{{Account: "a"}, tc.row}); got != nil || !errors.Is(err, ErrInvalidValue) || !strings.HasSuffix(err.Error(), ": "+tc.want) {
+		if got, err := TestAccountList.Clean([]db.TestAccount{{Account: "a"}, tc.row}); got != nil || !errors.Is(err, ErrInvalidValue) || !strings.HasSuffix(err.Error(), ": "+tc.want) {
 			t.Errorf("%s: %q %v", what, got, err)
 		}
 	}
-	many := make([]db.TestAccount, MaxTestAccounts)
+	many := make([]db.TestAccount, TestAccountList.Max)
 	for i := range many {
 		many[i].Account = "u" + strconv.Itoa(i)
 	}
-	if got, err := CleanTestAccounts(append(many, db.TestAccount{})); err != nil || len(got) != MaxTestAccounts {
-		t.Errorf("%d rows: %d %v", MaxTestAccounts, len(got), err)
+	if got, err := TestAccountList.Clean(append(many, db.TestAccount{})); err != nil || len(got) != TestAccountList.Max {
+		t.Errorf("%d rows: %d %v", TestAccountList.Max, len(got), err)
 	}
-	if _, err := CleanTestAccounts(append(many, db.TestAccount{Account: "x"})); err == nil || !strings.HasSuffix(err.Error(), ": at most 100 rows") {
+	if _, err := TestAccountList.Clean(append(many, db.TestAccount{Account: "x"})); err == nil || !strings.HasSuffix(err.Error(), ": at most 100 rows") {
 		t.Errorf("a row more: %v", err)
 	}
 }
@@ -61,7 +61,7 @@ func TestCleanAccounts(t *testing.T) {
 func TestStoreAccountsHash(t *testing.T) {
 	seen := map[string]int{}
 	for i, rows := range [][]db.TestAccount{nil, {{Account: "a"}}, {{Role: "a"}}, {{Kept: "a"}}, {{Account: "a"}, {Account: "b"}}, {{Account: "b"}, {Account: "a"}}, {{Account: "ab"}}, {{Account: "a", Role: "b"}}} {
-		h := TestAccountsHash(rows)
+		h := TestAccountList.Hash(rows)
 		if j, twice := seen[h]; twice || h == "" {
 			t.Errorf("list %d has the hash of list %d: %q", i, j, h)
 		}
@@ -71,7 +71,7 @@ func TestStoreAccountsHash(t *testing.T) {
 
 func TestStoreAccountsUpdate(t *testing.T) {
 	s, dir := withTeam(t)
-	none := TestAccountsHash(nil)
+	none := TestAccountList.Hash(nil)
 	commits := commitCount(t, dir)
 	admin, user := db.TestAccount{Account: "admin-marker7q", Role: "admin", Kept: "marker7q / admin"}, db.TestAccount{Account: "test-user"}
 	if err := s.UpdateTestAccounts(eng, []db.TestAccount{{}}, none, uAlice); err != nil || len(auditOf(t, s, "eng.accounts")) != 0 {
@@ -95,7 +95,7 @@ func TestStoreAccountsUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateTestAccounts(eng, two, TestAccountsHash(two), uBob); err != nil {
+	if err := s.UpdateTestAccounts(eng, two, TestAccountList.Hash(two), uBob); err != nil {
 		t.Fatalf("the same rows again: %v", err)
 	}
 	for what, tc := range map[string]struct {
@@ -106,7 +106,7 @@ func TestStoreAccountsUpdate(t *testing.T) {
 		"stale":           {eng, none, []db.TestAccount{user}, ErrConflict},
 		"no base":         {eng, "", []db.TestAccount{user}, ErrConflict},
 		"stale, the same": {eng, none, two, ErrConflict},
-		"a bad row":       {eng, TestAccountsHash(two), []db.TestAccount{{Role: "admin"}}, ErrInvalidValue},
+		"a bad row":       {eng, TestAccountList.Hash(two), []db.TestAccount{{Role: "admin"}}, ErrInvalidValue},
 		"no engagement":   {"nope", none, []db.TestAccount{user}, ErrNotFound},
 	} {
 		if err := s.UpdateTestAccounts(tc.eng, tc.rows, tc.base, uDora); !errors.Is(err, tc.want) || strings.Contains(err.Error(), "marker7q") {
@@ -119,7 +119,7 @@ func TestStoreAccountsUpdate(t *testing.T) {
 	if got := contactsNow(t, s); got != nil {
 		t.Fatalf("the contacts are %+v", got)
 	}
-	if err := s.UpdateTestAccounts(eng, nil, TestAccountsHash(two), uBob); err != nil || testAccountsNow(t, s) != nil {
+	if err := s.UpdateTestAccounts(eng, nil, TestAccountList.Hash(two), uBob); err != nil || testAccountsNow(t, s) != nil {
 		t.Fatalf("emptied: %+v %v", testAccountsNow(t, s), err)
 	}
 	if got := auditOf(t, s, "eng.accounts"); len(got) != 2 || got[0] != line("bob", "test accounts 2 → 0") {
@@ -136,14 +136,14 @@ func TestStoreAccountsUpdate(t *testing.T) {
 func TestStoreAccountsArchived(t *testing.T) {
 	s, _ := withTeam(t)
 	rows := []db.TestAccount{{Account: "test-user"}}
-	if err := s.UpdateTestAccounts(eng, rows, TestAccountsHash(nil), uAlice); err != nil {
+	if err := s.UpdateTestAccounts(eng, rows, TestAccountList.Hash(nil), uAlice); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Archive(eng, uDora); err != nil {
 		t.Fatal(err)
 	}
 	for _, u := range []config.User{uAlice, uDora} {
-		if err := s.UpdateTestAccounts(eng, nil, TestAccountsHash(rows), u); !errors.Is(err, ErrArchived) {
+		if err := s.UpdateTestAccounts(eng, nil, TestAccountList.Hash(rows), u); !errors.Is(err, ErrArchived) {
 			t.Errorf("%s: %v", u.Username, err)
 		}
 		if got, err := s.TestAccounts(eng, u); err != nil || !slices.Equal(got, rows) {
@@ -154,7 +154,7 @@ func TestStoreAccountsArchived(t *testing.T) {
 
 func TestStoreAccountsTeamOnly(t *testing.T) {
 	s, _ := withEngagement(t) // nobody is on the team
-	base, rows := TestAccountsHash(nil), []db.TestAccount{{Account: "test-user"}}
+	base, rows := TestAccountList.Hash(nil), []db.TestAccount{{Account: "test-user"}}
 	if err := s.UpdateTestAccounts(eng, rows, base, uAlice); !errors.Is(err, ErrNotFound) {
 		t.Errorf("off the team, a save: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestStoreAccountsTeamOnly(t *testing.T) {
 		if got, err := s.TestAccounts(eng, u); err != nil || !slices.Equal(got, rows) {
 			t.Errorf("%s reads %+v %v", u.Username, got, err)
 		}
-		base, rows = TestAccountsHash(rows), append(slices.Clone(rows), db.TestAccount{Account: "test-admin"})
+		base, rows = TestAccountList.Hash(rows), append(slices.Clone(rows), db.TestAccount{Account: "test-admin"})
 	}
 }
 
@@ -182,7 +182,7 @@ func TestStoreAccountsRemovedMeanwhile(t *testing.T) {
 	if err := s.RemoveMember(eng, "alice", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateTestAccounts(eng, []db.TestAccount{{Account: "test-user"}}, TestAccountsHash(nil), uAlice); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateTestAccounts(eng, []db.TestAccount{{Account: "test-user"}}, TestAccountList.Hash(nil), uAlice); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 	if got := testAccountsNow(t, s); got != nil {
@@ -193,7 +193,7 @@ func TestStoreAccountsRemovedMeanwhile(t *testing.T) {
 func TestStoreAccountsSimple(t *testing.T) {
 	s, _, _ := simpleDraft(t)
 	rows := []db.TestAccount{{Account: "test-user"}}
-	if err := s.UpdateTestAccounts(eng, rows, TestAccountsHash(nil), sBen); err != nil {
+	if err := s.UpdateTestAccounts(eng, rows, TestAccountList.Hash(nil), sBen); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.TestAccounts(eng, sBen); err != nil || !slices.Equal(got, rows) {
@@ -204,7 +204,7 @@ func TestStoreAccountsSimple(t *testing.T) {
 func TestRetestTakesNoAccounts(t *testing.T) {
 	s, _ := srcFixture(t)
 	rows := []db.TestAccount{{Account: "test-user"}}
-	if err := s.UpdateTestAccounts(eng, rows, TestAccountsHash(nil), uDora); err != nil {
+	if err := s.UpdateTestAccounts(eng, rows, TestAccountList.Hash(nil), uDora); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{"F-001-sql-injection"}, "", uDora); err != nil {
@@ -224,7 +224,7 @@ func TestStoreAccountsWithoutDatabase(t *testing.T) {
 	if _, err := clone.TestAccounts(eng, uDora); !errors.Is(err, ErrNoDB) {
 		t.Errorf("read: %v", err)
 	}
-	if err := clone.UpdateTestAccounts(eng, nil, TestAccountsHash(nil), uDora); !errors.Is(err, ErrNoDB) {
+	if err := clone.UpdateTestAccounts(eng, nil, TestAccountList.Hash(nil), uDora); !errors.Is(err, ErrNoDB) {
 		t.Errorf("save: %v", err)
 	}
 }

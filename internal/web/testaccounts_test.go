@@ -29,7 +29,7 @@ func (e *env) testAccounts(t *testing.T) []db.TestAccount {
 // setTestAccounts saves acme's test accounts over the ones there.
 func (e *env) setTestAccounts(t *testing.T, rows ...db.TestAccount) {
 	t.Helper()
-	if err := e.srv.Store.UpdateTestAccounts("acme", rows, store.TestAccountsHash(e.testAccounts(t)), wDora); err != nil {
+	if err := e.srv.Store.UpdateTestAccounts("acme", rows, store.TestAccountList.Hash(e.testAccounts(t)), wDora); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -120,7 +120,7 @@ func TestAccountsHaveNoPasswordField(t *testing.T) {
 // rows.
 func TestAccountsRefused(t *testing.T) {
 	e := setup(t)
-	first := store.TestAccountsHash(nil)
+	first := store.TestAccountList.Hash(nil)
 	theirs, mine := db.TestAccount{Account: "theirs"}, db.TestAccount{Account: "mine", Kept: "typed"}
 	e.setTestAccounts(t, theirs)
 	b := e.postTestAccounts(t, "alice", testAccountsForm1(first, theirs, db.TestAccount{Kept: "alone"}), http.StatusBadRequest)
@@ -163,7 +163,7 @@ func TestAccountsAddRemove(t *testing.T) {
 	}
 	wantAll(t, "Remove", b, "data-unsaved>", `name="n" value="1"`, `name="account_0" value="test-user"`)
 	wantAll(t, "every row removed", op("del-0", z), "data-unsaved>", `name="n" value="1"`, `name="account_0" value=""`)
-	if b = op("add", make([]db.TestAccount, store.MaxTestAccounts)...); !strings.Contains(b, `name="n" value="100"`) {
+	if b = op("add", make([]db.TestAccount, store.TestAccountList.Max)...); !strings.Contains(b, `name="n" value="100"`) {
 		t.Error("Add row goes past the limit")
 	}
 	if got := e.testAccounts(t); !slices.Equal(got, []db.TestAccount{a, z}) {
@@ -186,7 +186,7 @@ func TestAccountsArchived(t *testing.T) {
 		t.Errorf("edit: %d", rec.Code)
 	}
 	for _, op := range []string{"", "add"} {
-		f := testAccountsForm1(store.TestAccountsHash(e.testAccounts(t)), db.TestAccount{Account: "test-admin"})
+		f := testAccountsForm1(store.TestAccountList.Hash(e.testAccounts(t)), db.TestAccount{Account: "test-admin"})
 		f.Set("op", op)
 		e.postTestAccounts(t, "alice", f, http.StatusForbidden)
 	}
@@ -195,7 +195,7 @@ func TestAccountsArchived(t *testing.T) {
 func TestAccountsTeamOnlyPages(t *testing.T) {
 	e := setup(t)
 	e.addUser(t, config.User{Username: "pen2", Role: "pentester"}) // on no team
-	form := testAccountsForm1(store.TestAccountsHash(nil), db.TestAccount{Account: "test-user"})
+	form := testAccountsForm1(store.TestAccountList.Hash(nil), db.TestAccount{Account: "test-user"})
 	for user, eng := range map[string]string{"pen2": "acme", "dora": "nope"} {
 		for _, c := range [][2]string{{"GET", ""}, {"GET", "/edit"}, {"POST", ""}} {
 			if rec := e.do(t, user, c[0], "/e/"+eng+"/accounts"+c[1], form, nil); rec.Code != http.StatusNotFound {
@@ -234,7 +234,7 @@ func TestAccountsKeepNoDraft(t *testing.T) {
 func TestSimpleAccounts(t *testing.T) {
 	e := setupSimple(t)
 	user := db.TestAccount{Account: "test-user"}
-	e.postTestAccounts(t, "ben", testAccountsForm1(store.TestAccountsHash(nil), user), http.StatusOK)
+	e.postTestAccounts(t, "ben", testAccountsForm1(store.TestAccountList.Hash(nil), user), http.StatusOK)
 	if got := e.testAccounts(t); !slices.Equal(got, []db.TestAccount{user}) {
 		t.Errorf("stored %+v", got)
 	}
