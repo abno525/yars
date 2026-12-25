@@ -402,10 +402,11 @@ func (s *Store) CheckStatusOf(ref FindingRef) (st CheckStatus, err error) {
 }
 
 // violationLevel finds the level of the finding's violation (rule, quote)
-// in its latest run or among the fast rules now ("" = no such violation),
-// and how many matches its row stands for: what the fast rules find now,
-// else what the run stored. The server counts; a caller's number is never
-// taken (a dismissal must not cover matches that are not there).
+// among the results the page and the gate read (storedChecks) or the fast
+// rules now ("" = no such violation), and how many matches its row stands
+// for: what the fast rules find now, else what the run stored. The server
+// counts; a caller's number is never taken (a dismissal must not cover
+// matches that are not there).
 func (s *Store) violationLevel(ref FindingRef, rule, qh string) (string, int, error) {
 	level, n, live := "", 1, false
 	note := func(l string) {
@@ -413,21 +414,13 @@ func (s *Store) violationLevel(ref FindingRef, rule, qh string) (string, int, er
 			level = l
 		}
 	}
-	run, ok, err := s.db.LatestRun(ref.EngID, ref.F.Meta.ID)
-	if err != nil {
+	if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, func(v rules.Violation, hash string) {
+		if v.Rule == rule && hash == qh && !notice(v) {
+			note(v.Level)
+			n = max(n, v.Matches())
+		}
+	}); err != nil {
 		return "", 0, err
-	}
-	if ok {
-		res, err := s.db.RunResults(run.ID)
-		if err != nil {
-			return "", 0, err
-		}
-		for _, r := range res {
-			if r.Rule == rule && r.QuoteHash == qh && r.Target != "rules" && r.Target != "ai" {
-				note(r.Level)
-				n = max(n, r.Matches)
-			}
-		}
 	}
 	if s.Linter != nil {
 		for _, v := range s.Linter.Lint(context.Background(), ref.F, rules.Fast) {
@@ -443,10 +436,10 @@ func (s *Store) violationLevel(ref FindingRef, rule, qh string) (string, int, er
 }
 
 // placeOf finds where the finding's violation (rule, quote) is when the
-// caller did not say: the one target its latest run or the fast rules now
-// have it in. In several places the caller must name one (a dismissal
-// covers one result row). The row that counts the matches a rule does not
-// show has no quote either: it is never meant without its target.
+// caller did not say: the one target the stored results (storedChecks) or the
+// fast rules now have it in. In several places the caller must name one (a
+// dismissal covers one result row). The row that counts the matches a rule
+// does not show has no quote either: it is never meant without its target.
 func (s *Store) placeOf(ref FindingRef, rule, quote string) (string, error) {
 	var places []string
 	note := func(target string) {
@@ -457,20 +450,12 @@ func (s *Store) placeOf(ref FindingRef, rule, quote string) (string, error) {
 			places = append(places, target)
 		}
 	}
-	run, ok, err := s.db.LatestRun(ref.EngID, ref.F.Meta.ID)
-	if err != nil {
+	if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, func(v rules.Violation, _ string) {
+		if v.Rule == rule && v.Quote == quote {
+			note(v.Target)
+		}
+	}); err != nil {
 		return "", err
-	}
-	if ok {
-		res, err := s.db.RunResults(run.ID)
-		if err != nil {
-			return "", err
-		}
-		for _, r := range res {
-			if r.Rule == rule && r.Quote == quote {
-				note(r.Target)
-			}
-		}
 	}
 	if s.Linter != nil {
 		for _, v := range s.Linter.Lint(context.Background(), ref.F, rules.Fast) {

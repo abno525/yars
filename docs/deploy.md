@@ -725,7 +725,9 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `health check failed`, `health check passes again` | the answer of `/healthz` changed: to `503` (`warn`, with the reason in `err`), and back to `200` |
 | `check run finished` | a check run ended: its state and the counts of errors and warnings |
 | `check run crashed` | a check run failed inside the server (`error`) |
-| `check run dropped` | a waiting check run was not run: the server stops (`interrupted`) or the engagement was archived (`archived`) |
+| `check run dropped` | a waiting check run was not run: the server stops (`interrupted`), the engagement was archived (`archived`), or the database did not say whether it is open (`failed`, with the reason in `err`, `error`) |
+| `check: a part of a run is not recorded` | how far a check run is, or how one of its rules ended, could not be stored: the engagement, the run and the reason (`error`). Its results are kept |
+| `check: the dismissals for a run's counts are not read` | the counts in the log and in the webhook event of a check run hold what was dismissed too: the engagement, the run and the reason (`error`) |
 | `fix with AI finished` | a Fix with AI ended: how many were fixed |
 | `ai call finished`, `ai call failed` | one call to the AI provider: the rule, the model, the tokens (`warn` when it failed) |
 | `ai call failed; it is tried again` | the provider answered 429 or a 5xx status and the call is made again: the status, the host and the try's number (`warn`) |
