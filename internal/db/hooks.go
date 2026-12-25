@@ -86,20 +86,7 @@ func (d *DB) AddWebhook(h Webhook) (int64, error) {
 }
 
 func (d *DB) hooks(where string, args ...any) ([]Webhook, error) {
-	rows, err := d.Query("SELECT "+hookCols+" FROM webhooks "+where+" ORDER BY id", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Webhook
-	for rows.Next() {
-		h, err := scanHook(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, rows.Err()
+	return list(d, scanHook, "SELECT "+hookCols+" FROM webhooks "+where+" ORDER BY id", args...)
 }
 
 // Webhooks lists every webhook, oldest first.
@@ -177,20 +164,7 @@ func scanDelivery(sc interface{ Scan(...any) error }) (Delivery, error) {
 }
 
 func (d *DB) deliveries(q string, args ...any) ([]Delivery, error) {
-	rows, err := d.Query("SELECT "+deliveryCols+" FROM webhook_deliveries "+q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Delivery
-	for rows.Next() {
-		x, err := scanDelivery(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return list(d, scanDelivery, "SELECT "+deliveryCols+" FROM webhook_deliveries "+q, args...)
 }
 
 // EnqueueDelivery queues payload for webhook hook, first tried at at.
@@ -212,21 +186,8 @@ func (d *DB) DueDeliveries(now time.Time, limit int) ([]Delivery, error) {
 // DueHooks lists the webhooks that have a delivery due at now, the one with
 // the oldest due delivery first.
 func (d *DB) DueHooks(now time.Time) ([]int64, error) {
-	rows, err := d.Query("SELECT hook_id FROM webhook_deliveries WHERE state = ? AND next_at <= ? GROUP BY hook_id ORDER BY MIN(next_at), MIN(id)",
+	return values[int64](d, "SELECT hook_id FROM webhook_deliveries WHERE state = ? AND next_at <= ? GROUP BY hook_id ORDER BY MIN(next_at), MIN(id)",
 		DeliveryPending, stampAt(now))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
 }
 
 // DueFor is DueDeliveries of webhook hook alone.
@@ -404,7 +365,7 @@ func (d *DB) MarkFindingRead(user, eng, fid string) error {
 
 // Notifications lists user's newest notifications first.
 func (d *DB) Notifications(user string, limit int) ([]Notification, error) {
-	return d.notes("", user, limit)
+	return d.notes("", limit, user)
 }
 
 // onTeams keeps notifications of engagements whose team their user is on
@@ -423,7 +384,7 @@ func (d *DB) NotificationsFor(user string, all, unread bool, limit int) ([]Notif
 	if unread {
 		cond += " AND read = 0"
 	}
-	return d.notes(cond, user, limit)
+	return d.notes(cond, limit, user)
 }
 
 // NotificationPage lists user's notifications newest first as
@@ -449,20 +410,7 @@ func (d *DB) NotificationPage(user string, all, unread bool, engs []string, befo
 		cond += " AND id < ?"
 		args = append(args, before)
 	}
-	rows, err := d.Query("SELECT "+noteCols+" FROM notifications WHERE username = ?"+cond+" ORDER BY id DESC LIMIT ?", append(args, limit)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Notification
-	for rows.Next() {
-		n, err := scanNote(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+	return d.notes(cond, limit, args...)
 }
 
 // UnreadCountFor is UnreadCount limited like NotificationsFor.
@@ -486,20 +434,8 @@ func (d *DB) UnreadNotes(user string, all bool, skip, skipEngs []string, limit i
 	if err := d.QueryRow("SELECT COUNT(*) FROM notifications WHERE username = ?"+cond, args...).Scan(&total); err != nil || total == 0 {
 		return nil, 0, err
 	}
-	rows, err := d.Query("SELECT "+noteCols+" FROM notifications WHERE username = ?"+cond+" ORDER BY id DESC LIMIT ?", append(args, limit)...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	var out []Notification
-	for rows.Next() {
-		n, err := scanNote(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		out = append(out, n)
-	}
-	return out, total, rows.Err()
+	out, err := d.notes(cond, limit, args...)
+	return out, total, err
 }
 
 // MarkNotesRead marks read every notification UnreadNotes lists for the
@@ -532,21 +468,10 @@ func unreadNotesCond(user string, all bool, skip, skipEngs []string) (string, []
 	return cond, args
 }
 
-func (d *DB) notes(cond, user string, limit int) ([]Notification, error) {
-	rows, err := d.Query("SELECT "+noteCols+" FROM notifications WHERE username = ?"+cond+" ORDER BY id DESC LIMIT ?", user, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Notification
-	for rows.Next() {
-		n, err := scanNote(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+// notes lists one user's newest notifications that match cond, at most limit;
+// args are the user and then cond's.
+func (d *DB) notes(cond string, limit int, args ...any) ([]Notification, error) {
+	return list(d, scanNote, "SELECT "+noteCols+" FROM notifications WHERE username = ?"+cond+" ORDER BY id DESC LIMIT ?", append(args, limit)...)
 }
 
 // NotificationByID returns one of user's notifications.

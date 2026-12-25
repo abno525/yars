@@ -82,34 +82,16 @@ func deletedEngagement(q querier, eng string) (DeletedEngagement, bool, error) {
 
 // DeletedEngagements are all records, the newest first.
 func (d *DB) DeletedEngagements() ([]DeletedEngagement, error) {
-	rows, err := d.Query("SELECT " + deletedCols + " FROM deleted_engagements ORDER BY deleted_at DESC, eng")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []DeletedEngagement
-	for rows.Next() {
-		r, err := scanDeleted(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return list(d, scanDeleted, "SELECT "+deletedCols+" FROM deleted_engagements ORDER BY deleted_at DESC, eng")
 }
 
 // DeletedIDs are the IDs that have a record. A database from before the table
 // (one opened read-only is not migrated) has none.
 func (d *DB) DeletedIDs() (map[string]bool, error) {
-	out := map[string]bool{}
 	if has, err := d.hasTable("deleted_engagements"); err != nil || !has {
-		return out, err
+		return map[string]bool{}, err
 	}
-	ids, err := column(d, "SELECT eng FROM deleted_engagements")
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, err
+	return set[string](d, "SELECT eng FROM deleted_engagements")
 }
 
 // SweepDeleted deletes the rows that name a deleted engagement: an export or

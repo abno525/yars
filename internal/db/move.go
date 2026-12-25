@@ -32,20 +32,7 @@ func scanMove(sc interface{ Scan(...any) error }) (Move, error) {
 }
 
 func (d *DB) moves(where string, args ...any) ([]Move, error) {
-	rows, err := d.Query("SELECT "+moveCols+" FROM moves WHERE "+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Move
-	for rows.Next() {
-		m, err := scanMove(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return list(d, scanMove, "SELECT "+moveCols+" FROM moves WHERE "+where, args...)
 }
 
 // PutMove records that a finding begins to move (m.Done is not read). A

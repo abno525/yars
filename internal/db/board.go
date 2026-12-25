@@ -194,39 +194,12 @@ func (d *DB) Notes(eng string, f NoteFilter) ([]Note, error) {
 	if f.Limit > 0 {
 		q, args = q+" LIMIT ?", append(args, f.Limit)
 	}
-	rows, err := d.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Note
-	for rows.Next() {
-		n, err := scanBoardNote(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+	return list(d, scanBoardNote, q, args...)
 }
 
 // NoteCounts counts eng's notes by state.
 func (d *DB) NoteCounts(eng string) (map[string]int, error) {
-	rows, err := d.Query("SELECT state, count(*) FROM board_notes WHERE eng = ? GROUP BY state", eng)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]int{}
-	for rows.Next() {
-		var s string
-		var n int
-		if err := rows.Scan(&s, &n); err != nil {
-			return nil, err
-		}
-		out[s] = n
-	}
-	return out, rows.Err()
+	return pairs[string, int](d, "SELECT state, count(*) FROM board_notes WHERE eng = ? GROUP BY state", eng)
 }
 
 // NoteStamp identifies the state of eng's board (one cheap query): the
@@ -241,28 +214,16 @@ func (d *DB) NoteStamp(eng string) (int64, error) {
 // and the newest limit-1 entries; older is how many are left out between.
 func (d *DB) NoteMessages(eng string, num, limit int) ([]NoteMsg, int, error) {
 	limit = max(limit, 2)
-	scan := func(q string, args ...any) ([]NoteMsg, error) {
-		rows, err := d.Query(q, args...)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		var out []NoteMsg
-		for rows.Next() {
-			var m NoteMsg
-			if err := rows.Scan(&m.Seq, &m.TS, &m.User, &m.Kind, &m.Text); err != nil {
-				return nil, err
-			}
-			out = append(out, m)
-		}
-		return out, rows.Err()
+	scan := func(r scanner) (m NoteMsg, err error) {
+		err = r.Scan(&m.Seq, &m.TS, &m.User, &m.Kind, &m.Text)
+		return m, err
 	}
 	const cols = "SELECT seq, ts, username, kind, text FROM board_messages WHERE eng = ? AND num = ?"
-	first, err := scan(cols+" ORDER BY seq LIMIT 1", eng, num)
+	first, err := list(d, scan, cols+" ORDER BY seq LIMIT 1", eng, num)
 	if err != nil || len(first) == 0 {
 		return nil, 0, err
 	}
-	tail, err := scan(cols+" AND seq > ? ORDER BY seq DESC LIMIT ?", eng, num, first[0].Seq, limit-1)
+	tail, err := list(d, scan, cols+" AND seq > ? ORDER BY seq DESC LIMIT ?", eng, num, first[0].Seq, limit-1)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -488,23 +449,14 @@ func (d *DB) UnseenIn(user string, engs []string, limit int) ([]Unseen, int, err
 	if total == 0 {
 		return nil, 0, nil
 	}
-	rows, err := d.Query(q+" ORDER BY m.seq DESC LIMIT ?2", args...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	var out []Unseen
-	for rows.Next() {
-		var u Unseen
-		if err := rows.Scan(&u.Eng, &u.Num, &u.Title, &u.State, &u.Finding, &u.LastUser, &u.LastKind, &u.LastText, &u.LastTS, &u.Last); err != nil {
-			return nil, 0, err
-		}
+	out, err := list(d, func(r scanner) (u Unseen, err error) {
+		err = r.Scan(&u.Eng, &u.Num, &u.Title, &u.State, &u.Finding, &u.LastUser, &u.LastKind, &u.LastText, &u.LastTS, &u.Last)
 		if u.Finding == pendingFinding {
 			u.Finding = ""
 		}
-		out = append(out, u)
-	}
-	return out, total, rows.Err()
+		return u, err
+	}, q+" ORDER BY m.seq DESC LIMIT ?2", args...)
+	return out, total, err
 }
 
 // SeeUnseenIn marks seen, up to its newest entry, every note UnseenIn lists

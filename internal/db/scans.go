@@ -192,29 +192,19 @@ func (d *DB) LinkScans(eng string, links []ScanLink) error {
 
 // ScanImports lists eng's imports, newest first.
 func (d *DB) ScanImports(eng string) ([]ScanImport, error) {
-	rows, err := d.Query(`SELECT id, eng, ts, by_user, tool, file, size, issues, assets, new_issues, new_assets
-		FROM scan_imports WHERE eng = ? ORDER BY id DESC`, eng)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ScanImport
-	for rows.Next() {
-		var im ScanImport
-		if err := rows.Scan(&im.ID, &im.Eng, &im.TS, &im.By, &im.Tool, &im.File, &im.Size, &im.Issues, &im.Assets, &im.NewIssues, &im.NewAssets); err != nil {
-			return nil, err
-		}
-		out = append(out, im)
-	}
-	return out, rows.Err()
+	return list(d, scanScanImport, "SELECT "+scanImportCols+" FROM scan_imports WHERE eng = ? ORDER BY id DESC", eng)
+}
+
+const scanImportCols = "id, eng, ts, by_user, tool, file, size, issues, assets, new_issues, new_assets"
+
+func scanScanImport(r scanner) (im ScanImport, err error) {
+	err = r.Scan(&im.ID, &im.Eng, &im.TS, &im.By, &im.Tool, &im.File, &im.Size, &im.Issues, &im.Assets, &im.NewIssues, &im.NewAssets)
+	return im, err
 }
 
 // ScanImport is import id of eng.
 func (d *DB) ScanImport(eng string, id int64) (ScanImport, error) {
-	var im ScanImport
-	err := d.QueryRow(`SELECT id, eng, ts, by_user, tool, file, size, issues, assets, new_issues, new_assets
-		FROM scan_imports WHERE eng = ? AND id = ?`, eng, id).
-		Scan(&im.ID, &im.Eng, &im.TS, &im.By, &im.Tool, &im.File, &im.Size, &im.Issues, &im.Assets, &im.NewIssues, &im.NewAssets)
+	im, err := scanScanImport(d.QueryRow("SELECT "+scanImportCols+" FROM scan_imports WHERE eng = ? AND id = ?", eng, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return ScanImport{}, ErrNotFound
 	}
@@ -223,20 +213,10 @@ func (d *DB) ScanImport(eng string, id int64) (ScanImport, error) {
 
 // ScanIssues lists eng's issues without their texts, as they came.
 func (d *DB) ScanIssues(eng string) ([]ScanIssue, error) {
-	rows, err := d.Query("SELECT id, tool, key, title, severity, score, state, ref, assets, fresh FROM scan_issues WHERE eng = ? ORDER BY id", eng)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ScanIssue
-	for rows.Next() {
-		var is ScanIssue
-		if err := rows.Scan(&is.ID, &is.Tool, &is.Key, &is.Title, &is.Severity, &is.Score, &is.State, &is.Ref, &is.Assets, &is.Fresh); err != nil {
-			return nil, err
-		}
-		out = append(out, is)
-	}
-	return out, rows.Err()
+	return list(d, func(r scanner) (is ScanIssue, err error) {
+		err = r.Scan(&is.ID, &is.Tool, &is.Key, &is.Title, &is.Severity, &is.Score, &is.State, &is.Ref, &is.Assets, &is.Fresh)
+		return is, err
+	}, "SELECT id, tool, key, title, severity, score, state, ref, assets, fresh FROM scan_issues WHERE eng = ? ORDER BY id", eng)
 }
 
 // ScanIssue is issue id of eng with its texts.
@@ -257,8 +237,7 @@ func (d *DB) ScanAssets(eng string, id int64, limit int) ([]finding.Asset, error
 	if limit <= 0 {
 		limit = -1
 	}
-	out, err := scanAssetRows(d.Query(`SELECT a.host, a.url, a.port, a.note FROM scan_assets a JOIN scan_issues i ON i.id = a.issue
-		WHERE i.eng = ? AND i.id = ? ORDER BY a.host, a.url, CAST(a.port AS INTEGER) LIMIT ?`, eng, id, limit))
+	out, err := d.scanAssets("i.eng = ? AND i.id = ?", limit, eng, id)
 	if err != nil || len(out) > 0 {
 		return out, err
 	}
@@ -266,20 +245,14 @@ func (d *DB) ScanAssets(eng string, id int64, limit int) ([]finding.Asset, error
 	return nil, err
 }
 
-func scanAssetRows(rows *sql.Rows, err error) ([]finding.Asset, error) {
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []finding.Asset
-	for rows.Next() {
-		var a finding.Asset
-		if err := rows.Scan(&a.Host, &a.URL, &a.Port, &a.Note); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+// scanAssets are the assets of the issues that match where, by host, at most
+// limit (-1 = all).
+func (d *DB) scanAssets(where string, limit int, args ...any) ([]finding.Asset, error) {
+	return list(d, func(r scanner) (a finding.Asset, err error) {
+		err = r.Scan(&a.Host, &a.URL, &a.Port, &a.Note)
+		return a, err
+	}, `SELECT a.host, a.url, a.port, a.note FROM scan_assets a JOIN scan_issues i ON i.id = a.issue
+		WHERE `+where+` ORDER BY a.host, a.url, CAST(a.port AS INTEGER) LIMIT ?`, append(args, limit)...)
 }
 
 // TakeScanIssue links issue id of eng to what became of it: state finding or
@@ -335,15 +308,13 @@ func (d *DB) ScanAssetsOf(eng, ref string, limit int) ([]finding.Asset, error) {
 	if limit <= 0 {
 		limit = -1
 	}
-	return scanAssetRows(d.Query(`SELECT a.host, a.url, a.port, a.note FROM scan_assets a JOIN scan_issues i ON i.id = a.issue
-		WHERE i.eng = ? AND i.ref = ? AND i.state IN ('finding', 'lead') ORDER BY a.host, a.url, CAST(a.port AS INTEGER) LIMIT ?`, eng, ref, limit))
+	return d.scanAssets("i.eng = ? AND i.ref = ? AND i.state IN ('finding', 'lead')", limit, eng, ref)
 }
 
 // NewScanAssets are the assets of an issue of eng that its finding or lead does
 // not have, by host, at most limit.
 func (d *DB) NewScanAssets(eng string, id int64, limit int) ([]finding.Asset, error) {
-	return scanAssetRows(d.Query(`SELECT a.host, a.url, a.port, a.note FROM scan_assets a JOIN scan_issues i ON i.id = a.issue
-		WHERE i.eng = ? AND i.id = ? AND a.taken = 0 ORDER BY a.host, a.url, CAST(a.port AS INTEGER) LIMIT ?`, eng, id, limit))
+	return d.scanAssets("i.eng = ? AND i.id = ? AND a.taken = 0", limit, eng, id)
 }
 
 // TellScanLead posts user's message text to lead num of eng, which has every
@@ -473,20 +444,8 @@ func (d *DB) DropScan(eng string, id int64, gone []int64, linked ...int64) error
 		if err := dropScanTemplates(tx.Tx); err != nil {
 			return err
 		}
-		var ids []int64
-		rows, err := tx.Query("SELECT id FROM scan_issues WHERE eng = ?", eng)
+		ids, err := values[int64](tx, "SELECT id FROM scan_issues WHERE eng = ?", eng)
 		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var i int64
-			if err := rows.Scan(&i); err != nil {
-				return err
-			}
-			ids = append(ids, i)
-		}
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		return tx.countScanAssets(ids)
