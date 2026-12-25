@@ -19,7 +19,7 @@ func TestNoPlanReferences(t *testing.T) {
 	item := regexp.MustCompile(`(^|[^A-Za-z0-9_])(pre1|L\.[1-9])([^0-9A-Za-z]|$)`)
 	// a code in a comment, such as (Q12) or "// D28: "; tests may keep theirs
 	code := regexp.MustCompile(`\((D[0-9]{1,2}|[KMQR][0-9]{1,2})[:)]|(//|/\*)[- ]*(D[0-9]{1,2}|[KMQR][0-9]{1,2}):`)
-	skip := map[string]bool{".gitignore": true, "docs/docs_test.go": true, "docs/planrefs_test.go": true}
+	skip := map[string]bool{".gitignore": true, "docs/planrefs_test.go": true}
 	for _, name := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
 		if skip[name] || !textFile(name) {
 			continue
