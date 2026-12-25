@@ -21,7 +21,7 @@
         <td class="mono">{{.Date}}</td>
         <td title="{{.Author}}">{{.Author}}</td>
         <td title="{{.Subject}}">{{.Subject}}</td>
-        <td class="num">{{if .Used}}<span class="badge">{{.Used}}</span>{{else}}<span class="badge0">0</span>{{end}}</td>
+        <td class="num">{{template "count" .Used}}</td>
         <td class="mono">{{.Hash}}</td>
       </tr>
       {{else}}

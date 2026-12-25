@@ -38,7 +38,7 @@
           <td><input type="checkbox" name="finding" value="{{.Dir}}" data-nav id="pick-{{.Dir}}"{{if checkedIn $.Form "finding" .Dir}} checked{{end}}></td>
           <td class="fid"><label for="pick-{{.Dir}}">{{.ID}}</label></td>
           <td class="title"><label for="pick-{{.Dir}}" title="{{.Title}}">{{.Title}}</label></td>
-          <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+          <td>{{template "sev_tag" .Severity}}</td>
           <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
           <td><span class="trackslot">{{with index $.Trackers .ID}}{{template "track_chips" .}}{{end}}</span></td>
         </tr>

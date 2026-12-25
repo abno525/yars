@@ -84,6 +84,11 @@ row, one row of normal height with a left-aligned dash; the argument is
 the table's column count. */}}
 {{define "empty_row"}}<tr class="emptyrow"><td colspan="{{.}}">—</td></tr>{{end}}
 
+{{/* sev_tag is a severity, or a dash for none. count is a number in its box,
+0 too. */}}
+{{define "sev_tag"}}{{if .}}<span class="tag sev-{{.}}">{{.}}</span>{{else}}<span class="muted">—</span>{{end}}{{end}}
+{{define "count"}}{{if .}}<span class="badge">{{.}}</span>{{else}}<span class="badge0">0</span>{{end}}{{end}}
+
 {{/* track_chips is a finding's Jira issue (a trackView) and, once it was
 read, its status there. */}}
 {{define "track_chips"}}<a class="idchip tkey" href="{{.URL}}" title="{{.Key}}">{{.Key}}</a>{{if .Status}}<span class="tag{{with .Class}} {{.}}{{end}}" title="{{.Status}}">{{.Status}}</span>{{end}}{{end}}
@@ -109,12 +114,12 @@ form and in an address. */}}
         {{if $.Bulk.On}}<td class="c-pick">{{if index $.Bulk.Pick .Dir}}<input type="checkbox" name="id" value="{{.Dir}}" aria-label="Select {{.ID}}"{{if index $.Bulk.Picked .Dir}} checked{{end}} id="pick-{{.Dir}}">{{end}}</td>{{end}}
         <td class="fid"><a href="{{fpath .EngID .Dir}}">{{.ID}}</a></td>
         {{$type := withdrawnAs .Meta}}<td class="title{{if $type}} typed{{end}}"><a href="{{fpath .EngID .Dir}}" title="{{.Title}}" data-nav id="row-{{.Dir}}">{{.Title}}</a>{{with $type}}<span class="tag wtype">{{.}}</span>{{end}}</td>
-        <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td>{{template "sev_tag" .Severity}}</td>
         <td class="num">{{score .Score}}</td>
         <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
         {{if $.IsRetest}}<td>{{if .RetestResult}}<span class="tag result-{{.RetestResult}}">{{retestLabel .RetestResult}}</span>{{else if .IsRetest}}<span class="muted">—</span>{{else}}<span class="muted small">new</span>{{end}}</td>{{end}}
         {{if $.RetestCol}}{{$o := index $.Outcomes .ID}}<td>{{if $o.Result}}<a href="{{fpath $o.EngID $o.Dir}}"><span class="tag result-{{$o.Result}}">{{retestLabel $o.Result}}</span></a>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
-        <td class="cnt">{{if .OpenThreads}}<span class="badge">{{.OpenThreads}}</span>{{else}}<span class="badge0">0</span>{{end}}</td>
+        <td class="cnt">{{template "count" .OpenThreads}}</td>
         {{with byline .Author .CoAuthors}}{{if .More}}<td class="clip" title="{{.All}}"><span class="names"><span class="name">{{.Name}}</span><span>+{{.More}}</span></span></td>{{else}}<td class="clip">{{.Name}}</td>{{end}}{{end}}
         {{if not simple}}<td class="revs"><span class="rvs">{{$r := .}}{{range .Reviewers}}<span class="rv{{if cleared $r .}} cleared{{end}}" title="{{.}}"><span class="name">{{.}}</span>{{if cleared $r .}}<span class="sr"> (signed off)</span>{{end}}</span>{{else}}<span class="muted">—</span>{{end}}</span></td>{{end}}
       </tr>
@@ -145,7 +150,7 @@ form and in an address. */}}
     <a class="btn secondary w128" href="/e/{{.Eng.ID}}/board?new=1">New lead</a>{{end}}
   </div>
 </div>
-<nav class="etabs" aria-label="Engagement">{{range .ETab.Items}}<a{{with .Keys}} aria-keyshortcuts="{{.}}"{{end}}{{if eq .Key "findings"}} data-list="{{$.Eng.ID}}"{{end}} class="etab{{if .Active}} on{{end}}" href="{{.URL}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}{{if eq .Key "board"}} {{if .Count}}<span class="badge">{{.Count}}</span>{{else}}<span class="badge0">0</span>{{end}}{{end}}</a>{{end}}</nav>
+<nav class="etabs" aria-label="Engagement">{{range .ETab.Items}}<a{{with .Keys}} aria-keyshortcuts="{{.}}"{{end}}{{if eq .Key "findings"}} data-list="{{$.Eng.ID}}"{{end}} class="etab{{if .Active}} on{{end}}" href="{{.URL}}"{{if .Active}} aria-current="page"{{end}}>{{.Label}}{{if eq .Key "board"}} {{template "count" .Count}}{{end}}</a>{{end}}</nav>
 {{end}}
 
 {{define "chart"}}

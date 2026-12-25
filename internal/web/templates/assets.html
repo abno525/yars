@@ -1,4 +1,4 @@
-{{define "assets_count"}}{{with filled .}}<span class="badge">{{.}}</span>{{else}}<span class="badge0">0</span>{{end}}{{end}}
+{{define "assets_count"}}{{template "count" (filled .)}}{{end}}
 
 {{define "assets_panel"}}
 <section class="panel" id="assets" data-kpanel hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}" hx-swap="outerHTML" data-sse{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
@@ -72,7 +72,7 @@
           <td class="fid"><a href="{{.URL}}">{{.ID}}</a></td>
           <td class="title"><a href="{{.URL}}" title="{{.Title}}">{{.Title}}</a></td>
           <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
-          <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+          <td>{{template "sev_tag" .Severity}}</td>
           <td class="num">{{.Pct}}%</td>
           <td>{{if .MergeURL}}<a class="btn secondary sm w96" href="{{.MergeURL}}" data-merge>Merge</a>{{else}}<span class="slot w96"></span>{{end}}</td>
         </tr>

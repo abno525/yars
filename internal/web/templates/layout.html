@@ -75,7 +75,7 @@
 </html>{{end}}
 
 {{/* inbox_badge is the text of the top bar's Inbox link: the argument is the count */}}
-{{define "inbox_badge"}}Inbox {{with .}}<span class="badge">{{.}}</span>{{else}}<span class="badge0">0</span>{{end}}{{end}}
+{{define "inbox_badge"}}Inbox {{template "count" .}}{{end}}
 
 {{/* goto_none is Go to's list with nothing typed: its head and the one
 empty row, as an empty table shows (goto_results is the list itself) */}}
