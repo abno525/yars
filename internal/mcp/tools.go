@@ -821,7 +821,7 @@ var coreTools = []tool{
 			out.Allowed = s.allowedActions(ctx, u, ref)
 			// a chat that cannot be read fails the call: an empty list would
 			// say that nobody objects (nil on a clone: the chat is the server's)
-			msgs, err := s.Store.ChatOf(ref)
+			msgs, err := s.Store.ChatOf(ref, u)
 			if err != nil {
 				return "", err
 			}

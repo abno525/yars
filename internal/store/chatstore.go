@@ -15,25 +15,31 @@ import (
 )
 
 // Chat returns the finding's chat messages and workflow events (empty when
-// none, or without a database).
+// none, or without a database). It asks nobody's rights: what a person reads
+// comes from ChatOf.
 func (s *Store) Chat(engID, dir string) ([]chat.Message, error) {
 	ref, err := s.Finding(engID, dir)
-	if err != nil {
+	if err != nil || s.db == nil {
 		return nil, err
 	}
-	return s.ChatOf(ref)
+	return s.db.Messages(ref.EngID, ref.F.Meta.ID)
 }
 
-// ChatOf is Chat for a finding the caller already loaded (no second read).
-func (s *Store) ChatOf(ref FindingRef) ([]chat.Message, error) {
+// ChatOf is the chat of a finding the caller already loaded, as Chat gives it,
+// for u: ErrNotFound for who may not see the engagement.
+func (s *Store) ChatOf(ref FindingRef, u config.User) ([]chat.Message, error) {
 	if s.db == nil {
 		return nil, nil
+	}
+	if ok, err := s.Sees(u, ref.EngID); err != nil || !ok {
+		return nil, cmpErr(err, ErrNotFound)
 	}
 	return s.db.Messages(ref.EngID, ref.F.Meta.ID)
 }
 
 // EngagementChat returns the chat of every finding in an engagement, keyed
-// by finding ID (one query; used for tables and the index).
+// by finding ID (one query), for the index. It asks nobody's rights, as Chat:
+// the index leaves out what its reader may not see.
 func (s *Store) EngagementChat(engID string) (map[string][]chat.Message, error) {
 	if s.db == nil {
 		return map[string][]chat.Message{}, nil
@@ -58,7 +64,7 @@ func (s *Store) HideThread(engID, dir, thread string, on bool, u config.User) er
 		return err
 	}
 	if on {
-		msgs, err := s.ChatOf(ref)
+		msgs, err := s.ChatOf(ref, u)
 		if err != nil {
 			return err
 		}

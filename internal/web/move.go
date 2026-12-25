@@ -163,7 +163,7 @@ func (s *Server) renderMove(w http.ResponseWriter, r *http.Request, status int, 
 		x.On = t.ID == to && !x.Disabled
 		v.Targets = append(v.Targets, x)
 	}
-	if err := s.moveParts(&v, ref); err != nil {
+	if err := s.moveParts(r, &v, ref); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -218,8 +218,8 @@ func (s *Server) moveWaits(r *http.Request) (db.Move, bool) {
 }
 
 // commentsOf counts the threads of ref's chat that a person wrote in.
-func (s *Server) commentsOf(ref store.FindingRef) (int, error) {
-	msgs, err := s.loadChat(ref)
+func (s *Server) commentsOf(r *http.Request, ref store.FindingRef) (int, error) {
+	msgs, err := s.loadChat(r, ref)
 	if err != nil {
 		return 0, err
 	}
@@ -233,13 +233,13 @@ func (s *Server) commentsOf(ref store.FindingRef) (int, error) {
 }
 
 // moveParts fills in what goes along with ref and what stays.
-func (s *Server) moveParts(v *moveView, ref store.FindingRef) error {
+func (s *Server) moveParts(r *http.Request, v *moveView, ref store.FindingRef) error {
 	m, d := ref.F.Meta, s.Store.DB()
 	atts, err := s.Store.AttachmentsOf(ref)
 	if err != nil {
 		return err
 	}
-	threads, err := s.commentsOf(ref)
+	threads, err := s.commentsOf(r, ref)
 	if err != nil {
 		return err
 	}

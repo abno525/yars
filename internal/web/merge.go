@@ -152,7 +152,7 @@ func (s *Server) renderMerge(w http.ResponseWriter, r *http.Request, status int,
 	// the target keeps its own details rows and CVSS; the source's are
 	// listed, as the retest panel lists the original's
 	v.Details, v.Vector, v.Score = s.factsOf(ref.F.Meta)
-	if v.Comments, err = s.commentsOf(ref); err != nil {
+	if v.Comments, err = s.commentsOf(r, ref); err != nil {
 		s.fail(w, err)
 		return
 	}
