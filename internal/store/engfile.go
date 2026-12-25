@@ -10,11 +10,9 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 )
 
-// editEngFile changes one file of eng, rel, with one commit. edit turns what
-// the file holds (nil: there is none) into what it is to hold (nil: none). It
-// runs under the engagement's lock, once eng is known not to be archived, so
-// the base a page was shown is compared in it. What stays the same is no
-// commit, and a commit that fails puts the file back.
+// editEngFile is editFile for a file of eng: it takes the engagement's lock,
+// and edit runs once eng is known not to be archived, so the base a page was
+// shown is compared in it.
 func (s *Store) editEngFile(eng, rel, msg string, a gitrepo.Author, edit func(prev []byte) (next []byte, err error)) error {
 	if _, err := s.Engagement(eng); err != nil {
 		return err
@@ -25,6 +23,15 @@ func (s *Store) editEngFile(eng, rel, msg string, a gitrepo.Author, edit func(pr
 	if err := s.writable(eng); err != nil { // under the lock, as Archive
 		return err
 	}
+	return s.editFile(rel, msg, a, edit)
+}
+
+// editFile changes one file, rel, with one commit. edit turns what the file
+// holds (nil: there is none) into what it is to hold (nil: none). What stays
+// the same is no commit, and a commit that fails puts the file back and
+// removes the folders made for it. The caller holds the lock of rel's
+// repository.
+func (s *Store) editFile(rel, msg string, a gitrepo.Author, edit func(prev []byte) (next []byte, err error)) error {
 	prev, err := s.readFile(rel)
 	if errors.Is(err, fs.ErrNotExist) {
 		prev = nil
@@ -35,20 +42,32 @@ func (s *Store) editEngFile(eng, rel, msg string, a gitrepo.Author, edit func(pr
 	if err != nil {
 		return err
 	}
+	var made []string // the inner one first
 	switch {
 	case (next == nil) == (prev == nil) && bytes.Equal(next, prev):
 		return nil
 	case next == nil:
 		err = s.root.Remove(rel)
 	default:
+		for d := path.Dir(rel); d != "."; d = path.Dir(d) {
+			if _, err := s.root.Lstat(d); !errors.Is(err, fs.ErrNotExist) {
+				break
+			}
+			made = append(made, d)
+		}
 		if err = s.root.MkdirAll(path.Dir(rel), 0o700); err == nil {
 			err = s.writeFile(rel, next)
 		}
 	}
-	if err != nil {
-		return err
+	if err == nil {
+		err = s.commit(map[string][]byte{rel: prev}, msg, a, "")
 	}
-	return s.commit(map[string][]byte{rel: prev}, msg, a, "")
+	if err != nil {
+		for _, d := range made {
+			s.root.Remove(d) // empty again
+		}
+	}
+	return err
 }
 
 // editEngagement is editEngFile for eng's engagement.yaml; cur is what prev

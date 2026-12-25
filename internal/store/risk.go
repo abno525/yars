@@ -1,6 +1,8 @@
 package store
 
 import (
+	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -41,19 +43,13 @@ func (s *Store) renameRisk(id string, renames map[string]string, msg string, a g
 	l := s.engLock(id)
 	l.Lock()
 	defer l.Unlock()
-	rel := path.Join(engDir(id), "engagement.yaml")
-	prev, err := s.readFile(rel)
-	if err != nil {
-		return err
-	}
-	next, err := riskRenamed(prev, renames)
-	if err != nil || next == string(prev) {
-		return err
-	}
-	if err := s.writeFile(rel, []byte(next)); err != nil {
-		return err
-	}
-	return s.commit(map[string][]byte{rel: prev}, "engagement "+id+": "+msg, a, "")
+	return s.editFile(path.Join(engDir(id), "engagement.yaml"), "engagement "+id+": "+msg, a, func(prev []byte) ([]byte, error) {
+		if prev == nil {
+			return nil, fmt.Errorf("engagement.yaml: %w", fs.ErrNotExist)
+		}
+		next, err := riskRenamed(prev, renames)
+		return []byte(next), err
+	})
 }
 
 // riskRenamed is the engagement.yaml b with its risk renamed; only that key's
