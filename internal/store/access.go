@@ -209,7 +209,10 @@ func (s *Store) addMembers(eng string, users []string, actor config.User, ask fu
 				added = append(added, u)
 			}
 		}
-		return tx.AddMembers(eng, users...)
+		if err := tx.AddMembers(eng, users...); err != nil {
+			return err
+		}
+		return tx.Audit(actor.Username, "eng.member.add", eng, strings.Join(users, ", "))
 	})
 	if err != nil {
 		return err
@@ -217,7 +220,7 @@ func (s *Store) addMembers(eng string, users []string, actor config.User, ask fu
 	if len(added) > 0 {
 		s.Emit(Event{Kind: EventTeam, Actor: actor.Username, Token: actor.Token, Eng: eng, Added: added})
 	}
-	return s.db.Audit(actor.Username, "eng.member.add", eng, strings.Join(users, ", "))
+	return nil
 }
 
 // RemoveMember takes user off eng's team as actor (canManageTeam); not on an
@@ -240,7 +243,10 @@ func (s *Store) RemoveMember(eng, user string, actor config.User) error {
 			return err
 		}
 		was = slices.Contains(team, user)
-		return tx.RemoveMember(eng, user)
+		if err := tx.RemoveMember(eng, user); err != nil {
+			return err
+		}
+		return tx.Audit(actor.Username, "eng.member.remove", eng, user)
 	})
 	if err != nil {
 		return err
@@ -248,7 +254,7 @@ func (s *Store) RemoveMember(eng, user string, actor config.User) error {
 	if was {
 		s.Emit(Event{Kind: EventTeam, Actor: actor.Username, Token: actor.Token, Eng: eng, Removed: []string{user}})
 	}
-	return s.db.Audit(actor.Username, "eng.member.remove", eng, user)
+	return nil
 }
 
 // Members lists eng's team.
@@ -386,13 +392,14 @@ func (s *Store) Archive(eng string, u config.User) error {
 	if !was {
 		s.Emit(Event{Kind: EventEngArchived, Actor: u.Username, Token: u.Token, Eng: eng, Action: "archive"})
 	}
-	return s.db.Audit(u.Username, "eng.archive", eng, "")
+	return nil
 }
 
 // archive is Archive under the engagement's lock; was: it was archived
 // before. The row comes first: workflow steps, dismissals and chat take no
 // lock and look at the row only, so one made after the state was read would
-// stand and be missing in the file for good.
+// stand and be missing in the file for good. A row that is taken back leaves
+// two lines in the audit log: for that moment the engagement was closed.
 func (s *Store) archive(eng string, u config.User) (was bool, err error) {
 	// a git write in progress finishes first; later ones see the archive
 	// (they check it under this lock)
@@ -402,20 +409,24 @@ func (s *Store) archive(eng string, u config.User) (was bool, err error) {
 	if err := s.notDeleted(eng); err != nil {
 		return false, err
 	}
+	line := db.Line{Actor: u.Username, Action: "eng.archive", Target: eng}
 	// not Archived, which says no when the database fails
-	if m, err := s.db.EngMeta(eng); err != nil || m.Archived {
-		return m.Archived, err
+	if m, err := s.db.EngMeta(eng); err != nil {
+		return false, err
+	} else if m.Archived {
+		return true, s.db.Audit(line.Actor, line.Action, line.Target, line.Detail)
 	}
 	sees := func(e string) bool { return s.CanSee(u, e) }
 	ends := func(e string) bool { return workflow.AtLeast(s.In(u, e), "director") }
 	if err := s.noOpenMove(eng, sees, ends); err != nil {
 		return false, err
 	}
-	if err := s.db.Archive(eng, u.Username); err != nil {
+	if err := s.db.Archive(eng, u.Username, line); err != nil {
 		return false, err
 	}
 	if err := s.commitState(eng, u); err != nil {
-		if uerr := s.db.Unarchive(eng); uerr != nil {
+		back := db.Line{Actor: u.Username, Action: "eng.unarchive", Target: eng, Detail: StateFileName + " not committed"}
+		if uerr := s.db.Unarchive(eng, back); uerr != nil {
 			s.Log().Error("the engagement is archived, but its workflow.yaml is not committed", "eng", eng, "err", uerr)
 		}
 		return false, err
@@ -464,7 +475,7 @@ func (s *Store) Unarchive(eng string, u config.User) error {
 		}
 		s.Emit(Event{Kind: EventEngArchived, Actor: u.Username, Token: u.Token, Eng: eng, Action: "unarchive"})
 	}
-	return s.db.Audit(u.Username, "eng.unarchive", eng, "")
+	return nil
 }
 
 // reopen is Unarchive under the engagement's lock; was: it was archived. The
@@ -478,10 +489,13 @@ func (s *Store) reopen(eng string, u config.User) (was bool, err error) {
 	if err := s.notDeleted(eng); err != nil {
 		return false, err
 	}
-	if m, err := s.db.EngMeta(eng); err != nil || !m.Archived {
+	line := db.Line{Actor: u.Username, Action: "eng.unarchive", Target: eng}
+	if m, err := s.db.EngMeta(eng); err != nil {
 		return false, err
+	} else if !m.Archived {
+		return false, s.db.Audit(line.Actor, line.Action, line.Target, line.Detail)
 	}
-	if err := s.db.Unarchive(eng); err != nil {
+	if err := s.db.Unarchive(eng, line); err != nil {
 		return false, err
 	}
 	if err := s.dropState(eng, u); err != nil {

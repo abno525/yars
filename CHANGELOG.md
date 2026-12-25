@@ -41,6 +41,7 @@ What changed for people who run or use YARS. Newest first.
 - So do Require Check, two-factor login, the backup keys, and what admins and clones see: when the line in the audit log cannot be written, the setting stays as it was (before: the page said that it failed, and the setting had changed). Require Check has a line in the audit log only when it changes.
 - So does an account: adding or deleting one, its role, admin flag, email, password, two-factor login, lockout, and disabling it, on the website and by command. When the line in the audit log cannot be written, nothing changes and the page or the command says that it failed.
 - So do webhooks (added, edited, switched, deleted, given a new secret), the days of Admin › System › Retention and the personal keys for Jira and Confluence. The retention days are saved all or none (before: a save that broke off could store some of them).
+- So do the team of an engagement, the roles on it, and archiving and reopening. An archiving that is taken back because `workflow.yaml` could not be committed now has two lines in the audit log, `eng.archive` and `eng.unarchive` (before: none). The AI switch of an engagement is a commit and stays: a line that cannot be written is an error in the service log.
 
 ## 1.1.1 (2026-12-25)
 

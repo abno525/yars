@@ -240,5 +240,7 @@ func (s *Store) SetEngagementAI(id string, on bool, u config.User) error {
 	if err != nil || !changed || s.db == nil {
 		return err
 	}
-	return s.db.Audit(u.Username, "eng.ai", id, word)
+	// the commit stands, with or without the line
+	s.audit(u.Username, "eng.ai", id, word)
+	return nil
 }

@@ -233,19 +233,23 @@ func (d *DB) ArchivedEngagements() (map[string]EngMeta, error) {
 }
 
 // Archive makes eng read-only, recording who did it and when.
-func (d *DB) Archive(eng, by string) error {
+func (d *DB) Archive(eng, by string, line ...Line) error {
 	return d.TxFor(eng, func(tx *Tx) error {
-		_, err := tx.Exec(`INSERT INTO engagement_meta(eng, archived_at, archived_by) VALUES (?, ?, ?)
-			ON CONFLICT(eng) DO UPDATE SET archived_at = excluded.archived_at, archived_by = excluded.archived_by`, eng, d.stamp(), by)
-		return err
+		if _, err := tx.Exec(`INSERT INTO engagement_meta(eng, archived_at, archived_by) VALUES (?, ?, ?)
+			ON CONFLICT(eng) DO UPDATE SET archived_at = excluded.archived_at, archived_by = excluded.archived_by`, eng, d.stamp(), by); err != nil {
+			return err
+		}
+		return tx.lines(line)
 	})
 }
 
 // Unarchive opens eng for changes again.
-func (d *DB) Unarchive(eng string) error {
+func (d *DB) Unarchive(eng string, line ...Line) error {
 	return d.TxFor(eng, func(tx *Tx) error {
-		_, err := tx.Exec("UPDATE engagement_meta SET archived_at = '', archived_by = '' WHERE eng = ?", eng)
-		return err
+		if _, err := tx.Exec("UPDATE engagement_meta SET archived_at = '', archived_by = '' WHERE eng = ?", eng); err != nil {
+			return err
+		}
+		return tx.lines(line)
 	})
 }
 
