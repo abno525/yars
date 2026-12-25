@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -88,13 +87,12 @@ func (r *Runner) script(ctx context.Context, e Exporter, in Input) (Result, erro
 	if err != nil {
 		return Result{}, err
 	}
-	cmd := exec.CommandContext(ctx, p)
+	cmd := program.Command(ctx, killWait, p)
 	cmd.Dir = filepath.Dir(p)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
 	cmd.Stdin = bytes.NewReader(input)
 	out, stderr := &program.Output{Max: maxOutput}, &program.Output{Max: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, stderr
-	cmd.WaitDelay = 2e9
 	if err := cmd.Run(); err != nil {
 		switch {
 		case out.Over:

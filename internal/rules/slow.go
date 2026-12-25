@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -157,13 +156,10 @@ func (rn *Runner) Script(ctx context.Context, r Rule, d Doc) []Violation {
 func (rn *Runner) runScript(ctx context.Context, r Rule, path string, input []byte) (vs []Violation, ok bool) {
 	ctx, cancel := context.WithTimeout(ctx, rn.ScriptTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path)
+	cmd := program.Command(ctx, time.Second, path)
 	cmd.Dir = filepath.Dir(path)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
 	cmd.Stdin = bytes.NewReader(input)
-	cmd.WaitDelay = time.Second
-	// its own process group: the timeout kills what the script started too
-	ownGroup(cmd)
 	out, stderr := &program.Output{Max: 1 << 20}, &program.Output{Max: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, stderr
 	err := cmd.Run()

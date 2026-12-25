@@ -895,7 +895,11 @@ func (r *Runner) safePath(rel string) (string, error) {
 	return p, err
 }
 
-const maxOutput = 100 << 20
+const (
+	maxOutput = 100 << 20
+	// killWait is how long a killed script or pandoc may take to go
+	killWait = 2 * time.Second
+)
 
 func tail(s string) string {
 	s = strings.TrimSpace(s)

@@ -4,10 +4,24 @@ package program
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+// Command is a program that ends with ctx, and all it started with it. Its
+// pipes are closed wait after that. A Ctrl-C in a terminal does not reach it, as
+// it is in a process group of its own: a command of yars that runs one has to
+// end ctx then.
+func Command(ctx context.Context, wait time.Duration, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.WaitDelay = wait
+	ownGroup(cmd)
+	return cmd
+}
 
 // ErrOutside is the error of Inside for a path that leaves the folder.
 var ErrOutside = errors.New("outside the folder")
