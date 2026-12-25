@@ -57,7 +57,9 @@ type userExists string
 func (e userExists) Error() string        { return string(e) }
 func (e userExists) Is(target error) bool { return target == ErrUserExists }
 
-func (d *DB) AddUser(u config.User) error {
+// AddUser stores a new account, with its line in the audit log when it is given
+// one, as the changes of an account below.
+func (d *DB) AddUser(u config.User, line ...Line) error {
 	if !config.ValidRole(u.Role) {
 		return fmt.Errorf("invalid role %q (want %s)", u.Role, strings.Join(config.Roles, ", "))
 	}
@@ -86,7 +88,10 @@ func (d *DB) AddUser(u config.User) error {
 		}
 		_, err = tx.Exec("INSERT INTO users(username, email, role, password_hash, created, is_admin, disabled, theme, must_change, keys_off) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			u.Username, u.Email, u.Role, u.PasswordHash, d.stamp(), b2i(u.IsAdmin), b2i(u.Disabled), u.Theme, b2i(u.MustChange), b2i(u.KeysOff))
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.lines(line)
 	})
 }
 
@@ -131,7 +136,7 @@ var ErrNotFirst = errors.New("an account exists already")
 // AddFirstUser adds u only while there is no account at all (first run);
 // otherwise it returns ErrNotFirst. The check and the insert are one
 // statement, so two first runs can't both succeed.
-func (d *DB) AddFirstUser(u config.User) error {
+func (d *DB) AddFirstUser(u config.User, line ...Line) error {
 	if !config.ValidRole(u.Role) {
 		return fmt.Errorf("invalid role %q (want %s)", u.Role, strings.Join(config.Roles, ", "))
 	}
@@ -148,7 +153,7 @@ func (d *DB) AddFirstUser(u config.User) error {
 		if n, _ := res.RowsAffected(); n != 1 {
 			return ErrNotFirst
 		}
-		return nil
+		return tx.lines(line)
 	})
 }
 
@@ -184,19 +189,12 @@ func emailFree(tx *Tx, name, email string) error {
 
 // SetEmail changes the account's email (used for its git commits); one
 // another account commits as is refused (ErrEmailTaken).
-func (d *DB) SetEmail(name, email string) error {
+func (d *DB) SetEmail(name, email string, line ...Line) error {
 	return d.Tx(func(tx *Tx) error {
 		if err := emailFree(tx, name, email); err != nil {
 			return err
 		}
-		res, err := tx.Exec("UPDATE users SET email = ? WHERE username = ?", email, name)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return fmt.Errorf("no user %s", name)
-		}
-		return nil
+		return tx.updateUser(name, line, "UPDATE users SET email = ? WHERE username = ?", email, name)
 	})
 }
 
@@ -250,18 +248,17 @@ func keepAnAdmin(tx *Tx, name string) error {
 	return nil
 }
 
-// update runs one statement that must change exactly one user row.
-func (d *DB) update(name, q string, args ...any) error {
-	return d.Tx(func(tx *Tx) error {
-		res, err := tx.Exec(q, args...)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return fmt.Errorf("no user %s", name)
-		}
-		return nil
-	})
+// updateUser runs one statement that must change the row of account name and no
+// other, and writes the lines of the change.
+func (tx *Tx) updateUser(name string, line []Line, q string, args ...any) error {
+	res, err := tx.Exec(q, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return fmt.Errorf("no user %s", name)
+	}
+	return tx.lines(line)
 }
 
 // Deleted is what DeleteUserReport took off the findings with an account.
@@ -278,6 +275,14 @@ type Deleted struct {
 	// counts for the file (State.Cleared): after an edit it does not, and the
 	// finding then waits for a reviewer nobody can be.
 	SignedOnly []string
+}
+
+// Detail is what the audit log says of it.
+func (d Deleted) Detail() string {
+	if d.Assignments == 0 {
+		return ""
+	}
+	return fmt.Sprintf("review assignments removed: %d", d.Assignments)
 }
 
 // DeleteUser is DeleteUserReport without the report.
@@ -301,8 +306,8 @@ func (d *DB) DeleteUser(name string) error {
 // a row is marked changed. A finding in verification left with no reviewer
 // is not moved: it is named in the report, and its author or a director
 // assigns another. So is one whose reviewers left are all deleted accounts
-// (Deleted.SignedOnly).
-func (d *DB) DeleteUserReport(name string) (Deleted, error) {
+// (Deleted.SignedOnly). The detail of its line is the report's.
+func (d *DB) DeleteUserReport(name string, line ...Line) (Deleted, error) {
 	var out Deleted
 	err := d.Tx(func(tx *Tx) error {
 		out = Deleted{}
@@ -377,7 +382,10 @@ func (d *DB) DeleteUserReport(name string) (Deleted, error) {
 		for _, e := range engs {
 			tx.touch(e)
 		}
-		return nil
+		for i := range line {
+			line[i].Detail = out.Detail()
+		}
+		return tx.lines(line)
 	})
 	if err != nil {
 		return Deleted{}, err
@@ -388,60 +396,51 @@ func (d *DB) DeleteUserReport(name string) (Deleted, error) {
 // SetPassword changes the password and ends every session of the account
 // (a reset after a compromise must lock the old cookies out). API tokens
 // are kept; revoke them separately.
-func (d *DB) SetPassword(name, hash string) error {
-	return d.setPassword(name, hash, "")
+func (d *DB) SetPassword(name, hash string, line ...Line) error {
+	return d.setPassword(name, hash, "", line)
 }
 
 // ResetPassword is SetPassword with a temporary password an admin gave: the
 // user must set a new one before anything else.
-func (d *DB) ResetPassword(name, hash string) error {
-	return d.setPassword(name, hash, ", must_change = 1")
+func (d *DB) ResetPassword(name, hash string, line ...Line) error {
+	return d.setPassword(name, hash, ", must_change = 1", line)
 }
 
 // ChangePassword is the user's own new password: SetPassword that also
 // ends the need to set one.
-func (d *DB) ChangePassword(name, hash string) error {
-	return d.setPassword(name, hash, ", must_change = 0")
+func (d *DB) ChangePassword(name, hash string, line ...Line) error {
+	return d.setPassword(name, hash, ", must_change = 0", line)
 }
 
-func (d *DB) setPassword(name, hash, also string) error {
+func (d *DB) setPassword(name, hash, also string, line []Line) error {
 	return d.Tx(func(tx *Tx) error {
-		res, err := tx.Exec("UPDATE users SET password_hash = ?"+also+" WHERE username = ?", hash, name)
-		if err != nil {
+		if err := tx.updateUser(name, line, "UPDATE users SET password_hash = ?"+also+" WHERE username = ?", hash, name); err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return fmt.Errorf("no user %s", name)
-		}
-		_, err = tx.Exec("DELETE FROM sessions WHERE username = ?", name)
+		_, err := tx.Exec("DELETE FROM sessions WHERE username = ?", name)
 		return err
 	})
 }
 
-func (d *DB) SetRole(name, role string) error {
+func (d *DB) SetRole(name, role string, line ...Line) error {
 	if !config.ValidRole(role) {
 		return fmt.Errorf("invalid role %q (want %s)", role, strings.Join(config.Roles, ", "))
 	}
-	return d.update(name, "UPDATE users SET role = ? WHERE username = ?", role, name)
+	return d.Tx(func(tx *Tx) error {
+		return tx.updateUser(name, line, "UPDATE users SET role = ? WHERE username = ?", role, name)
+	})
 }
 
 // SetAdmin turns the admin flag on or off (the role is unchanged). The
 // last enabled admin keeps the flag (ErrLastAdmin).
-func (d *DB) SetAdmin(name string, on bool) error {
+func (d *DB) SetAdmin(name string, on bool, line ...Line) error {
 	return d.Tx(func(tx *Tx) error {
 		if !on {
 			if err := keepAnAdmin(tx, name); err != nil {
 				return err
 			}
 		}
-		res, err := tx.Exec("UPDATE users SET is_admin = ? WHERE username = ?", b2i(on), name)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return fmt.Errorf("no user %s", name)
-		}
-		return nil
+		return tx.updateUser(name, line, "UPDATE users SET is_admin = ? WHERE username = ?", b2i(on), name)
 	})
 }
 
@@ -450,19 +449,15 @@ func (d *DB) SetAdmin(name string, on bool) error {
 // The last enabled admin is not disabled (ErrLastAdmin). The engagements the
 // account has a role in count as changed: what waits for a director there
 // depends on whether a lead can take it (MembersWithRole).
-func (d *DB) SetDisabled(name string, on bool) error {
+func (d *DB) SetDisabled(name string, on bool, line ...Line) error {
 	return d.Tx(func(tx *Tx) error {
 		if on {
 			if err := keepAnAdmin(tx, name); err != nil {
 				return err
 			}
 		}
-		res, err := tx.Exec("UPDATE users SET disabled = ? WHERE username = ?", b2i(on), name)
-		if err != nil {
+		if err := tx.updateUser(name, line, "UPDATE users SET disabled = ? WHERE username = ?", b2i(on), name); err != nil {
 			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return fmt.Errorf("no user %s", name)
 		}
 		roles, err := memberRoles(tx, name)
 		if err != nil {

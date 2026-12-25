@@ -313,8 +313,9 @@ func (a *Auth) MatchNew(secret, code string) (step int64, ok bool) {
 // one) and returns its recovery codes. u is the account as it was before its
 // password was checked; one changed since is refused
 // (db.ErrAccountChanged). The code of step was used for it. Every session of
-// the account ends but keep ("" = none kept).
-func (a *Auth) TurnOn(u config.User, secret string, step int64, keep string) ([]string, error) {
+// the account ends but keep ("" = none kept). line is its line in the audit log
+// (db.Line), as below.
+func (a *Auth) TurnOn(u config.User, secret string, step int64, keep string, line ...db.Line) ([]string, error) {
 	enc, err := a.seal(u.Username, secret)
 	if err != nil {
 		return nil, err
@@ -323,22 +324,22 @@ func (a *Auth) TurnOn(u config.User, secret string, step int64, keep string) ([]
 	if err != nil {
 		return nil, err
 	}
-	return codes, a.db.SetTwoFactor(u, enc, step, hashes, hashSecret(keep))
+	return codes, a.db.SetTwoFactor(u, enc, step, hashes, hashSecret(keep), line...)
 }
 
 // NewCodes replaces username's recovery codes.
-func (a *Auth) NewCodes(username string) ([]string, error) {
+func (a *Auth) NewCodes(username string, line ...db.Line) ([]string, error) {
 	codes, hashes, err := recoverySet(username)
 	if err != nil {
 		return nil, err
 	}
-	return codes, a.db.SetRecovery(username, hashes)
+	return codes, a.db.SetRecovery(username, hashes, line...)
 }
 
 // TurnOff ends username's second factor and its sessions but keep ("" = none
 // kept); false when it had none.
-func (a *Auth) TurnOff(username, keep string) (bool, error) {
-	return a.db.DropTwoFactor(username, hashSecret(keep))
+func (a *Auth) TurnOff(username, keep string, line ...db.Line) (bool, error) {
+	return a.db.DropTwoFactor(username, hashSecret(keep), line...)
 }
 
 func recoverySet(username string) (codes, hashes []string, err error) {

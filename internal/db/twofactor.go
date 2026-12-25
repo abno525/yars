@@ -33,7 +33,7 @@ var ErrAccountChanged = errors.New("the account changed meanwhile")
 // code was used for it, hashes are the recovery codes. Every session of the
 // account ends but the one stored as keep ("" = none kept): they were opened
 // with a password alone.
-func (d *DB) SetTwoFactor(u config.User, secretEnc string, step int64, hashes []string, keep string) error {
+func (d *DB) SetTwoFactor(u config.User, secretEnc string, step int64, hashes []string, keep string, line ...Line) error {
 	name := u.Username
 	return d.Tx(func(tx *Tx) error {
 		res, err := tx.Exec(`INSERT INTO two_factor(username, secret, last_step, created)
@@ -53,7 +53,10 @@ func (d *DB) SetTwoFactor(u config.User, secretEnc string, step int64, hashes []
 		if err := putRecovery(tx, name, hashes); err != nil {
 			return err
 		}
-		return endSessions(tx, name, keep)
+		if err := endSessions(tx, name, keep); err != nil {
+			return err
+		}
+		return tx.lines(line)
 	})
 }
 
@@ -141,14 +144,17 @@ func (d *DB) UseRecovery(name, hash string) (ok bool, left int, err error) {
 
 // SetRecovery replaces the recovery codes of an account whose second factor
 // is on.
-func (d *DB) SetRecovery(name string, hashes []string) error {
+func (d *DB) SetRecovery(name string, hashes []string, line ...Line) error {
 	return d.Tx(func(tx *Tx) error {
 		if on, err := hasTwoFactor(tx, name); err != nil {
 			return err
 		} else if !on {
 			return fmt.Errorf("%s has no two-factor login", name)
 		}
-		return putRecovery(tx, name, hashes)
+		if err := putRecovery(tx, name, hashes); err != nil {
+			return err
+		}
+		return tx.lines(line)
 	})
 }
 
@@ -164,7 +170,7 @@ func (d *DB) RecoveryLeft(name string) (int, error) {
 // DropTwoFactor turns it off and ends the account's sessions but the one
 // stored as keep ("" = none kept). It reports whether it was on; when not,
 // nothing changes.
-func (d *DB) DropTwoFactor(name, keep string) (bool, error) {
+func (d *DB) DropTwoFactor(name, keep string, line ...Line) (bool, error) {
 	var was bool
 	err := d.Tx(func(tx *Tx) error {
 		res, err := tx.Exec("DELETE FROM two_factor WHERE username = ?", name)
@@ -178,7 +184,10 @@ func (d *DB) DropTwoFactor(name, keep string) (bool, error) {
 		if err := putRecovery(tx, name, nil); err != nil {
 			return err
 		}
-		return endSessions(tx, name, keep)
+		if err := endSessions(tx, name, keep); err != nil {
+			return err
+		}
+		return tx.lines(line)
 	})
 	return was && err == nil, err
 }

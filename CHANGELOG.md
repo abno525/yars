@@ -30,7 +30,7 @@ What changed for people who run or use YARS. Newest first.
 - A change of several files that fails half way leaves no file changed, and a new finding that cannot be written no longer uses up its number.
 - A check run whose version of the rules cannot be recorded fails. Before, Sign off and Approve could count a run whose rules changed on the way. Other parts of a run that cannot be stored are in the service log.
 - An account that is disabled, or taken off the team, at the moment somebody makes it a reviewer is refused. The website, its bulk bar and MCP give the same reason now: `bob wrote this finding`, or `bob is not a reviewer, director or lead on this engagement's team`.
-- A change, a login or a download whose line cannot be written to the audit log leaves an error in the service log; a command prints it (before: only some did). Revoking a token no longer answers "not found" then ([docs/deploy.md](docs/deploy.md#logs)).
+- A login, a download or a change that stands though its line cannot be written to the audit log leaves an error in the service log; a command prints it (before: only some did). Revoking a token no longer answers "not found" then ([docs/deploy.md](docs/deploy.md#logs)).
 - A webhook delivery whose webhook could not be read from the database says `webhook unreadable` and is tried again (before: `webhook removed`, though the webhook was there).
 - All of a finding's text reaches Jira as text. Before, only braces were escaped: `[~name]`, `!address!`, `-word-` or a line that starts with `h1.` became a mention, a picture, struck text or a heading. Only links to `http`, `https` and `mailto` are links in the issue; of any other the text and the address stay. Text in code blocks is sent as it is ([docs/exporters.md](docs/exporters.md#jira-text)).
 - Italic and struck text, a rule (`---`) and a Markdown escape such as `\*` in a finding read in Jira as on the website. The text of an issue changes with the next send.
@@ -39,6 +39,7 @@ What changed for people who run or use YARS. Newest first.
 - Saving a webhook that was deleted in another tab answers "not found" (before: an internal error, and an error in the service log).
 - Admin › AI saves all its settings or none, together with the line in the audit log (before: a save that broke off could leave the new address with the old key).
 - So do Require Check, two-factor login, the backup keys, and what admins and clones see: when the line in the audit log cannot be written, the setting stays as it was (before: the page said that it failed, and the setting had changed). Require Check has a line in the audit log only when it changes.
+- So does an account: adding or deleting one, its role, admin flag, email, password, two-factor login, lockout, and disabling it, on the website and by command. When the line in the audit log cannot be written, nothing changes and the page or the command says that it failed.
 
 ## 1.1.1 (2026-12-25)
 

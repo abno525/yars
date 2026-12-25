@@ -68,13 +68,9 @@ func (s *Server) userFactorReset(w http.ResponseWriter, r *http.Request) {
 		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "Your own: in Settings"})
 		return
 	}
-	was, err := s.Auth.TurnOff(u.Username, "")
-	if err != nil {
+	if _, err := s.Auth.TurnOff(u.Username, "", db.Line{Actor: actor, Action: "user.2fa", Target: u.Username, Detail: "reset"}); err != nil {
 		s.fail(w, err)
 		return
-	}
-	if was {
-		s.audit(actor, "user.2fa", u.Username, "reset")
 	}
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
@@ -85,11 +81,10 @@ func (s *Server) userUnlock(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.Store.DB().ClearLockout(u.Username); err != nil {
+	if err := s.Store.UnlockAccount(u.Username, auth.UserFrom(r.Context())); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(auth.UserFrom(r.Context()).Username, "login.unlock", u.Username, "")
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
@@ -158,9 +153,8 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 	if pw == "" {
 		pw = newTempPassword()
 	}
-	simple := s.flow().Simple
 	role := r.FormValue("role")
-	if simple {
+	if s.flow().Simple {
 		role = "director"
 	}
 	switch {
@@ -190,20 +184,16 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 	// the password is the admin's, given to the user: they set their own
 	// on first login
 	u := config.User{Username: name, Email: email, Role: role, PasswordHash: hash, IsAdmin: r.FormValue("admin") == "1", MustChange: true}
-	if err := s.Store.DB().AddUser(u); err != nil {
+	err = s.Store.AddAccount(u, actor)
+	if errors.Is(err, db.ErrUserExists) || errors.Is(err, db.ErrEmailTaken) {
 		v.Error = err.Error()
 		s.usersPage(w, r, http.StatusBadRequest, v)
 		return
 	}
-	// "pentester, admin"; the simple workflow names the admin flag only
-	var detail []string
-	if !simple {
-		detail = append(detail, u.Role)
+	if err != nil {
+		s.fail(w, err)
+		return
 	}
-	if u.IsAdmin {
-		detail = append(detail, "admin")
-	}
-	s.audit(actor.Username, "user.add", name, strings.Join(detail, ", "))
 	w.Header().Set("Cache-Control", "no-store")
 	s.usersPage(w, r, http.StatusOK, usersAdmin{Temp: &tempPassword{User: name, Password: pw}})
 }
@@ -238,14 +228,13 @@ func (s *Server) userRole(w http.ResponseWriter, r *http.Request) {
 		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "Role: " + strings.Join(config.Roles, ", ")})
 		return
 	}
-	if err := s.Store.DB().SetRole(u.Username, role); err != nil {
+	actor := auth.UserFrom(r.Context())
+	if err := s.Store.SetAccountRole(u.Username, role, actor); err != nil {
 		s.fail(w, err)
 		return
 	}
-	actor := auth.UserFrom(r.Context()).Username
-	s.audit(actor, "user.role", u.Username, role)
-	if u.Username == actor && role == "director" && u.Role != role && s.Notifier != nil {
-		s.Notifier.OwnDirector(actor)
+	if u.Username == actor.Username && role == "director" && u.Role != role && s.Notifier != nil {
+		s.Notifier.OwnDirector(actor.Username)
 	}
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
@@ -260,25 +249,20 @@ func (s *Server) userFlag(flag string) http.HandlerFunc {
 		}
 		actor := auth.UserFrom(r.Context())
 		on := r.FormValue("on") == "1"
-		d := s.Store.DB()
 		var err error
-		var action string
 		switch flag {
 		case "admin":
 			if !on && u.Username == actor.Username {
 				s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "Your own admin flag stays"})
 				return
 			}
-			err, action = d.SetAdmin(u.Username, on), "user.admin"
+			err = s.Store.SetAccountAdmin(u.Username, on, actor)
 		case "disabled":
 			if on && u.Username == actor.Username {
 				s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "You can't disable yourself"})
 				return
 			}
-			err, action = d.SetDisabled(u.Username, on), "user.enable"
-			if on {
-				action = "user.disable"
-			}
+			err = s.Store.SetAccountDisabled(u.Username, on, actor)
 		}
 		if errors.Is(err, db.ErrLastAdmin) {
 			// the other admin lost the flag, or was disabled, in the same moment
@@ -294,15 +278,6 @@ func (s *Server) userFlag(flag string) http.HandlerFunc {
 			s.fail(w, err)
 			return
 		}
-		// user.admin says which way; user.disable / user.enable say it themselves
-		detail := ""
-		if flag == "admin" {
-			detail = "off"
-			if on {
-				detail = "on"
-			}
-		}
-		s.audit(actor.Username, action, u.Username, detail)
 		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 	}
 }
@@ -320,11 +295,10 @@ func (s *Server) userReset(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if err := s.Store.DB().ResetPassword(u.Username, hash); err != nil {
+	if err := s.Store.ResetAccountPassword(u.Username, hash, auth.UserFrom(r.Context())); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(auth.UserFrom(r.Context()).Username, "user.password", u.Username, "reset")
 	w.Header().Set("Cache-Control", "no-store")
 	s.usersPage(w, r, http.StatusOK, usersAdmin{Temp: &tempPassword{User: u.Username, Password: pw}})
 }
