@@ -11,6 +11,7 @@ What changed for people who run or use YARS. Newest first.
 - Findings and leads made of a scan stay as they are. Make finding on such a lead takes the lead's own host, no longer every host of the issue, and names who put it on the team board as who found it.
 - The copy of the old database still holds the scans. Delete it when you no longer need it.
 - To bring in findings of a scanner, let an assistant write them over MCP ([docs/mcp.md](docs/mcp.md#tools)), or write them with a script in a clone, with `yars new`, and push ([docs/git.md](docs/git.md#a-new-finding)).
+- A push to the main repository (the settings in `.yars`) takes a Git token with every action, or the password. If you push settings with a token that has some of them only, make a new one with all of them ticked (Settings › Tokens). Pushes to an engagement take what they took before ([docs/git.md](docs/git.md#push-rules)).
 - A token made before keeps its actions. An assistant that calls one of the removed MCP tools is told that there is no such tool.
 
 ### Removed

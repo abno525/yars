@@ -26,7 +26,7 @@ func TestPushDataExporterDirector(t *testing.T) {
 	}
 	f.reclone()
 	f.c.Token = &db.TokenInfo{Scopes: []string{"create"}}
-	if ps := f.push("dan", good); !has(ps, "this token cannot edit findings") {
+	if ps := f.push("dan", good); !has(ps, "this token cannot change the settings") {
 		t.Errorf("with a token that only creates: %v", ps)
 	}
 }

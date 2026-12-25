@@ -73,15 +73,11 @@ var tokenActionLabels = map[string]string{"create": "Create findings", "edit": "
 var tokenActionNames = map[string]string{"create": "create", "edit": "edit", "comment": "comment", "submit": "submit", "sign_off": "sign off",
 	"approve": "approve", "status": "status", "reviewers": "reviewers", "checks": "checks", "export": "export", "engagements": "engagements"}
 
-// noReviewSteps are the token actions the simple workflow has no use for:
-// it has no reviewers, no submit and no sign-off.
-var noReviewSteps = []string{"reviewers", "submit", "sign_off"}
-
 // tokenActions are the actions a new token can be given: db.TokenActions,
 // less Assign reviewers, Submit and Sign off in the simple workflow.
 func (s *Server) tokenActions() []string {
 	if s.flow().Simple {
-		return slices.DeleteFunc(slices.Clone(db.TokenActions), func(a string) bool { return slices.Contains(noReviewSteps, a) })
+		return slices.DeleteFunc(slices.Clone(db.TokenActions), func(a string) bool { return slices.Contains(db.ReviewActions, a) })
 	}
 	return db.TokenActions
 }
