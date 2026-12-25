@@ -1,7 +1,6 @@
 package rules
 
 import (
-	"bytes"
 	_ "embed"
 	"errors"
 	"strings"
@@ -34,20 +33,11 @@ func offCopy(r Rule) Rule {
 // Pack writes rules as one rule file: a YAML list, each rule as the editor
 // writes it (a rule that is off keeps enabled: false).
 func Pack(rs []Rule) ([]byte, error) {
-	list := make([]fileRule, 0, len(rs))
+	list := make([]Rule, 0, len(rs))
 	for _, r := range rs {
 		list = append(list, fileOf(r))
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(list); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return encode(list)
 }
 
 // ParsePack reads a pack: one YAML list of rules, as a rule file is. It is

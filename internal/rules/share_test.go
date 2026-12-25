@@ -157,12 +157,12 @@ func TestWithoutSameResult(t *testing.T) {
 	}
 	d := doc()
 	d.Engagement = "acme"
-	of := func(b []byte) []fileRule {
+	of := func(b []byte) []Rule {
 		s := LoadFiles("", map[string][]byte{"r.yaml": b})
 		if len(s.Problems) > 0 {
 			t.Fatalf("problems %+v in\n%s", s.Problems, b)
 		}
-		var rs []fileRule
+		var rs []Rule
 		for _, r := range s.Rules {
 			if r.For(d) {
 				r.Engagements = nil
