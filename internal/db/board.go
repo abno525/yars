@@ -67,8 +67,7 @@ type Unseen struct {
 }
 
 // boardTx runs fn in a write transaction that moves no change counter: the
-// board's, and that of the scanners' issues (scans.go), which are no finding
-// content either.
+// board is no finding content.
 func (d *DB) boardTx(eng string, fn func(*Tx) error) error {
 	stx, err := d.Begin()
 	if err != nil {
@@ -122,8 +121,8 @@ func (d *DB) CreateNote(n Note, text string) (Note, error) {
 	return d.Note(n.Eng, n.Num)
 }
 
-// createNote adds a note with its messages and returns its number.
-func (tx *Tx) createNote(n Note, texts ...string) (num int, err error) {
+// createNote adds a note with its first message and returns its number.
+func (tx *Tx) createNote(n Note, text string) (num int, err error) {
 	if err := tx.QueryRow("SELECT COALESCE(MAX(num), 0) + 1 FROM board_notes WHERE eng = ?", n.Eng).Scan(&num); err != nil {
 		return 0, err
 	}
@@ -131,12 +130,8 @@ func (tx *Tx) createNote(n Note, texts ...string) (num int, err error) {
 		n.Eng, num, n.Title, n.Host, n.Author, n.State, n.Severity, tx.stamp()); err != nil {
 		return 0, err
 	}
-	for _, text := range texts {
-		if _, err := tx.addEntry(n.Eng, num, n.Author, KindMsg, text); err != nil {
-			return 0, err
-		}
-	}
-	return num, nil
+	_, err = tx.addEntry(n.Eng, num, n.Author, KindMsg, text)
+	return num, err
 }
 
 // board_notes.dup_of stays in the schema for older databases; nothing reads
