@@ -123,40 +123,22 @@ func (s *Store) replay(in db.Intent) int {
 		}
 		switch in.Kind {
 		case db.IntentCarry:
-			// as carryApprovalDB
 			detail = "approval carried to the committed text"
-			st, err := tx.State(in.Eng, in.Fid)
-			if err != nil || !Approved(st, in.Old) || st.ApprovedHash == "" {
-				return err
-			}
-			st.ApprovedHash, wrote = in.New, true
-			return tx.PutState(in.Eng, in.Fid, st)
+			var err error
+			wrote, err = carryApprovalTx(tx, in.Eng, in.Fid, in.Old, in.New)
+			return err
 		case db.IntentResult:
-			// as moveResult; said even when nothing was bound to the old text:
-			// the commit by yars is in no other audit row
+			// said even when nothing was bound to the old text: the commit by
+			// yars is in no other audit row
 			detail, wrote = "retest result written into the file; approval, sign-offs and check run moved to the new text", true
-			if err := tx.MoveHash(in.Eng, in.Fid, in.Old, in.New); err != nil {
-				return err
-			}
-			return tx.ClearRetestResult(in.Eng, in.Fid)
+			return resultMovedTx(tx, in.Eng, in.Fid, in.Old, in.New)
 		default:
-			// as RenameNames: every statement moves only what is still bound
-			// to the old digest, or still under the old section name
 			detail = "approval, sign-offs and check run moved to the renamed text"
 			before, err := tx.Changed()
 			if err != nil {
 				return err
 			}
-			if err := tx.MoveHash(in.Eng, in.Fid, in.Old, in.New); err != nil {
-				return err
-			}
-			if err := renamePlaces(tx, in.Eng, in.Fid, "section", in.Sections); err != nil {
-				return err
-			}
-			if err := renamePlaces(tx, in.Eng, in.Fid, "details row", in.Details); err != nil {
-				return err
-			}
-			if err := renameChats(tx, in.Eng, in.Fid, in.Sections); err != nil {
+			if err := renamedTx(tx, in.Eng, in.Fid, in.Old, in.New, in.Sections, in.Details); err != nil {
 				return err
 			}
 			after, err := tx.Changed()

@@ -93,10 +93,7 @@ func (s *Store) moveResult(ref FindingRef) (moved bool, err error) {
 			if err := tx.DropIntent(engID, fid); err != nil {
 				return err
 			}
-			if err := tx.MoveHash(engID, fid, oldHash, newHash); err != nil {
-				return err
-			}
-			return tx.ClearRetestResult(engID, fid)
+			return resultMovedTx(tx, engID, fid, oldHash, newHash)
 		})
 	}
 	// never into an archived engagement
@@ -127,4 +124,13 @@ func (s *Store) moveResult(ref FindingRef) (moved bool, err error) {
 		err = nil
 	}
 	return ev.Kind != "", err
+}
+
+// resultMovedTx is moveResult's database write, which the start after a stop
+// makes too (replay).
+func resultMovedTx(tx *db.Tx, eng, fid, oldHash, newHash string) error {
+	if err := tx.MoveHash(eng, fid, oldHash, newHash); err != nil {
+		return err
+	}
+	return tx.ClearRetestResult(eng, fid)
 }

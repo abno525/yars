@@ -491,13 +491,21 @@ func carryApprovalDB(d *db.DB, eng, fid, oldHash, newHash string) error {
 		if err := tx.DropIntent(eng, fid); err != nil {
 			return err
 		}
-		st, err := tx.State(eng, fid)
-		if err != nil || !Approved(st, oldHash) || st.ApprovedHash == "" {
-			return err
-		}
-		st.ApprovedHash = newHash
-		return tx.PutState(eng, fid, st)
+		_, err := carryApprovalTx(tx, eng, fid, oldHash, newHash)
+		return err
 	})
+}
+
+// carryApprovalTx is the write itself, which the start after a stop makes too
+// (replay). It says whether there was an approval to carry: one that still
+// counts for oldHash.
+func carryApprovalTx(tx *db.Tx, eng, fid, oldHash, newHash string) (bool, error) {
+	st, err := tx.State(eng, fid)
+	if err != nil || !Approved(st, oldHash) || st.ApprovedHash == "" {
+		return false, err
+	}
+	st.ApprovedHash = newHash
+	return true, tx.PutState(eng, fid, st)
 }
 
 // signedOff reports whether st is in verification with a sign-off given.
