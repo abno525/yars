@@ -368,7 +368,7 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	eng, body := r.PathValue("eng"), r.FormValue("body")
-	err := s.Store.UpdateReportSection(eng, name, body, r.FormValue("base"), author(auth.UserFrom(r.Context())))
+	err := s.Store.UpdateReportSection(eng, name, body, r.FormValue("base"), auth.UserFrom(r.Context()))
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody) {
 		pn, perr := s.reportEditor(r, eng, name)
 		if perr != nil {

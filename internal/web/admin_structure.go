@@ -535,7 +535,7 @@ func (s *Server) structurePost(w http.ResponseWriter, r *http.Request) {
 	rulesDir := rules.DirFor(dir)
 	var rulesBefore *rules.Set
 	retargeted := 0
-	err = s.Store.EditSettings("config: report structure", author(u), func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+	err = s.Store.EditSettings("config: report structure", u, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
 		raw, err := read(configRel)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err

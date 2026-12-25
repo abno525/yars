@@ -56,7 +56,7 @@ func gifBytes(t *testing.T) []byte {
 }
 
 func TestReportAttachmentAdd(t *testing.T) {
-	s, dir := withEngagement(t)
+	s, dir := withAlice(t)
 	white := pngBytes(t, color.White)
 	head := last(t, dir, "%H")
 	pointer := Pointer{SHA256: strings.Repeat("a", 64), Size: 5}.Bytes()
@@ -132,7 +132,7 @@ func TestReportAttachmentAdd(t *testing.T) {
 
 // A commit git refuses leaves no file, and none of the folders made for it.
 func TestReportAttachmentCommitFails(t *testing.T) {
-	s, dir := withEngagement(t)
+	s, dir := withAlice(t)
 	lock := filepath.Join(dir, "engagements", eng, ".git", "index.lock")
 	if err := os.WriteFile(lock, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestReportAttachmentCommitFails(t *testing.T) {
 }
 
 func TestReportAttachmentArchived(t *testing.T) {
-	s, dir := withEngagement(t)
+	s, dir := withAlice(t)
 	name, err := s.AddReportAttachment(eng, "shot.png", pngBytes(t, color.White), m17Pen)
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestReportAttachmentArchived(t *testing.T) {
 }
 
 func TestReportAttachmentRedact(t *testing.T) {
-	s, dir := withEngagement(t)
+	s, dir := withAlice(t)
 	white, black := pngBytes(t, color.White), pngBytes(t, color.Black)
 	name, err := s.AddReportAttachment(eng, "shot.png", white, m17Pen)
 	if err != nil {
@@ -224,7 +224,7 @@ func TestReportAttachmentRedact(t *testing.T) {
 // A finding can have the ID "report" (a push gives it any): the mark of a
 // report picture is not that of its file of the same name.
 func TestReportAttachmentMarkIsNoFindings(t *testing.T) {
-	s, dir := withEngagement(t)
+	s, dir := withAlice(t)
 	fd := filepath.Join(dir, "engagements", eng, "findings", "report")
 	if err := os.MkdirAll(fd, 0o700); err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestReportAttachmentMarkIsNoFindings(t *testing.T) {
 // redactedReport is redacted for a report picture, shot.png.
 func redactedReport(t *testing.T) (s *Store, dir, oldBlob, curBlob string) {
 	t.Helper()
-	s, dir = withEngagement(t)
+	s, dir = withAlice(t)
 	name, err := s.AddReportAttachment(eng, "shot.png", pngBytes(t, color.White), uAlice)
 	if err != nil {
 		t.Fatal(err)
@@ -374,6 +374,9 @@ func TestReportAttachmentKeepsStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.Transition(eng, fd, workflow.Clear, "", uBob); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.AddMembers(eng, "alice"); err != nil {
 		t.Fatal(err)
 	}
 	was := stateOf(t, s, fd)

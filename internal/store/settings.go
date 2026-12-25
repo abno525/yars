@@ -8,7 +8,8 @@ import (
 	"path"
 	"strings"
 
-	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // SettingsFile is a file under .yars in the main repo (rules, exporters,
@@ -35,15 +36,40 @@ func settingsPath(p string) bool {
 	return true
 }
 
-// EditSettings changes settings in the main repo with one commit as a,
-// under the main repo's lock. fn reads the current files (read returns an
+// maySet asks whether who may write the settings file p. Templates are every
+// account's. Destinations, brands and languages are a director's, by the
+// account's own role: they serve every engagement, not the one a lead leads.
+// The rest is an admin's: a rule can run a script, and the configuration sets
+// what everybody works with. A git author is asked nothing (Actor).
+func maySet(who Actor, p string) error {
+	u, ok := who.(config.User)
+	if !ok {
+		return nil
+	}
+	folder, _, _ := strings.Cut(strings.TrimPrefix(p, ".yars/"), "/")
+	switch {
+	case folder == "templates":
+		return nil
+	case folder == "exporters", folder == "brands", folder == "languages":
+		if u.Role != "director" {
+			return &workflow.Denied{Reason: "only a director can change " + folder}
+		}
+	case !u.IsAdmin:
+		return &workflow.Denied{Reason: "only an admin can change the rules and the configuration"}
+	}
+	return nil
+}
+
+// EditSettings changes settings in the main repo with one commit as who
+// (maySet), under the main repo's lock. fn reads the current files (read returns an
 // fs.ErrNotExist error for a missing one) and returns the files to write.
 // check, when not nil, runs once they are written and before the commit; if
 // it or the commit fails, every file is restored and nothing is committed.
 // Files that are already as fn returns them (bytes, being there, exec bit)
 // are no commit and no error; check still runs. fn's and check's errors are
 // returned unchanged.
-func (s *Store) EditSettings(msg string, a gitrepo.Author, fn func(read func(p string) ([]byte, error)) ([]SettingsFile, error), check func() error) error {
+func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) ([]byte, error)) ([]SettingsFile, error), check func() error) error {
+	a := who.GitAuthor()
 	if s.rootErr != nil {
 		return s.rootErr
 	}
@@ -71,6 +97,9 @@ func (s *Store) EditSettings(msg string, a gitrepo.Author, fn func(read func(p s
 	for _, f := range files {
 		if !settingsPath(f.Path) {
 			return fmt.Errorf("%w: %s is not a settings file", ErrInvalidValue, f.Path)
+		}
+		if err := maySet(who, f.Path); err != nil {
+			return err
 		}
 		if _, dup := prev[f.Path]; dup {
 			continue

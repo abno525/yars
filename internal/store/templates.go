@@ -91,7 +91,7 @@ func (s *Store) Template(slug string) (Template, error) {
 // SaveTemplate changes (or creates) template slug with one settings commit
 // as a. edit gets the current template (nil when there is none) and
 // returns the new one; its errors are returned unchanged.
-func (s *Store) SaveTemplate(slug string, a gitrepo.Author, edit func(cur *finding.Finding) (*finding.Finding, error)) error {
+func (s *Store) SaveTemplate(slug string, a Actor, edit func(cur *finding.Finding) (*finding.Finding, error)) error {
 	if !ValidSlug(slug) {
 		return fmt.Errorf("%w: template name %q", ErrInvalidValue, slug)
 	}
@@ -121,7 +121,7 @@ func (s *Store) SaveTemplate(slug string, a gitrepo.Author, edit func(cur *findi
 
 // UpdateTemplateSection replaces one section of a template; a non-empty
 // base must be BodyHash of the section's current body (else ErrConflict).
-func (s *Store) UpdateTemplateSection(slug, section, body, base string, a gitrepo.Author) error {
+func (s *Store) UpdateTemplateSection(slug, section, body, base string, a Actor) error {
 	if section == "" || section != strings.TrimSpace(section) || strings.ContainsAny(section, "\r\n") || strings.HasPrefix(section, "#") {
 		return fmt.Errorf("%w: invalid section name %q", ErrInvalidBody, section)
 	}
@@ -144,7 +144,7 @@ func (s *Store) UpdateTemplateSection(slug, section, body, base string, a gitrep
 // as for a finding: table is the whole table's base (UpdateDetailsBase), else
 // each row is checked against its base in bases (UpdateDetailsRows). One
 // commit as a.
-func (s *Store) UpdateTemplateDetails(slug string, values, bases map[string]string, table string, a gitrepo.Author) error {
+func (s *Store) UpdateTemplateDetails(slug string, values, bases map[string]string, table string, a Actor) error {
 	return s.SaveTemplate(slug, a, func(cur *finding.Finding) (*finding.Finding, error) {
 		if cur == nil {
 			return nil, ErrNotFound
@@ -160,7 +160,7 @@ func (s *Store) UpdateTemplateDetails(slug string, values, bases map[string]stri
 // UpdateTemplateCVSS applies ch to template slug as UpdateCVSSRows does to
 // a finding, with one commit as a, and returns the new bases of every CVSS
 // row. A template holds no override: its vector sets the severity.
-func (s *Store) UpdateTemplateCVSS(slug string, ch CVSSChange, a gitrepo.Author) (map[string]string, error) {
+func (s *Store) UpdateTemplateCVSS(slug string, ch CVSSChange, a Actor) (map[string]string, error) {
 	ch.Severity, ch.SeverityReason = nil, ""
 	v, err := s.changeVector(ch)
 	if err != nil {
@@ -259,7 +259,7 @@ func (s *Store) templateHistories() (map[string][]TemplateVersion, error) {
 }
 
 // DeleteTemplate removes a template with one settings commit.
-func (s *Store) DeleteTemplate(slug string, a gitrepo.Author) error {
+func (s *Store) DeleteTemplate(slug string, a Actor) error {
 	if !ValidSlug(slug) {
 		return ErrNotFound
 	}
@@ -342,8 +342,13 @@ func (s *Store) CreateFindingFilled(engID, title, slug string, fill TemplateFill
 
 // CreateFindingFound is CreateFindingFilled, or with slug "" CreateFinding, of
 // a finding that somebody else found: finders are enabled accounts, held to
-// what SetFinders holds them to. The author alone is no name to write down.
-func (s *Store) CreateFindingFound(engID, title, slug string, fill TemplateFill, finders []string, a gitrepo.Author) (FindingRef, error) {
+// what SetFinders holds them to. The author alone is no name to write down. An
+// account that makes one has to be on the team (onTeam).
+func (s *Store) CreateFindingFound(engID, title, slug string, fill TemplateFill, finders []string, who Actor) (FindingRef, error) {
+	if err := s.onTeam(who, engID); err != nil {
+		return FindingRef{}, err
+	}
+	a := who.GitAuthor()
 	list := cleanNames(finders)
 	if err := FinderList.Check(a.Name, list); err != nil {
 		return FindingRef{}, deniedValue(err)

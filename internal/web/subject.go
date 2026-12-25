@@ -110,7 +110,7 @@ func (s *Server) reread(x subject) (subject, error) {
 // (UpdateDetailsRows, UpdateDetails). A template's save is one commit.
 func (s *Server) saveDetails(x subject, values, bases map[string]string, table string, u config.User) error {
 	if x.Tpl != "" {
-		return s.Store.UpdateTemplateDetails(x.Tpl, values, bases, table, author(u))
+		return s.Store.UpdateTemplateDetails(x.Tpl, values, bases, table, u)
 	}
 	if bases == nil {
 		return s.Store.UpdateDetails(x.EngID, x.Dir, values, table, u)
@@ -125,7 +125,7 @@ func (s *Server) saveDetails(x subject, values, bases map[string]string, table s
 func (s *Server) saveCVSS(x subject, ch store.CVSSChange, u config.User) error {
 	var err error
 	if x.Tpl != "" {
-		_, err = s.Store.UpdateTemplateCVSS(x.Tpl, ch, author(u))
+		_, err = s.Store.UpdateTemplateCVSS(x.Tpl, ch, u)
 	} else {
 		_, err = s.Store.UpdateCVSSRows(x.EngID, x.Dir, ch, u)
 	}
@@ -135,7 +135,7 @@ func (s *Server) saveCVSS(x subject, ch store.CVSSChange, u config.User) error {
 // saveRefs writes e to x's references; a template's save is one commit.
 func (s *Server) saveRefs(x subject, e store.ReferencesEdit, u config.User) error {
 	if x.Tpl != "" {
-		return s.Store.UpdateTemplateReferences(x.Tpl, e, author(u))
+		return s.Store.UpdateTemplateReferences(x.Tpl, e, u)
 	}
 	return s.Store.UpdateReferences(x.EngID, x.Dir, e.Rows, e.Base, u)
 }

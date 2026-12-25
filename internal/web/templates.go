@@ -206,7 +206,7 @@ func (s *Server) templateCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slug := s.freeSlug(title)
-	err := s.Store.SaveTemplate(slug, author(u), func(*finding.Finding) (*finding.Finding, error) {
+	err := s.Store.SaveTemplate(slug, u, func(*finding.Finding) (*finding.Finding, error) {
 		return s.Store.NewTemplate(title), nil
 	})
 	if err != nil {
@@ -343,7 +343,7 @@ func (s *Server) templateSaveMeta(w http.ResponseWriter, r *http.Request) {
 		bad = "Severity: unknown " + sev
 	}
 	if bad == "" {
-		err := s.Store.SaveTemplate(slug, author(u), func(cur *finding.Finding) (*finding.Finding, error) {
+		err := s.Store.SaveTemplate(slug, u, func(cur *finding.Finding) (*finding.Finding, error) {
 			if cur == nil {
 				return nil, store.ErrNotFound
 			}
@@ -377,7 +377,7 @@ func (s *Server) templateDelete(w http.ResponseWriter, r *http.Request) {
 	if s.denyTemplates(w, u) {
 		return
 	}
-	if err := s.Store.DeleteTemplate(r.PathValue("slug"), author(u)); err != nil {
+	if err := s.Store.DeleteTemplate(r.PathValue("slug"), u); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -424,7 +424,7 @@ func (s *Server) templateSectionSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := r.FormValue("body")
-	err := s.Store.UpdateTemplateSection(t.Slug, name, body, r.FormValue("base"), author(u))
+	err := s.Store.UpdateTemplateSection(t.Slug, name, body, r.FormValue("base"), u)
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidBody) {
 		p := s.tplPanel(t, name, true)
 		p.Raw, p.Error = body, err.Error()
@@ -533,7 +533,7 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 	slug := s.freeSlug(title)
 	raw := ref.F.Bytes()
 	errExists := errors.New("exists")
-	err = s.Store.SaveTemplate(slug, author(u), func(cur *finding.Finding) (*finding.Finding, error) {
+	err = s.Store.SaveTemplate(slug, u, func(cur *finding.Finding) (*finding.Finding, error) {
 		if cur != nil {
 			return nil, errExists
 		}

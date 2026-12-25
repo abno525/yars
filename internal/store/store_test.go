@@ -98,6 +98,17 @@ func withEngagement(t *testing.T) (*Store, string) {
 	return s, dir
 }
 
+// withAlice is withEngagement with alice on the team, for what she does there
+// as an account.
+func withAlice(t *testing.T) (*Store, string) {
+	t.Helper()
+	s, dir := withEngagement(t)
+	if err := s.db.AddMembers(eng, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	return s, dir
+}
+
 func TestCreateEngagementAndList(t *testing.T) {
 	s, dir := withEngagement(t)
 	es, err := s.ListEngagements()

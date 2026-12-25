@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/finding"
-	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/refs"
 )
 
@@ -136,7 +135,7 @@ func (s *Store) UpdateReferences(engID, dir string, rows []string, base string, 
 }
 
 // UpdateTemplateReferences writes e into template slug, with one commit as a.
-func (s *Store) UpdateTemplateReferences(slug string, e ReferencesEdit, a gitrepo.Author) error {
+func (s *Store) UpdateTemplateReferences(slug string, e ReferencesEdit, a Actor) error {
 	if err := e.check(s); err != nil {
 		return err
 	}
