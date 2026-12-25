@@ -74,7 +74,7 @@ func (s *Server) reportAttachGet(w http.ResponseWriter, r *http.Request) {
 // put into the text, as attachmentAdd's do.
 func (s *Server) reportAttachAdd(w http.ResponseWriter, r *http.Request) {
 	eng := r.PathValue("eng")
-	name, data, ok := s.reportUpload(w, r)
+	name, data, ok := s.takeUpload(w, r)
 	if !ok {
 		return
 	}
@@ -92,7 +92,7 @@ func (s *Server) reportAttachAdd(w http.ResponseWriter, r *http.Request) {
 // on the version base (attachmentRedact).
 func (s *Server) reportAttachRedact(w http.ResponseWriter, r *http.Request) {
 	eng := r.PathValue("eng")
-	_, data, ok := s.reportUpload(w, r)
+	_, data, ok := s.takeUpload(w, r)
 	if !ok {
 		return
 	}
@@ -106,20 +106,6 @@ func (s *Server) reportAttachRedact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reportAttached(w, r, eng)
-}
-
-// reportUpload is upload with its refusals answered.
-func (s *Server) reportUpload(w http.ResponseWriter, r *http.Request) (name string, data []byte, ok bool) {
-	name, data, code, err := upload(w, r)
-	switch {
-	case err == nil:
-		return name, data, true
-	case code == http.StatusRequestEntityTooLarge:
-		s.attachFail(w, err)
-	default:
-		http.Error(w, err.Error(), code)
-	}
-	return "", nil, false
 }
 
 // reportAttached answers a stored picture: the editor's strip, and the page's

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/auth"
-	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/store"
@@ -152,15 +151,7 @@ func (s *Server) renderMerge(w http.ResponseWriter, r *http.Request, status int,
 	v.Parts = []mergePart{{"Sections", nonEmptySections(ref.F)}, {"Affected assets", len(ref.F.Meta.Assets)}, {"Classification", len(ids)}, {"Attachments", len(atts)}, {"Authors", len(ref.F.Meta.Authors())}}
 	// the target keeps its own details rows and CVSS; the source's are
 	// listed, as the retest panel lists the original's
-	for _, name := range s.conf().DetailsRows {
-		if x := strings.TrimSpace(ref.F.Meta.Details[name]); x != "" {
-			v.Details = append(v.Details, detailsRow{Name: name, Value: x})
-		}
-	}
-	if vec, err := cvss.Parse(ref.F.Meta.CVSS); err == nil {
-		n, _ := cvss.Score(vec)
-		v.Vector, v.Score = vec.String(), cvss.FormatScore(n)
-	}
+	v.Details, v.Vector, v.Score = s.factsOf(ref.F.Meta)
 	if v.Comments, err = s.commentsOf(ref); err != nil {
 		s.fail(w, err)
 		return
