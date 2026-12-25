@@ -142,7 +142,7 @@
           <td class="strong clip">{{.Name}}</td>
           <td class="mono">{{.Key}}</td>
           <td><div class="seg stdseg">{{range .Values}}<label><input type="radio" name="std_{{$m.Key}}" value="{{.Code}}"{{if eq .Code $m.Std}} checked{{end}}><span title="{{.Name}}">{{.Code}}</span></label>{{end}}<label><input type="radio" name="std_{{$m.Key}}" value="-"{{if not $m.Std}} checked{{end}}><span>—</span></label></div></td>
-          <td class="num">{{if .NonStd}}<span class="badge">{{.NonStd}}</span>{{else}}<span class="badge0">0</span>{{end}}</td>
+          <td class="num">{{template "count" .NonStd}}</td>
         </tr>
       {{end}}
       </tbody>
@@ -776,7 +776,7 @@
 </div>
 {{else}}
 <div class="benchout flush" id="bench-out">
-  <div class="benchhead"><span class="cnt">Hits <span class="hits">{{if .Ran}}{{if .Hits}}<span class="badge">{{.Hits}}</span>{{else}}<span class="badge0">0</span>{{end}}{{end}}</span></span></div>
+  <div class="benchhead"><span class="cnt">Hits <span class="hits">{{if .Ran}}{{template "count" .Hits}}{{end}}</span></span></div>
   <table class="table benchtable">
     <thead><tr><th class="c-level">Level</th><th>Message</th><th class="c-quote">Quote</th><th class="c-where">Section</th></tr></thead>
     <tbody>

@@ -40,7 +40,7 @@
   {{range .Rows}}
     <tr>
       {{$type := withdrawnAs .Meta}}<td class="title{{if $type}} typed{{end}}"><a href="{{.URL}}" title="{{.Title}}" data-nav id="row-{{.EngID}}-{{.ID}}">{{.Title}}</a>{{with $type}}<span class="tag wtype">{{.}}</span>{{end}}</td>
-      <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+      <td>{{template "sev_tag" .Severity}}</td>
       <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
       <td class="c-eng mono" title="{{.EngName}} · {{.ID}}"><span class="engid">{{.EngID}}</span> · <span class="fid">{{.ID}}</span></td>
       <td class="mono">{{if .Start}}{{.Start}}{{else}}—{{end}}</td>

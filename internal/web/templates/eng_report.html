@@ -99,7 +99,7 @@ the same places, empty. */}}
       <tr data-order-row>
         <td class="fid"{{if not $.ReadOnly}} data-order-grip{{end}}>{{.ID}}{{if not $.ReadOnly}}<input type="hidden" name="finding" value="{{.ID}}">{{end}}</td>
         <td class="title" title="{{.Title}}">{{.Title}}</td>
-        <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td>{{template "sev_tag" .Severity}}</td>
         <td class="ordmv">{{if $.ReadOnly}}<span class="slot"></span><span class="slot"></span>{{else}}<button type="button" class="btn ghost sm icon" data-order-move="-1" aria-label="Move {{.ID}} up"{{if .First}} disabled{{end}}>↑</button><button type="button" class="btn ghost sm icon" data-order-move="1" aria-label="Move {{.ID}} down"{{if .Last}} disabled{{end}}>↓</button>{{end}}</td>
       </tr>
     {{else}}

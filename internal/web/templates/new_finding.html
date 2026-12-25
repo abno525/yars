@@ -54,9 +54,9 @@
         <td><input type="radio" name="template" value="{{.Slug}}"{{if .On}} checked{{end}} id="tpl-{{.Slug}}"
           hx-get="/e/{{$.Eng}}/findings/new/preview?t={{.Slug}}" hx-trigger="change" hx-target="#tplpreview" hx-swap="outerHTML"></td>
         <td class="title"><label for="tpl-{{.Slug}}" title="{{.Title}}">{{.Title}}</label></td>
-        <td>{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td>{{template "sev_tag" .Severity}}</td>
         <td class="num">{{with .CVSSVersion}}<span class="tplver mono">{{.}}</span> {{end}}{{score .Score}}</td>
-        <td class="num">{{if .Used}}<span class="badge">{{.Used}}</span>{{else}}<span class="badge0">0</span>{{end}}</td>
+        <td class="num">{{template "count" .Used}}</td>
       </tr>
     {{else}}
       {{template "empty_row" 5}}

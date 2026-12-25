@@ -16,8 +16,8 @@
   <summary class="panelhead">
     <div class="panelname">
       <h2>Checks</h2>
-      <span class="cnt">Errors {{if .Errors}}<span class="badge">{{.Errors}}</span>{{else}}<span class="badge0">0</span>{{end}}</span>
-      <span class="cnt">Warnings {{if .Warnings}}<span class="badge">{{.Warnings}}</span>{{else}}<span class="badge0">0</span>{{end}}</span>
+      <span class="cnt">Errors {{template "count" .Errors}}</span>
+      <span class="cnt">Warnings {{template "count" .Warnings}}</span>
     </div>
     <span class="slot w152">{{if .State}}<span class="checkstate check-{{.State}}" title="{{.Progress}}{{if and .Progress .Error}} · {{end}}{{.Error}}">{{.StateLabel}}</span>{{end}}</span>
   </summary>

@@ -14,7 +14,7 @@
 </form>
 <div class="pvgrid">
   <nav class="panel compact toc" aria-label="Report contents">
-    <div class="panelhead"><h2>Contents</h2>{{with .ExportV.Toc}}<span class="badge">{{len .}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
+    <div class="panelhead"><h2>Contents</h2>{{template "count" (len .ExportV.Toc)}}</div>
     {{range .ExportV.Chapters}}{{if not .AfterFindings}}{{template "toc_chapter" .}}{{end}}{{end}}
     <div class="tsub flush">Findings · {{len .ExportV.Toc}}</div>
     {{range .ExportV.Toc}}<a class="flush fd" href="#{{.Anchor}}"><span class="mono tocn">{{.No}}</span><span class="clip" title="{{.Title}}">{{.Title}}</span><span class="tocid">{{.ID}}</span></a>{{end}}

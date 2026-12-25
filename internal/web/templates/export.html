@@ -86,7 +86,7 @@
 {{define "pick_state"}}<span class="tag status-{{.Shown}}" id="state-{{.Dir}}"{{if .OOB}} hx-swap-oob="true"{{end}}>{{statusLabel .Shown}}</span>{{end}}
 
 {{define "history_panel"}}<section class="panel compact" id="history"{{if .OOB}} hx-swap-oob="true"{{end}}>
-    <div class="panelhead"><h2>History</h2>{{if .Rows}}<span class="badge">{{len .Rows}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
+    <div class="panelhead"><h2>History</h2>{{template "count" (len .Rows)}}</div>
     <table class="table stable histtable flush">
       <thead><tr><th class="c-time">Time</th><th class="c-who">By</th><th>Destination</th><th class="c-num">Findings</th><th class="c-svc">Sent as</th><th class="c-state">Result</th><th class="c-act">Action</th></tr></thead>
       <tbody>
@@ -108,7 +108,7 @@
   </section>{{end}}
 
 {{define "issued_panel"}}<section class="panel compact" id="issued"{{if .OOB}} hx-swap-oob="true"{{end}}>
-    <div class="panelhead"><h2>Issued</h2>{{if .Rows}}<span class="badge">{{len .Rows}}</span>{{else}}<span class="badge0">0</span>{{end}}</div>
+    <div class="panelhead"><h2>Issued</h2>{{template "count" (len .Rows)}}</div>
     <table class="table stable issuedtable flush">
       <thead><tr><th class="c-version">Version</th><th class="c-state">Status</th><th class="c-format">Format</th><th class="c-date">Date</th><th class="c-who">By</th><th>Change</th><th class="c-num">Findings</th><th class="c-commit">Commit</th><th class="c-acts">Action</th></tr></thead>
       <tbody>

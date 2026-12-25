@@ -26,7 +26,7 @@
           <td><span class="tag lead-{{.State}}">{{.StateLabel}}</span></td>
           <td class="ltitle"><span class="lline"><span class="lname" title="{{.Title}}">{{.Title}}</span>{{if .FindingURL}}<a class="lfid" href="{{.FindingURL}}">{{.Finding}}</a>{{end}}</span><span class="lhost" title="{{.Host}}">{{.Host}}</span></td>
           <td class="clip">{{.By}}</td>
-          <td class="cnt">{{if .Replies}}<span class="badge">{{.Replies}}</span>{{else}}<span class="badge0">0</span>{{end}}</td>
+          <td class="cnt">{{template "count" .Replies}}</td>
           <td class="lact">{{.Activity}}</td>
         </tr>
       {{else}}
