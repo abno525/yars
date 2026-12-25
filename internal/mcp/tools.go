@@ -1476,18 +1476,11 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 		if err = set(eng, dir, own, names, u); err == nil {
 			return okBase("set "+field, nb)
 		}
-		var d *workflow.Denied
-		if errors.Is(err, store.ErrInvalidValue) && errors.As(err, &d) {
-			return "", invalid("%s", d.Reason) // the list itself, whoever sends it
-		}
+		err = namesRefused(err)
 	case field == "reviewers":
-		names := usernames(value)
-		if err := s.mayReview(ref, names); err != nil {
-			return "", err
-		}
 		// base: field_bases.reviewers. The value replaces the list, so a list
 		// changed since it was read is refused.
-		err = st.SetReviewersFrom(eng, dir, own, names, u)
+		err = namesRefused(st.SetReviewersFrom(eng, dir, own, usernames(value), u))
 	case field == "retest_result":
 		if err = st.SetRetestResultBase(eng, dir, own, value, u); err == nil {
 			return okBase("set retest_result", store.RetestResultHash(value))

@@ -29,11 +29,12 @@ func withCoAuthors(t *testing.T, s *Store, fd string, names ...string) {
 	}
 }
 
-// A list of reviewers leaves the co-authors out, and nobody adds one. The own
+// A list of reviewers with a co-author is refused, and nobody adds one. The own
 // sign-off of a director who is a co-author stays while it counts, as the
 // author's does, and goes when it does not.
 func TestReviewersWithoutCoAuthors(t *testing.T) {
 	s, _, fd := ready(t)
+	canReview(t, s, eng, "rev2")
 	withCoAuthors(t, s, fd, "carol", "dora")
 	check := func(reviewers, cleared []string) {
 		t.Helper()
@@ -44,8 +45,8 @@ func TestReviewersWithoutCoAuthors(t *testing.T) {
 	if err := s.AddReviewers(eng, fd, []string{"carol"}, uAlice); !denied(err) || err.Error() != "carol wrote this finding" {
 		t.Fatalf("a co-author added: %v", err)
 	}
-	if err := s.SetReviewers(eng, fd, []string{"bob", "carol", "dora"}, uAlice); err != nil {
-		t.Fatal(err)
+	if err := s.SetReviewers(eng, fd, []string{"bob", "carol", "dora"}, uAlice); !denied(err) || err.Error() != "carol wrote this finding" {
+		t.Fatalf("a list with co-authors: %v", err)
 	}
 	check([]string{"bob"}, nil)
 	// a co-author assigns reviewers, as the author does

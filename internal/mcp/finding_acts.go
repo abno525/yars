@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/chat"
@@ -123,28 +122,14 @@ const mergeWhat = "Merge a finding into another one of the engagement, a duplica
 // handOverWhat is what hand_over does, as both workflows word it.
 const handOverWhat = "Give a finding to somebody else to write: they become its author and are told. The old author is named in found_by."
 
-// mayReview refuses a name that is not a reviewer or director account on
-// the engagement's team, or is an author. A name on the list stays, whatever its
-// account may do now, and so does a director author's own sign-off. In the simple workflow, which has no reviewers, it checks
-// nothing: the store refuses any list (not_allowed), so no name is judged as
-// if it could be one.
-func (s *Server) mayReview(ref store.FindingRef, names []string) error {
-	if s.Users == nil || !s.flow().HasReviewers() {
-		return nil
+// namesRefused answers invalid when the store refused a list of accounts for
+// the names in it, whoever sends them; any other error is as it was.
+func namesRefused(err error) error {
+	var d *workflow.Denied
+	if errors.Is(err, store.ErrInvalidValue) && errors.As(err, &d) {
+		return invalid("%s", d.Reason)
 	}
-	team, err := s.Store.Team(ref.EngID, s.Users())
-	if err != nil {
-		return err // not the name's fault
-	}
-	for _, n := range names {
-		if slices.Contains(ref.F.Meta.Reviewers, n) {
-			continue
-		}
-		if !slices.ContainsFunc(team, func(c config.User) bool { return c.Username == n && workflow.ReviewerCandidate(c, ref.F.Meta) }) {
-			return invalid("%s is not a reviewer or director account on the engagement's team (or is an author of the finding)", n)
-		}
-	}
-	return nil
+	return err
 }
 
 func addReviewer(s *Server, ctx context.Context, u config.User, a args) (string, error) {
@@ -156,11 +141,8 @@ func addReviewer(s *Server, ctx context.Context, u config.User, a args) (string,
 		return "", err
 	}
 	names := []string{strings.TrimSpace(a.str("reviewer"))}
-	if err := s.mayReview(ref, names); err != nil {
-		return "", err
-	}
 	if err := s.Store.AddReviewers(ref.EngID, ref.Dir, names, u); err != nil {
-		return "", err
+		return "", namesRefused(err)
 	}
 	// the list as it is now: someone else may have added a name too
 	if ref, err = s.Store.Finding(ref.EngID, ref.Dir); err != nil {

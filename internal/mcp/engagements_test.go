@@ -11,10 +11,16 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// accounts stores the accounts a team or a retester can name.
+// accounts stores the accounts a team or a retester can name, but for those
+// newFx stored.
 func (f *fx) accounts(us ...config.User) {
 	f.t.Helper()
 	for _, u := range us {
+		if _, ok, err := f.s.Store.DB().User(u.Username); err != nil {
+			f.t.Fatal(err)
+		} else if ok {
+			continue
+		}
 		if err := f.s.Store.DB().AddUser(u); err != nil {
 			f.t.Fatal(err)
 		}

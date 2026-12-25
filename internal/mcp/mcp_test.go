@@ -58,6 +58,11 @@ func newFx(t *testing.T) *fx {
 	st.CreateFinding("acme", "SQL injection", alice.GitAuthor())
 	d.AddMembers("acme", "alice", "pen2", "bob") // the team; dora directs
 	users := []config.User{alice, pen2, bob, dora}
+	for _, u := range users { // the store asks the database who can review
+		if err := d.AddUser(u); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return &fx{t: t, dir: r.Dir, dbPath: dbPath, s: &Server{Store: st, Index: index.New(st, r), Cfg: cfg, Users: func() []config.User { return users }}}
 }
 

@@ -41,6 +41,7 @@ func (r *recorder) last(kind string) Event {
 
 func TestDomainEvents(t *testing.T) {
 	s, _ := withEngagement(t)
+	canReview(t, s, eng, "bob", "carol")
 	rec := &recorder{}
 	s.OnEvent(rec.add)
 	ref, err := s.CreateFinding(eng, "SQL injection", alice)

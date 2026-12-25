@@ -909,6 +909,7 @@ func TestDeletedIDNotUsedAgain(t *testing.T) {
 	if err := deleteEng(t, s); err != nil {
 		t.Fatal(err)
 	}
+	canReview(t, s, "other", "bob")
 	approve(t, s, "other", "F-001-xss")
 	head := git(t, dir, "rev-parse", "HEAD")
 	_, newErr := s.NewEngagement(Engagement{ID: eng, Name: "New"}, nil, uDora)

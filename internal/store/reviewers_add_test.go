@@ -85,6 +85,7 @@ func TestSetReviewersFromStaleBase(t *testing.T) {
 // still choose freely.
 func TestReviewerCannotAssignSelf(t *testing.T) {
 	s, _, fd := ready(t)
+	canReview(t, s, eng, "dora")
 	if err := s.AddReviewers(eng, fd, []string{"carol"}, uCarol); !denied(err) {
 		t.Fatalf("carol added herself in bulk: %v", err)
 	}

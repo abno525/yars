@@ -493,10 +493,12 @@ func (s *Store) MarkExported(engID, dir, destination, sent, files string, u conf
 	return err
 }
 
-// SetReviewers replaces the reviewer list as u. The author and the co-authors
-// are never assigned: a director author's own sign-off is kept as it is,
-// and dropped with the next list once a return or a take back cleared it.
-// Clearances of reviewers who stay are kept. The simple workflow has no
+// SetReviewers replaces the reviewer list as u. A new name that cannot review
+// the finding (cannotReview) refuses the list, wrapping ErrInvalidValue; one
+// that is on it stays, whatever its account may do now. The author and the
+// co-authors are never assigned: a director author's own sign-off is kept as
+// it is, and dropped with the next list once a return or a take back cleared
+// it. Clearances of reviewers who stay are kept. The simple workflow has no
 // reviewers: refused (*workflow.Denied).
 func (s *Store) SetReviewers(engID, dir string, names []string, u config.User) error {
 	return s.SetReviewersFrom(engID, dir, "", names, u)
@@ -535,9 +537,22 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 		}
 		done = userEvent(EventReviewers, u, ref)
 		done.State = m.Status
+		isOld := func(n string) bool {
+			return slices.ContainsFunc(st.Reviewers, func(r db.Reviewer) bool { return r.Name == n })
+		}
 		var list []string
 		for _, n := range names {
-			if n = strings.TrimSpace(n); n != "" && !m.IsAuthor(n) && !slices.Contains(list, n) {
+			if n = strings.TrimSpace(n); n == "" || slices.Contains(list, n) {
+				continue
+			}
+			if !isOld(n) {
+				if why, err := s.cannotReview(tx, engID, m, n); err != nil {
+					return nil, err
+				} else if why != "" {
+					return nil, &workflow.Denied{Reason: why, Err: ErrInvalidValue}
+				}
+			}
+			if !m.IsAuthor(n) {
 				list = append(list, n)
 			}
 		}
@@ -547,9 +562,6 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 				if !m.IsAuthor(old.Name) && !slices.Contains(list, old.Name) {
 					return nil, &workflow.Denied{Reason: "only the author, a director or a lead can remove a reviewer"}
 				}
-			}
-			isOld := func(n string) bool {
-				return slices.ContainsFunc(st.Reviewers, func(r db.Reviewer) bool { return r.Name == n })
 			}
 			for _, n := range list {
 				if !isOld(n) && !workflow.CanAddReviewer(u, m, n) {
@@ -601,6 +613,35 @@ func (s *Store) SetReviewersFrom(engID, dir, base string, names []string, u conf
 
 const errSelfAssign = "only the author, a director or a lead can make you a reviewer"
 
+// cannotReview is why n cannot be a new reviewer of m in eng, "" when they
+// can: an author, or not an enabled account that sees the engagement with the
+// role for it there. It asks inside the write, so an account that was disabled
+// or taken off the team meanwhile is not assigned.
+func (s *Store) cannotReview(tx *db.Tx, eng string, m finding.Meta, n string) (string, error) {
+	if m.IsAuthor(n) {
+		return n + " wrote this finding", nil
+	}
+	x, ok, err := tx.User(n)
+	if err != nil {
+		return "", err
+	}
+	if ok = ok && !x.Disabled; ok {
+		if ok, err = seesIn(tx, x, eng); err != nil {
+			return "", err
+		}
+	}
+	if ok {
+		if x, err = s.inTx(tx, x, eng); err != nil {
+			return "", err
+		}
+		ok = workflow.ReviewerCandidate(x, m)
+	}
+	if !ok {
+		return n + " is not a reviewer, director or lead on this engagement's team", nil
+	}
+	return "", nil
+}
+
 // noReviewers refuses a change of the reviewer list in a workflow without
 // reviewers (the simple one).
 func (s *Store) noReviewers() error {
@@ -621,10 +662,11 @@ func reviewersDenied(m finding.Meta) error {
 
 // AddReviewers adds names to the reviewer list as u, merged with the list as
 // it is inside the change, so a reviewer someone added meanwhile (and their
-// sign-off) stays. An author's name, and u's own when u may only add
-// (workflow.CanAddReviewer), are skipped; when no name could be added and
-// none was on the list already, it is *workflow.Denied (as it is in the
-// simple workflow, which has no reviewers).
+// sign-off) stays. A name that cannot review the finding (cannotReview), and
+// u's own when u may only add (workflow.CanAddReviewer), are skipped; when no
+// name could be added and none was on the list already, it is
+// *workflow.Denied, wrapping ErrInvalidValue when the names are at fault. In
+// the simple workflow, which has no reviewers, it is refused too.
 func (s *Store) AddReviewers(engID, dir string, names []string, u config.User) error {
 	if err := s.noReviewers(); err != nil {
 		return err
@@ -642,14 +684,23 @@ func (s *Store) AddReviewers(engID, dir string, names []string, u config.User) e
 		done = userEvent(EventReviewers, u, ref)
 		done.State = m.Status
 		var refused []string
+		var fault error // ErrInvalidValue once a name is at fault
 		kept := false
 		for _, n := range names {
-			switch n = strings.TrimSpace(n); {
-			case n == "":
-			case slices.ContainsFunc(st.Reviewers, func(r db.Reviewer) bool { return r.Name == n }):
+			if n = strings.TrimSpace(n); n == "" {
+				continue
+			}
+			if slices.ContainsFunc(st.Reviewers, func(r db.Reviewer) bool { return r.Name == n }) {
 				kept = true
-			case m.IsAuthor(n):
-				refused = append(refused, n+" wrote this finding")
+				continue
+			}
+			why, err := s.cannotReview(tx, engID, m, n)
+			if err != nil {
+				return nil, err
+			}
+			switch {
+			case why != "":
+				refused, fault = append(refused, why), ErrInvalidValue
 			case !workflow.CanAddReviewer(u, m, n):
 				refused = append(refused, errSelfAssign)
 			default:
@@ -661,7 +712,7 @@ func (s *Store) AddReviewers(engID, dir string, names []string, u config.User) e
 			if len(refused) == 0 {
 				refused = []string{"no reviewer given"}
 			}
-			return nil, &workflow.Denied{Reason: strings.Join(refused, "; ")}
+			return nil, &workflow.Denied{Reason: strings.Join(refused, "; "), Err: fault}
 		}
 		sort.Slice(st.Reviewers, func(i, j int) bool { return st.Reviewers[i].Name < st.Reviewers[j].Name })
 		done.Reviewers = nil

@@ -14,9 +14,6 @@ func keyFx(t *testing.T) (*fx, db.TokenInfo, db.TokenInfo) {
 	t.Helper()
 	f := newFx(t)
 	d := f.s.Store.DB()
-	if err := d.AddUser(config.User{Username: "alice", Role: "pentester"}); err != nil {
-		t.Fatal(err)
-	}
 	var toks []db.TokenInfo
 	for _, h := range []string{"one", "two"} {
 		id, err := d.CreateToken("alice", "hash-"+h, "abcd", db.TokenSpec{Kind: db.TokenMCP, Scopes: []string{db.ScopeAll}})

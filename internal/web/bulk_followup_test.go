@@ -90,7 +90,7 @@ func TestBulkAssignKeepsConcurrentAdd(t *testing.T) {
 	if err := st.TransitionChecked("acme", fdir, "clear", "", carol, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.srv.bulkReviewers(ref, []string{"dora"}, e.srv.Auth.Users(), wDora); err != nil {
+	if err := st.AddReviewers(ref.EngID, ref.Dir, []string{"dora"}, wDora); err != nil { // as a bulk row does
 		t.Fatal(err)
 	}
 	now, _ := st.Finding("acme", fdir)

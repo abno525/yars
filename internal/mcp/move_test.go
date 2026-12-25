@@ -15,16 +15,10 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// movedFx has the engagements beta and gamma beside acme, without a team, and
-// the accounts in the database: a missing author is looked up there.
+// movedFx has the engagements beta and gamma beside acme, without a team.
 func movedFx(t *testing.T) *fx {
 	t.Helper()
 	f := newFx(t)
-	for _, u := range []config.User{alice, pen2, bob, dora} {
-		if err := f.s.Store.DB().AddUser(u); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for _, e := range []string{"beta", "gamma"} {
 		if err := f.s.Store.CreateEngagement(store.Engagement{ID: e, Name: "The " + e}, dora.GitAuthor()); err != nil {
 			t.Fatal(err)

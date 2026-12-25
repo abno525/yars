@@ -187,7 +187,7 @@ func TestAddReviewerCoAuthor(t *testing.T) {
 	f.accounts(alice, bob, dora)
 	f.ok(alice, "set_field", f001("field", "co_authors", "value", "bob"))
 	text, isErr := f.call(alice, "add_reviewer", f001("reviewer", "bob"))
-	refused(t, "a co-author", text, isErr, "invalid", "bob is not a reviewer or director account on the engagement's team (or is an author of the finding)")
+	refused(t, "a co-author", text, isErr, "invalid", "bob wrote this finding")
 }
 
 // The tools say what the field takes and who may set it, in both workflows.

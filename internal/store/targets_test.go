@@ -213,7 +213,7 @@ func TestUpdateTargets(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	if err := s.UpdateTargets(eng, TargetsIn, rowsOf("x"), base(TargetsIn), uBob); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateTargets(eng, TargetsIn, rowsOf("x"), base(TargetsIn), uLena); !errors.Is(err, ErrNotFound) {
 		t.Errorf("not on the team: %v", err)
 	}
 	if got := scopeNow(t, dir); got != targets+out || commitCount(t, dir) != n {

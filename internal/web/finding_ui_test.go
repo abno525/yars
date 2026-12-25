@@ -338,6 +338,9 @@ func TestReviewerChips(t *testing.T) {
 	if err := e.srv.Store.DB().AddUser(config.User{Username: "erin", Role: "reviewer", PasswordHash: pwHash}); err != nil {
 		t.Fatal(err)
 	}
+	if err := e.srv.Store.DB().AddMembers("acme", "erin"); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.srv.Store.SetReviewers("acme", fdir, []string{"bob", "carol", "dora", "erin"}, wAlice); err != nil {
 		t.Fatal(err)
 	}

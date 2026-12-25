@@ -239,7 +239,7 @@ func TestUpdateCoverage(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	if err := s.UpdateCoverage(eng, "INFO", one, base("INFO"), uBob); !errors.Is(err, ErrNotFound) {
+	if err := s.UpdateCoverage(eng, "INFO", one, base("INFO"), uLena); !errors.Is(err, ErrNotFound) {
 		t.Errorf("not on the team: %v", err)
 	}
 	if got := coverageNow(t, dir); got != head+infoRows+athnRow || commitCount(t, dir) != n {

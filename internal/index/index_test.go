@@ -70,6 +70,13 @@ func fixture(t *testing.T) (*Index, *store.Store) {
 			t.Fatal(err)
 		}
 	}
+	// bob can review in acme
+	if err := d.AddUser(uBob); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddMembers("acme", "bob"); err != nil {
+		t.Fatal(err)
+	}
 	data := []struct{ title, status, sev string }{
 		{"A", "reported", "low"},
 		{"B", "draft", "critical"},

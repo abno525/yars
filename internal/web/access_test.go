@@ -148,7 +148,7 @@ func TestReviewersFromTeam(t *testing.T) {
 	if b := e.do(t, "alice", "GET", fpath+"/workflow", nil, nil).Body.String(); !strings.Contains(b, `name="reviewer"`) || strings.Contains(b, `name="reviewer" value="rev2"`) {
 		t.Fatal("reviewer list offers someone off the team")
 	}
-	if b := e.denied(t, "alice", fpath+"/reviewers", url.Values{"reviewer": {"rev2"}}); !strings.Contains(b, "unknown or ineligible reviewer rev2") {
+	if b := e.denied(t, "alice", fpath+"/reviewers", url.Values{"reviewer": {"rev2"}}); !strings.Contains(b, "rev2 is not a reviewer, director or lead on this") {
 		t.Fatal("assigned someone off the team")
 	}
 	e.do(t, "alice", "POST", fpath+"/reviewers", url.Values{"all": {"1"}}, nil)

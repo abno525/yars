@@ -695,17 +695,12 @@ func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
 	}
 	r.ParseForm()
 	names := r.PostForm["reviewer"]
-	if !s.flow().HasReviewers() {
-		// no one to name: the store refuses any list, before a name is judged
-		s.wfDone(w, r, s.Store.SetReviewers(ref.EngID, ref.Dir, names, auth.UserFrom(r.Context())))
-		return
-	}
-	team, err := s.Store.Team(ref.EngID, s.Auth.Users())
-	if err != nil {
-		s.wfDone(w, r, err)
-		return
-	}
-	if r.PostForm.Get("all") != "" {
+	if r.PostForm.Get("all") != "" && s.flow().HasReviewers() {
+		team, err := s.Store.Team(ref.EngID, s.Auth.Users())
+		if err != nil {
+			s.wfDone(w, r, err)
+			return
+		}
 		// add every reviewer there (of the account's role, also one that leads
 		// here, or of the team's) to the list as it is inside the change:
 		// whoever is assigned stays, also someone added since the page was
@@ -722,15 +717,6 @@ func (s *Server) wfReviewers(w http.ResponseWriter, r *http.Request) {
 		}
 		s.wfDone(w, r, s.Store.AddReviewers(ref.EngID, ref.Dir, names, auth.UserFrom(r.Context())))
 		return
-	}
-	for _, n := range names {
-		if slices.Contains(ref.F.Meta.Reviewers, n) {
-			continue // stays, whatever the account may do now (reviewerBoxes)
-		}
-		if !canReview(team, n, ref.F.Meta) { // back to the finding's page, as every refusal here
-			s.wfDone(w, r, &workflow.Denied{Reason: "unknown or ineligible reviewer " + n})
-			return
-		}
 	}
 	// the ticked names are the list as the page read it: a list changed
 	// since is refused, not replaced

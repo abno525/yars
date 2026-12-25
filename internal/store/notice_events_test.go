@@ -192,11 +192,7 @@ func TestRemovedReviewerEvent(t *testing.T) {
 // A new retest tells of its retester, once the retest exists.
 func TestRetestAssignedEvent(t *testing.T) {
 	s, _ := srcFixture(t)
-	if _, ok, _ := s.DB().User("bob"); !ok {
-		if err := s.DB().AddUser(uBob); err != nil {
-			t.Fatal(err)
-		}
-	}
+	noTeam(t, s, eng) // a retest without a retester tells of no team
 	rec := &recorder{}
 	s.OnEvent(rec.add)
 	seen := false

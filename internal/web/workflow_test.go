@@ -617,7 +617,7 @@ func TestReviewersAssignAllAfterOwnSignOff(t *testing.T) {
 
 func TestReviewersRejectUnknown(t *testing.T) {
 	e := setup(t)
-	if b := e.denied(t, "alice", fpath+"/reviewers", url.Values{"reviewer": {"mallory"}}); !strings.Contains(b, "unknown or ineligible reviewer mallory") {
+	if b := e.denied(t, "alice", fpath+"/reviewers", url.Values{"reviewer": {"mallory"}}); !strings.Contains(b, "mallory is not a reviewer, director or lead on this") {
 		t.Fatal("no refusal on the page")
 	}
 	e.pen2(t)
@@ -691,7 +691,7 @@ func TestReviewersWhoCannotReviewStay(t *testing.T) {
 		if m := meta(); !slices.Equal(m.Reviewers, []string{"carol"}) {
 			t.Errorf("%s: after the box is cleared: %v", name, m.Reviewers)
 		}
-		if b := e.denied(t, "alice", fpath+"/reviewers", save("bob", "carol")); !strings.Contains(b, "unknown or ineligible reviewer bob") {
+		if b := e.denied(t, "alice", fpath+"/reviewers", save("bob", "carol")); !strings.Contains(b, "bob is not a reviewer, director or lead on this") {
 			t.Errorf("%s: put back", name)
 		}
 	}
@@ -739,7 +739,7 @@ func TestDisabledNotReviewer(t *testing.T) {
 	if b := e.do(t, "alice", "GET", fpath+"/workflow", nil, nil).Body.String(); strings.Contains(b, "carol") {
 		t.Fatal("reviewer list offers a disabled account")
 	}
-	if b := e.denied(t, "alice", fpath+"/reviewers", url.Values{"reviewer": {"carol"}}); !strings.Contains(b, "unknown or ineligible reviewer carol") {
+	if b := e.denied(t, "alice", fpath+"/reviewers", url.Values{"reviewer": {"carol"}}); !strings.Contains(b, "carol is not a reviewer, director or lead on this") {
 		t.Fatal("assigned a disabled account")
 	}
 	e.do(t, "alice", "POST", fpath+"/reviewers", url.Values{"all": {"1"}}, nil)

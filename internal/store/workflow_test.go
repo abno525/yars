@@ -31,6 +31,7 @@ func denied(err error) bool {
 func ready(t *testing.T) (*Store, string, string) {
 	t.Helper()
 	s, dir, fd := newFinding(t)
+	canReview(t, s, eng, "bob", "carol")
 	if err := s.SetReviewers(eng, fd, []string{"bob"}, uAlice); err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +108,7 @@ func TestDirectorClearsUnassigned(t *testing.T) {
 // approving it still needs a sign-off by another assigned reviewer.
 func TestDirectorSignsOffOwnFinding(t *testing.T) {
 	s, _ := withEngagement(t)
+	canReview(t, s, eng, "bob")
 	f, err := s.CreateFinding(eng, "XSS", uDora.GitAuthor())
 	if err != nil {
 		t.Fatal(err)
@@ -139,6 +141,7 @@ func TestDirectorSignsOffOwnFinding(t *testing.T) {
 // her keeps it. Once a return took the sign-off, the next list drops her.
 func TestSetReviewersKeepsOwnSignOff(t *testing.T) {
 	s, _ := withEngagement(t)
+	canReview(t, s, eng, "bob", "carol")
 	f, err := s.CreateFinding(eng, "XSS", uDora.GitAuthor())
 	if err != nil {
 		t.Fatal(err)
@@ -574,9 +577,10 @@ func TestReviewersNotEmptiedInVerification(t *testing.T) {
 	}
 }
 
-func TestSetReviewersDropsAuthor(t *testing.T) {
+func TestSetReviewersSortsNames(t *testing.T) {
 	s, _, fd := newFinding(t)
-	if err := s.SetReviewers(eng, fd, []string{"carol", "alice", "bob", "bob"}, uAlice); err != nil {
+	canReview(t, s, eng, "bob", "carol")
+	if err := s.SetReviewers(eng, fd, []string{"carol", "bob", "bob"}, uAlice); err != nil {
 		t.Fatal(err)
 	}
 	if r := load(t, s, fd).F.Meta.Reviewers; !reflect.DeepEqual(r, []string{"bob", "carol"}) {
