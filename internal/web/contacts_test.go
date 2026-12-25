@@ -32,7 +32,7 @@ func (e *env) contacts(t *testing.T) []db.Contact {
 // setContacts saves acme's contacts over the ones there.
 func (e *env) setContacts(t *testing.T, rows ...db.Contact) {
 	t.Helper()
-	if err := e.srv.Store.UpdateContacts("acme", rows, store.ContactsHash(e.contacts(t)), wDora); err != nil {
+	if err := e.srv.Store.UpdateContacts("acme", rows, store.ContactList.Hash(e.contacts(t)), wDora); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -117,7 +117,7 @@ func TestContactsPanelAndEditor(t *testing.T) {
 // rows.
 func TestContactsRefused(t *testing.T) {
 	e := setup(t)
-	first := store.ContactsHash(nil)
+	first := store.ContactList.Hash(nil)
 	theirs, mine := db.Contact{Name: "Theirs"}, db.Contact{Name: "Mine", Phone: "typed"}
 	e.setContacts(t, theirs)
 	b := e.postContacts(t, "alice", contactsForm1(first, theirs, db.Contact{Email: "alone@client.example"}), http.StatusBadRequest)
@@ -160,7 +160,7 @@ func TestContactsAddRemove(t *testing.T) {
 	}
 	wantAll(t, "Remove", b, "data-unsaved>", `name="n" value="1"`, `name="name_0" value="Zoe"`)
 	wantAll(t, "every row removed", op("del-0", z), "data-unsaved>", `name="n" value="1"`, `name="name_0" value=""`)
-	if b = op("add", make([]db.Contact, store.MaxContacts)...); !strings.Contains(b, `name="n" value="50"`) {
+	if b = op("add", make([]db.Contact, store.ContactList.Max)...); !strings.Contains(b, `name="n" value="50"`) {
 		t.Error("Add row goes past the limit")
 	}
 	if got := e.contacts(t); !slices.Equal(got, []db.Contact{a, z}) {
@@ -183,7 +183,7 @@ func TestContactsArchived(t *testing.T) {
 		t.Errorf("edit: %d", rec.Code)
 	}
 	for _, op := range []string{"", "add"} {
-		f := contactsForm1(store.ContactsHash(e.contacts(t)), db.Contact{Name: "Adam"})
+		f := contactsForm1(store.ContactList.Hash(e.contacts(t)), db.Contact{Name: "Adam"})
 		f.Set("op", op)
 		e.postContacts(t, "alice", f, http.StatusForbidden)
 	}
@@ -192,7 +192,7 @@ func TestContactsArchived(t *testing.T) {
 func TestContactsTeamOnlyPages(t *testing.T) {
 	e := setup(t)
 	e.addUser(t, config.User{Username: "pen2", Role: "pentester"}) // on no team
-	form := contactsForm1(store.ContactsHash(nil), db.Contact{Name: "Zoe"})
+	form := contactsForm1(store.ContactList.Hash(nil), db.Contact{Name: "Zoe"})
 	for user, eng := range map[string]string{"pen2": "acme", "dora": "nope"} {
 		for _, c := range [][2]string{{"GET", ""}, {"GET", "/edit"}, {"POST", ""}} {
 			if rec := e.do(t, user, c[0], "/e/"+eng+"/contacts"+c[1], form, nil); rec.Code != http.StatusNotFound {
@@ -232,7 +232,7 @@ func TestContactsKeepNoDraft(t *testing.T) {
 func TestSimpleContacts(t *testing.T) {
 	e := setupSimple(t)
 	zoe := db.Contact{Name: "Zoe"}
-	e.postContacts(t, "ben", contactsForm1(store.ContactsHash(nil), zoe), http.StatusOK)
+	e.postContacts(t, "ben", contactsForm1(store.ContactList.Hash(nil), zoe), http.StatusOK)
 	if got := e.contacts(t); !slices.Equal(got, []db.Contact{zoe}) {
 		t.Errorf("stored %+v", got)
 	}

@@ -24,14 +24,13 @@ type engTabs struct {
 }
 
 // overviewView is the Overview tab: its numbers as tiles and bars only,
-// and the client's contacts and the test accounts (nil without a database).
+// and the client's contacts and the test accounts (none without a database).
 type overviewView struct {
-	Contacts     *contactsView
-	TestAccounts *testAccountsView
-	Tiles        []tile
-	SevTiles     []tile // one per configured severity with its count, then Not Defined for unscored drafts (an empty slot when there are none)
-	Bars         boardBars
-	OpenTotal    int
+	Lists     []teamListView
+	Tiles     []tile
+	SevTiles  []tile // one per configured severity with its count, then Not Defined for unscored drafts (an empty slot when there are none)
+	Bars      boardBars
+	OpenTotal int
 }
 
 type tile struct {
@@ -100,8 +99,7 @@ type engSettingsView struct {
 
 func (s *Server) routesEngTabs(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/overview", s.engOverview)
-	s.routesContacts(mux)
-	s.routesTestAccounts(mux)
+	s.routesTeamLists(mux)
 	mux.HandleFunc("GET /e/{eng}/report", s.engReport)
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}", s.reportSection)
 	mux.HandleFunc("GET /e/{eng}/report/s/{section}/edit", s.reportSectionEdit)
@@ -226,17 +224,17 @@ func (s *Server) engOverview(w http.ResponseWriter, r *http.Request) {
 		v.SevTiles = append(v.SevTiles, tile{Slot: true}) // its place kept: nothing moves when one comes
 	}
 	if s.Store.DB() != nil {
-		c, err := s.contactsOf(w, r)
+		c, _, err := contactPanel.view(s, w, r)
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
-		a, err := s.testAccountsOf(w, r)
+		a, _, err := testAccountPanel.view(s, w, r)
 		if err != nil {
 			s.fail(w, err)
 			return
 		}
-		v.Contacts, v.TestAccounts = &c, &a
+		v.Lists = []teamListView{c, a}
 	}
 	p.Overview = v
 	s.render(w, "eng_overview.html", p)

@@ -47,7 +47,7 @@ func TestNewRetestCopy(t *testing.T) {
 	if err := st.UpdateTargets("acme", store.TargetsIn, []store.ScopeTarget{{Target: "app.example"}}, "", wDora); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.UpdateContacts("acme", []db.Contact{{Name: "Zoe"}}, store.ContactsHash(nil), wDora); err != nil {
+	if err := st.UpdateContacts("acme", []db.Contact{{Name: "Zoe"}}, store.ContactList.Hash(nil), wDora); err != nil {
 		t.Fatal(err)
 	}
 	b = boxes(e.do(t, "dora", "GET", form, nil, nil).Body.String())

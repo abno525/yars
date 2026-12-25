@@ -24,7 +24,7 @@ func archivedFolder(t *testing.T) (string, *db.DB, *store.Store) {
 	attachPcap(t, st, "acme", 5000)
 	attachPcap(t, st, "beta", 5000)
 	issueReport(t, st, "acme", ".pdf", 100)
-	if err := st.UpdateContacts("acme", []db.Contact{{Name: "Zoe"}}, store.ContactsHash(nil), dora); err != nil {
+	if err := st.UpdateContacts("acme", []db.Contact{{Name: "Zoe"}}, store.ContactList.Hash(nil), dora); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Archive("acme", dora); err != nil {
