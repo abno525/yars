@@ -75,14 +75,25 @@ func eventsJSON(ev []string) string {
 
 // AddWebhook stores a webhook and returns its id. Its engagements and its
 // payload are written as given: the columns' defaults are for the webhooks
-// stored before they existed.
-func (d *DB) AddWebhook(h Webhook) (int64, error) {
-	res, err := d.Exec("INSERT INTO webhooks(url, events, secret_enc, last4, enabled, created, created_by, all_engs, engs, full_payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		h.URL, eventsJSON(h.Events), h.SecretEnc, h.Last4, b2i(h.Enabled), d.stamp(), h.CreatedBy, b2i(h.AllEngs), eventsJSON(h.Engs), b2i(h.Full))
+// stored before they existed. It and the changes below take their line in the
+// audit log along (Line).
+func (d *DB) AddWebhook(h Webhook, line ...Line) (int64, error) {
+	var id int64
+	err := d.Tx(func(tx *Tx) error {
+		res, err := tx.Exec("INSERT INTO webhooks(url, events, secret_enc, last4, enabled, created, created_by, all_engs, engs, full_payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			h.URL, eventsJSON(h.Events), h.SecretEnc, h.Last4, b2i(h.Enabled), d.stamp(), h.CreatedBy, b2i(h.AllEngs), eventsJSON(h.Engs), b2i(h.Full))
+		if err != nil {
+			return err
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		return tx.lines(line)
+	})
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	return id, nil
 }
 
 func (d *DB) hooks(where string, args ...any) ([]Webhook, error) {
@@ -116,41 +127,43 @@ func (d *DB) WebhookByID(id int64) (Webhook, bool, error) {
 	return h, err == nil, err
 }
 
-func (d *DB) hookUpdate(q string, args ...any) error {
-	res, err := d.Exec(q, args...)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+func (d *DB) hookUpdate(line []Line, q string, args ...any) error {
+	return d.Tx(func(tx *Tx) error {
+		res, err := tx.Exec(q, args...)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return tx.lines(line)
+	})
 }
 
 // UpdateWebhook changes webhook h.ID's URL, events, engagements, payload and
 // switch (not its secret). Another URL, or switching it on, starts the count
 // of failed deliveries again.
-func (d *DB) UpdateWebhook(h Webhook) error {
-	return d.hookUpdate(`UPDATE webhooks SET failures = CASE WHEN url <> ? OR (enabled = 0 AND ? = 1) THEN 0 ELSE failures END,
+func (d *DB) UpdateWebhook(h Webhook, line ...Line) error {
+	return d.hookUpdate(line, `UPDATE webhooks SET failures = CASE WHEN url <> ? OR (enabled = 0 AND ? = 1) THEN 0 ELSE failures END,
 		url = ?, events = ?, enabled = ?, all_engs = ?, engs = ?, full_payload = ? WHERE id = ?`,
 		h.URL, b2i(h.Enabled), h.URL, eventsJSON(h.Events), b2i(h.Enabled), b2i(h.AllEngs), eventsJSON(h.Engs), b2i(h.Full), h.ID)
 }
 
 // SetWebhookEnabled turns a webhook on or off; on starts the count of failed
 // deliveries again.
-func (d *DB) SetWebhookEnabled(id int64, on bool) error {
-	return d.hookUpdate("UPDATE webhooks SET enabled = ?, failures = CASE WHEN ? = 1 THEN 0 ELSE failures END WHERE id = ?", b2i(on), b2i(on), id)
+func (d *DB) SetWebhookEnabled(id int64, on bool, line ...Line) error {
+	return d.hookUpdate(line, "UPDATE webhooks SET enabled = ?, failures = CASE WHEN ? = 1 THEN 0 ELSE failures END WHERE id = ?", b2i(on), b2i(on), id)
 }
 
 // SetWebhookSecret gives a webhook another secret (its encrypted form and
 // its ending); the webhook and its deliveries stay.
-func (d *DB) SetWebhookSecret(id int64, enc, last4 string) error {
-	return d.hookUpdate("UPDATE webhooks SET secret_enc = ?, last4 = ? WHERE id = ?", enc, last4, id)
+func (d *DB) SetWebhookSecret(id int64, enc, last4 string, line ...Line) error {
+	return d.hookUpdate(line, "UPDATE webhooks SET secret_enc = ?, last4 = ? WHERE id = ?", enc, last4, id)
 }
 
 // DeleteWebhook removes a webhook and its deliveries.
-func (d *DB) DeleteWebhook(id int64) error {
-	return d.hookUpdate("DELETE FROM webhooks WHERE id = ?", id)
+func (d *DB) DeleteWebhook(id int64, line ...Line) error {
+	return d.hookUpdate(line, "DELETE FROM webhooks WHERE id = ?", id)
 }
 
 func stampAt(t time.Time) string { return t.UTC().Format(time.RFC3339) }

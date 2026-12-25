@@ -97,8 +97,8 @@ func (d *DB) StartArchiveGrace() error { return d.SetSetting(RetainArchiveFromKe
 
 // SetRetention stores the settings; each value is 0–3650, the archive days
 // not 1–29, or nothing is stored. Another number of archive days begins the
-// grace.
-func (d *DB) SetRetention(r Retention) error {
+// grace. All of them and line are stored or none.
+func (d *DB) SetRetention(r Retention, line ...Line) error {
 	vals := [][2]any{{RetainAuditKey, r.AuditDays}, {RetainCheckRunKey, r.CheckRunDays}, {RetainSessionKey, r.SessionDays}}
 	for _, kv := range vals {
 		if n := kv[1].(int); n < 0 || n > retainMax {
@@ -112,19 +112,23 @@ func (d *DB) SetRetention(r Retention) error {
 	if err != nil {
 		return err
 	}
-	for _, kv := range vals { // all checked first: a refused value stores nothing
-		if err := d.SetSetting(kv[0].(string), strconv.Itoa(kv[1].(int))); err != nil {
+	return d.Tx(func(tx *Tx) error {
+		for _, kv := range vals {
+			if err := tx.SetSetting(kv[0].(string), strconv.Itoa(kv[1].(int))); err != nil {
+				return err
+			}
+		}
+		// a number without a grace would delete nothing for good
+		if r.ArchiveDays != old.ArchiveDays || r.ArchiveDays > 0 && old.ArchiveFrom.IsZero() {
+			if err := tx.SetSetting(RetainArchiveFromKey, d.stamp()); err != nil {
+				return err
+			}
+		}
+		if err := tx.SetSetting(RetainArchiveKey, strconv.Itoa(r.ArchiveDays)); err != nil {
 			return err
 		}
-	}
-	// the grace before the number: a stop between the two only makes it longer.
-	// A number without a grace would delete nothing for good
-	if r.ArchiveDays != old.ArchiveDays || r.ArchiveDays > 0 && old.ArchiveFrom.IsZero() {
-		if err := d.StartArchiveGrace(); err != nil {
-			return err
-		}
-	}
-	return d.SetSetting(RetainArchiveKey, strconv.Itoa(r.ArchiveDays))
+		return tx.lines(line)
+	})
 }
 
 // Pruned counts what a Prune deleted (AIUsage: calls to the AI provider,
