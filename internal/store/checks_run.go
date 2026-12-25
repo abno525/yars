@@ -182,7 +182,7 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 	if only == "" && stepped {
 		total = len(ruleList) // the finding's own rules
 	}
-	s.db.RunProgress(id, 0, total) // "0/6" from the start
+	s.unrecorded(id, engID, s.db.RunProgress(id, 0, total)) // "0/6" from the start
 	// read while nothing can take it away (a cancel waits for checks.start):
 	// the answer when it is cancelled before this start has answered
 	asStarted, startedErr := s.db.Run(id)
@@ -365,7 +365,7 @@ func (s *Store) runCheck(j checkJob) {
 		return
 	}
 	if err := s.writable(eng); err != nil {
-		s.dropCheck(j, err.Error())
+		s.dropCheck(j, err)
 		return
 	}
 	// the engagement's AI switch as it is now, not as it was when the run was
@@ -401,13 +401,19 @@ func (s *Store) runCheck(j checkJob) {
 	// it runs the rules of now, not of when it was asked for (it may have
 	// waited); changed while it runs (also changed and changed back: the
 	// signature moves), some rules ran as they were and some as they are,
-	// so it records a version that is never current
+	// so it records a version that is never current. A run whose version cannot
+	// be recorded fails: the gate would count it for rules it did not run
 	began, stamp := s.rulesNow()
-	s.db.SetRunRules(id, began)
+	if err := s.db.SetRunRules(id, began); err != nil {
+		s.failRun(id, eng, fid, err.Error())
+		return
+	}
 	progress := func(done, total int) {
-		if s.db.RunProgress(id, done, total) == nil {
+		err := s.db.RunProgress(id, done, total)
+		if err == nil {
 			s.notify(Change{Eng: eng, Fid: fid, Kind: ChangeCheck})
 		}
+		s.unrecorded(id, eng, err)
 	}
 	var vs []rules.Violation
 	if c, ok := s.Linter.(StepChecker); ok {
@@ -416,17 +422,21 @@ func (s *Store) runCheck(j checkJob) {
 		// would keep is of the rules it was asked with)
 		if now := stepRules(c, ref.F); !sameRules(now, j.stepRules) || began != j.rules {
 			only, keep = "", nil
-			s.db.SetSteps(id, runSteps(id, now, "", nil))
+			s.unrecorded(id, eng, s.db.SetSteps(id, runSteps(id, now, "", nil)))
 		}
 		vs = c.CheckWith(ctx, ref.F, rules.Hooks{
 			Only:     only,
 			Progress: progress,
 			Start: func(r rules.Rule) {
-				if s.db.StepStarted(id, r.ID, time.Now()) == nil {
+				err := s.db.StepStarted(id, r.ID, time.Now())
+				if err == nil {
 					s.notify(Change{Eng: eng, Fid: fid, Kind: ChangeCheck})
 				}
+				s.unrecorded(id, eng, err)
 			},
-			Done: func(r rules.Rule, got []rules.Violation) { s.db.StepDone(stepOutcome(id, r, got)) },
+			Done: func(r rules.Rule, got []rules.Violation) {
+				s.unrecorded(id, eng, s.db.StepDone(stepOutcome(id, r, got)))
+			},
 		})
 		vs = append(keep.violations(), vs...)
 	} else {
@@ -435,7 +445,10 @@ func (s *Store) runCheck(j checkJob) {
 		progress(1, 1)
 	}
 	if !s.rulesHold(stamp) {
-		s.db.SetRunRules(id, began+"+changed")
+		if err := s.db.SetRunRules(id, began+"+changed"); err != nil {
+			s.failRun(id, eng, fid, err.Error())
+			return
+		}
 	}
 	if s.beforeFinish != nil {
 		s.beforeFinish()
@@ -460,6 +473,14 @@ func (s *Store) runCheck(j checkJob) {
 	s.notify(Change{Eng: eng, Fid: fid, Kind: ChangeChat, Seq: seq})
 }
 
+// unrecorded logs that a part of run id is not stored: how far it is, or how
+// one of its rules ended. The run goes on, and its results are kept.
+func (s *Store) unrecorded(id int64, eng string, err error) {
+	if err != nil {
+		s.Log().Error("check: a part of a run is not recorded", "eng", eng, "run", id, "err", err)
+	}
+}
+
 // emitCheck tells the subscribers that run id of ref ended, with its counts,
 // and returns the event; ok is false when the run could not be read (nothing
 // is told then). bulk: the run was one of many started with one press.
@@ -470,7 +491,10 @@ func (s *Store) emitCheck(id int64, ref FindingRef, bulk bool) (ev Event, ok boo
 	}
 	ev = findingEvent(EventCheck, run.By, ref)
 	ev.State, ev.Bulk = run.State, bulk
-	dis, _ := s.db.Dismissals(ref.EngID, ref.F.Meta.ID)
+	dis, err := s.db.Dismissals(ref.EngID, ref.F.Meta.ID)
+	if err != nil { // the counts then hold what was dismissed too
+		s.Log().Error("check: the dismissals for a run's counts are not read", "eng", ref.EngID, "run", id, "err", err)
+	}
 	if res, err := s.db.RunResults(id); err == nil {
 		for _, r := range res {
 			if r.Target == "rules" || r.Target == "ai" {

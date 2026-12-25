@@ -334,26 +334,9 @@ func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref Find
 	if err := s.unmoved(engID, head0); err != nil {
 		return ref, err
 	}
-	prev := map[string][]byte{}
-	var made []string
-	for p, b := range files {
-		old, err := s.readFile(p)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return ref, err
-		}
-		prev[p] = old
-		if dirp := path.Dir(p); old == nil {
-			if _, err := s.root.Lstat(dirp); err != nil {
-				if err := s.root.MkdirAll(dirp, 0o700); err != nil {
-					return ref, err
-				}
-				made = append(made, dirp)
-			}
-		}
-		if err := s.writeFile(p, b); err != nil {
-			s.restore(prev, made)
-			return ref, err
-		}
+	prev, made, err := s.writeFiles(files)
+	if err != nil {
+		return ref, err
 	}
 	fp := findingPath(engID, ref.Dir)
 	fid := ref.F.Meta.ID
@@ -421,6 +404,37 @@ func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref Find
 		serr = errors.Join(serr, s.carryApproval(ref, ApprovalHash(prev[fp]), ApprovalHash(files[fp])))
 	}
 	return ref, serr
+}
+
+// writeFiles writes files, making their folders, and returns what they held
+// before (nil = did not exist) and the folders it made. When one of them
+// fails, all are as they were.
+func (s *Store) writeFiles(files map[string][]byte) (prev map[string][]byte, made []string, err error) {
+	prev = map[string][]byte{}
+	defer func() {
+		if err != nil {
+			s.restore(prev, made)
+		}
+	}()
+	for p, b := range files {
+		old, err := s.readFile(p)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return prev, made, err
+		}
+		prev[p] = old
+		if dirp := path.Dir(p); old == nil {
+			if _, err := s.root.Lstat(dirp); err != nil {
+				if err := s.root.MkdirAll(dirp, 0o700); err != nil {
+					return prev, made, err
+				}
+				made = append(made, dirp)
+			}
+		}
+		if err := s.writeFile(p, b); err != nil {
+			return prev, made, err
+		}
+	}
+	return prev, made, nil
 }
 
 // restore puts back files written before a failure (nil = did not exist)

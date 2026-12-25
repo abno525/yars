@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -338,6 +339,35 @@ func TestAdminAI(t *testing.T) {
 	e.do(t, "dora", "POST", "/admin/ai", url.Values{"provider": {"off"}}, nil)
 	if v, _ := d.Setting("ai.provider"); v != "off" {
 		t.Fatalf("provider %q", v)
+	}
+}
+
+// The AI settings are saved all or none, with their line in the audit log: a
+// save that breaks off leaves no new address with the old key.
+func TestAdminAISavedWhole(t *testing.T) {
+	e := setup(t)
+	d := e.srv.Store.DB()
+	form := url.Values{"provider": {"openai"}, "base_url": {"https://api.example.com/v1"}, "model": {"m1"}, "key": {"sk-live-0123456789abcdef3f2a"},
+		"price_in": {"3"}, "price_out": {"15"}, "limit": {"20"}}
+	if rec := e.do(t, "dora", "POST", "/admin/ai", form, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("save %d %s", rec.Code, rec.Body)
+	}
+	if l, _ := d.AuditLog(1); len(l) != 1 || l[0].Actor != "dora" || l[0].Action != "settings.ai" || l[0].Detail != "openai m1 key …3f2a price 3/15 limit 20" {
+		t.Fatalf("audit %+v", l)
+	}
+	was, err := d.Settings("ai.")
+	if err != nil || len(was) != 7 {
+		t.Fatalf("%d settings, %v", len(was), err)
+	}
+	if _, err := d.Exec("CREATE TRIGGER boom BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	other := url.Values{"provider": {"anthropic"}, "base_url": {"https://other.example.com"}, "model": {"m2"}, "key": {"sk-live-another-one-9z9z"}}
+	if rec := e.do(t, "dora", "POST", "/admin/ai", other, nil); rec.Code != http.StatusInternalServerError {
+		t.Errorf("a save without its audit line: %d", rec.Code)
+	}
+	if now, err := d.Settings("ai."); err != nil || !maps.Equal(now, was) {
+		t.Errorf("a part was saved (%v): provider %q, model %q", err, now["ai.provider"], now["ai.model"])
 	}
 }
 

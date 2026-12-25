@@ -11,7 +11,9 @@ What changed for people who run or use YARS. Newest first.
 - Findings and leads made of a scan stay as they are. Make finding on such a lead takes the lead's own host, no longer every host of the issue, and names who put it on the team board as who found it.
 - The copy of the old database still holds the scans. Delete it when you no longer need it.
 - To bring in findings of a scanner, let an assistant write them over MCP ([docs/mcp.md](docs/mcp.md#tools)), or write them with a script in a clone, with `yars new`, and push ([docs/git.md](docs/git.md#a-new-finding)).
+- A push to the main repository (the settings in `.yars`) takes a Git token with every action, or the password. If you push settings with a token that has some of them only, make a new one with all of them ticked (Settings › Tokens). Pushes to an engagement take what they took before ([docs/git.md](docs/git.md#push-rules)).
 - A token made before keeps its actions. An assistant that calls one of the removed MCP tools is told that there is no such tool.
+- `yars useradd --email` refuses what is not an address, as the website does. A script that gave something else there has to give an address or leave the option out. The accounts you have stay as they are.
 
 ### Removed
 
@@ -24,10 +26,17 @@ What changed for people who run or use YARS. Newest first.
 
 - An export that is over its time limit, or is cancelled, stops everything it started. Before, the LaTeX of a PDF or a program started by an export script could go on running. Not on Windows.
 - Ctrl-C ends `yars export` and `yars lint` together with the script or the pandoc they run.
+- A check result on the finding's page can be dismissed while the next check runs, and when a rule failed in the last check. A result of an older text cannot be dismissed over MCP any more: the refusal says to run Check again.
+- A change of several files that fails half way leaves no file changed, and a new finding that cannot be written no longer uses up its number.
+- A check run whose version of the rules cannot be recorded fails. Before, Sign off and Approve could count a run whose rules changed on the way. Other parts of a run that cannot be stored are in the service log.
 - A change, a login or a download whose line cannot be written to the audit log leaves an error in the service log; a command prints it (before: only some did). Revoking a token no longer answers "not found" then ([docs/deploy.md](docs/deploy.md#logs)).
 - A webhook delivery whose webhook could not be read from the database says `webhook unreadable` and is tried again (before: `webhook removed`, though the webhook was there).
 - All of a finding's text reaches Jira as text. Before, only braces were escaped: `[~name]`, `!address!`, `-word-` or a line that starts with `h1.` became a mention, a picture, struck text or a heading. Only links to `http`, `https` and `mailto` are links in the issue; of any other the text and the address stay. Text in code blocks is sent as it is ([docs/exporters.md](docs/exporters.md#jira-text)).
 - Italic and struck text, a rule (`---`) and a Markdown escape such as `\*` in a finding read in Jira as on the website. The text of an issue changes with the next send.
+- The search of the team board keeps the letters typed while its answer is on the way.
+- The editors of the assets, the classification, the details, CVSS, the scope lists and the coverage show the time of a draft next to Restore, and `Session expired · not saved` (before: neither).
+- Saving a webhook that was deleted in another tab answers "not found" (before: an internal error, and an error in the service log).
+- Admin › AI saves all its settings or none, together with the line in the audit log (before: a save that broke off could leave the new address with the old key).
 
 ## 1.1.1 (2026-12-25)
 

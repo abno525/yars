@@ -523,6 +523,10 @@ const (
 // create creates findings only, as it did before engagements came.
 var TokenActions = []string{"create", "edit", "comment", "submit", "sign_off", "approve", "status", "reviewers", "checks", "export", "engagements"}
 
+// ReviewActions are the token actions the simple workflow has no use for: it
+// has no reviewers, no submit and no sign-off.
+var ReviewActions = []string{"reviewers", "submit", "sign_off"}
+
 // StatusSplit are the actions a token stored with "status" before they were
 // actions of their own could take with it (migration 035 adds them).
 var StatusSplit = []string{"submit", "sign_off", "approve"}
@@ -551,6 +555,15 @@ func (t TokenInfo) Allows(action string) bool {
 		return true
 	}
 	return slices.Contains(t.Scopes, action)
+}
+
+// Full reports whether the token may perform every action: made with all, or
+// with each action there is to tick (simple: in the simple workflow, which
+// has no ReviewActions).
+func (t TokenInfo) Full(simple bool) bool {
+	return !slices.ContainsFunc(TokenActions, func(a string) bool {
+		return !t.Allows(a) && !(simple && slices.Contains(ReviewActions, a))
+	})
 }
 
 // ReadOnly reports whether the token may only read.

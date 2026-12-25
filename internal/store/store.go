@@ -30,7 +30,9 @@ import (
 )
 
 var (
-	ErrNotFound    = errors.New("not found")
+	// ErrNotFound is the database's too: what is not in a table is not there
+	// either.
+	ErrNotFound    = db.ErrNotFound
 	ErrConflict    = errors.New("the finding changed since you read it")
 	ErrInvalidBody = errors.New("invalid section body")
 	// ErrInvalidValue marks a rejected front-matter value (CVSS vector, severity).
