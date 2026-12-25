@@ -82,22 +82,13 @@ func (s *Store) board(eng string) error {
 	return err
 }
 
-// boardErr maps the database's errors to the store's.
-func boardErr(err error) error {
-	if errors.Is(err, db.ErrNotFound) {
-		return ErrNotFound
+// boardWritten ends a write on eng's board: when it went through (err is
+// nil), the subscribers are told.
+func (s *Store) boardWritten(eng string, err error) error {
+	if err == nil {
+		s.notify(Change{Eng: eng, Kind: ChangeBoard})
 	}
 	return err
-}
-
-// boardWritten ends a write on eng's board: when it went through (err is
-// nil), the subscribers are told, else the error is the store's.
-func (s *Store) boardWritten(eng string, err error) error {
-	if err != nil {
-		return boardErr(err)
-	}
-	s.notify(Change{Eng: eng, Kind: ChangeBoard})
-	return nil
 }
 
 func oneLine(field, label, v string, max int, required bool) (string, error) {
@@ -172,8 +163,7 @@ func (s *Store) Note(eng string, num int, u config.User) (Note, error) {
 	if err := s.mayRead(eng, u); err != nil {
 		return Note{}, err
 	}
-	n, err := s.db.Note(eng, num)
-	return n, boardErr(err)
+	return s.db.Note(eng, num)
 }
 
 // Notes returns eng's notes that f picks, the latest activity first, for u
@@ -368,7 +358,7 @@ func (s *Store) MakeFindingFor(eng string, num int, writer string, u config.User
 	}
 	n, err := s.db.Note(eng, num)
 	if err != nil {
-		return FindingRef{}, boardErr(err)
+		return FindingRef{}, err
 	}
 	if n.Finding == "" && !n.Pending && n.State != "confirmed" && n.State != "info" {
 		return FindingRef{}, fieldErr("state", "Only a confirmed or info note becomes a finding")
@@ -377,12 +367,12 @@ func (s *Store) MakeFindingFor(eng string, num int, writer string, u config.User
 		s.beforeClaim()
 	}
 	if err := s.db.ClaimNote(eng, num); err != nil {
-		return FindingRef{}, boardErr(err)
+		return FindingRef{}, err
 	}
 	// the note as claimed: nothing changes it any more
 	if n, err = s.db.Note(eng, num); err != nil {
 		s.db.UnclaimNote(eng, num)
-		return FindingRef{}, boardErr(err)
+		return FindingRef{}, err
 	}
 	ref, err := s.findingOfNote(n, writer, u)
 	if err != nil {
