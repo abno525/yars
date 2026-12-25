@@ -61,6 +61,23 @@ func newFx(t *testing.T) *fx {
 	return &fx{t: t, dir: r.Dir, dbPath: dbPath, s: &Server{Store: st, Index: index.New(st, r), Cfg: cfg, Users: func() []config.User { return users }}}
 }
 
+// acme is the arguments of a call on acme: acme("k", "v", …).
+func acme(kv ...string) map[string]any {
+	m := map[string]any{"engagement": "acme"}
+	for i := 0; i < len(kv); i += 2 {
+		m[kv[i]] = kv[i+1]
+	}
+	return m
+}
+
+// status sets the status of a finding of acme, past the workflow.
+func (f *fx) status(fid, status string) {
+	f.t.Helper()
+	if err := f.s.Store.DB().Tx(func(tx *db.Tx) error { return tx.PutState("acme", fid, db.State{Status: status}) }); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 // rpc sends one request and returns the decoded response.
 func (f *fx) rpc(u config.User, method string, params any) map[string]any {
 	f.t.Helper()

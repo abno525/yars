@@ -92,13 +92,6 @@ set_lead_severity team comment
 edit_lead team comment
 make_finding team create
 
-list_scan_issues team read
-read_scan_issue team read
-take_scan_issues team create
-take_scan_issues:as=leads team comment
-skip_scan_issues team create
-add_scan_assets team edit
-
 list_destinations team read
 export team export
 get_export team read

@@ -1,10 +1,15 @@
 package mcp
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
@@ -222,6 +227,63 @@ func TestMoveFindingAnew(t *testing.T) {
 	}
 	if text := f.ok(dora, "move_finding", moveTo("beta", "add_team", true)); !strings.Contains(text, `"engagement":"beta"`) || f.team("beta") != "alice,pen2" {
 		t.Errorf("%s, the team %s", text, f.team("beta"))
+	}
+}
+
+// deadlineRec is a response that records each write deadline set on it, as a
+// real connection takes them.
+type deadlineRec struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (d *deadlineRec) SetWriteDeadline(at time.Time) error {
+	d.deadlines = append(d.deadlines, at)
+	return nil
+}
+
+// A move has no write deadline while it runs and a minute for the answer,
+// also for a refusal of the store. The other calls keep the server's.
+func TestMoveFindingWait(t *testing.T) {
+	f := movedFx(t)
+	tk := auth.NewTokens(f.s.Store.DB())
+	tok, err := tk.Add("dora")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := f.s.HTTPHandler(tk)
+	call := func(tool string, a map[string]any) *deadlineRec {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": a}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", "/mcp", bytes.NewReader(b))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := &deadlineRec{ResponseRecorder: httptest.NewRecorder()}
+		h.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("%s: %d %s", tool, rec.Code, rec.Body)
+		}
+		return rec
+	}
+	for _, c := range []struct {
+		args map[string]any
+		says string
+	}{
+		{moveTo("beta"), "not on the team of beta"},
+		{moveTo("beta", "add_team", true), "moved F-001 to beta"},
+	} {
+		rec := call("move_finding", c.args)
+		if !strings.Contains(rec.Body.String(), c.says) {
+			t.Errorf("%v: %s", c.args, rec.Body)
+		}
+		if l := rec.deadlines; len(l) != 2 || !l[0].IsZero() || time.Until(l[1]) < 50*time.Second || time.Until(l[1]) > time.Minute {
+			t.Errorf("%v: the write deadlines %v", c.args, l)
+		}
+	}
+	if rec := call("list_findings", acme()); len(rec.deadlines) != 0 {
+		t.Errorf("list_findings: the write deadlines %v", rec.deadlines)
 	}
 }
 
