@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -88,6 +89,34 @@ func TestBulkApproveSkipsOpenChecks(t *testing.T) {
 	}
 	if e.status(t) != "verification" || e.statusOf(t, "acme", clean) != "complete" {
 		t.Fatal("wrong statuses")
+	}
+}
+
+// When the check runs cannot be read, nobody is offered a sign-off: the bulk
+// bar counts every row in verification as gated, and the filter of Ready to
+// approve returns the error.
+func TestUnreadChecksGateEveryRow(t *testing.T) {
+	e := setup(t)
+	e.rules(t, "- id: none\n  target: title\n  regex_forbid: 'zzz'\n", nil)
+	e.toVerification(t)
+	e.checked(t, "acme", fdir)
+	rows, err := e.srv.Index.Rows(index.Query{EngID: "acme", Status: "verification"})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows in verification: %d, %v", len(rows), err)
+	}
+	key := "acme/" + fdir
+	if e.srv.gatedRows(workflow.Flow{}, rows)[key] {
+		t.Fatal("a checked clean finding is gated")
+	}
+	if _, err := e.srv.Store.DB().Exec("ALTER TABLE check_runs RENAME TO gone_runs"); err != nil {
+		t.Fatal(err)
+	}
+	if !e.srv.gatedRows(workflow.Flow{}, rows)[key] {
+		t.Fatal("not gated although its checks cannot be read")
+	}
+	v := inboxView{Lists: map[workflow.Inbox][]inboxRow{workflow.InboxApprove: {baseRow(rows[0], "Acme")}}}
+	if _, err := e.srv.withoutOpenChecks(v); err == nil {
+		t.Fatal("Ready to approve is filtered without an error although the checks cannot be read")
 	}
 }
 

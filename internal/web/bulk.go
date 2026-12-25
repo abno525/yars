@@ -395,9 +395,8 @@ func (b *bulkBar) addRow(f workflow.Flow, u config.User, row index.Row, opts []w
 // gatedRows are the rows ("eng/dir") whose sign-off the store would refuse
 // now (in workflow f: Sign off and Approve of a row in verification, or in
 // the simple workflow Complete of a draft), read as Ready to approve reads
-// them (withoutOpenChecks): open checks, or with Require Check on no
-// finished check on the content. When they cannot be read, every such
-// row counts as gated.
+// them (waitOnChecks). When they cannot be read, every such row counts as
+// gated.
 func (s *Server) gatedRows(f workflow.Flow, rows []index.Row) map[string]bool {
 	from, what := "verification", "Sign off and Approve"
 	if f.Simple {
@@ -409,49 +408,12 @@ func (s *Server) gatedRows(f workflow.Flow, rows []index.Row) map[string]bool {
 			cand = append(cand, r)
 		}
 	}
-	if len(cand) == 0 || s.Store.Linter == nil {
-		return nil
-	}
-	gated := map[string]bool{}
-	all := func(err error) map[string]bool {
+	gated, err := s.waitOnChecks(cand)
+	if err != nil {
 		s.log().Error("bulk bar: an action is left out of its rows", "action", what, "rows", len(cand), "err", err)
+		gated = map[string]bool{}
 		for _, r := range cand {
 			gated[r.EngID+"/"+r.Dir] = true
-		}
-		return gated
-	}
-	keys := make([]store.GateKey, 0, len(cand))
-	for _, r := range cand {
-		keys = append(keys, store.GateKey{Eng: r.EngID, Fid: r.ID, Hash: r.Full})
-	}
-	gates, err := s.Store.CheckGates(keys)
-	if err != nil {
-		return all(err)
-	}
-	known, key, err := s.openCache.valid(s)
-	if err != nil {
-		return all(err)
-	}
-	for _, r := range cand {
-		k := r.EngID + "/" + r.Dir
-		if gates[r.EngID+"/"+r.ID] != "" {
-			gated[k] = true
-			continue
-		}
-		open, ok := known[k]
-		if !ok {
-			vs, err := s.Store.OpenChecks(r.EngID, r.Dir)
-			if errors.Is(err, store.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return all(err)
-			}
-			open = len(vs) > 0
-			s.openCache.put(key, k, open)
-		}
-		if open {
-			gated[k] = true
 		}
 	}
 	return gated

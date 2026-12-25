@@ -360,56 +360,71 @@ func (c *openCache) put(k openKey, finding string, open bool) {
 	}
 }
 
-// withoutOpenChecks drops from Ready to approve the findings with open
-// (undismissed) check errors or warnings (Store.OpenChecks, the gate's own
-// source), and with Require Check on those without a finished check run on
-// their content (Store.CheckGates): a director gets clean findings only. Read now, since runs,
-// dismissals and rule changes do not wait for the index. The filter Led by
-// others is treated the same. v is shared: a changed view gets its own maps.
-func (s *Server) withoutOpenChecks(v inboxView) (inboxView, error) {
-	rows := slices.Concat(v.Lists[workflow.InboxApprove], v.Led[workflow.InboxApprove])
+// checkGates is Store.CheckGates for rows, by "eng/ID". It is read now, never
+// cached: runs start and fail without moving a change counter, and the setting
+// can change.
+func (s *Server) checkGates(rows []index.Row) (map[string]string, error) {
+	keys := make([]store.GateKey, 0, len(rows))
+	for _, r := range rows {
+		keys = append(keys, store.GateKey{Eng: r.EngID, Fid: r.ID, Hash: r.Full})
+	}
+	return s.Store.CheckGates(keys)
+}
+
+// waitOnChecks are the rows ("eng/dir") that the store would not let anybody
+// sign off now: those with open (undismissed) check errors or warnings
+// (Store.OpenChecks, the gate's own source), and with Require Check on those
+// without a finished check run on their content.
+func (s *Server) waitOnChecks(rows []index.Row) (map[string]bool, error) {
 	if len(rows) == 0 || s.Store.Linter == nil {
-		return v, nil
+		return nil, nil
 	}
 	known, key, err := s.openCache.valid(s)
 	if err != nil {
-		return v, err
+		return nil, err
 	}
-	drop := map[string]bool{}
-	// Require Check: the latest run must have finished on the content (read
-	// now in one query, never cached: runs start and fail without moving a
-	// change counter, and the setting can change)
-	keys := make([]store.GateKey, 0, len(rows))
-	for _, r := range rows {
-		keys = append(keys, store.GateKey{Eng: r.EngID, Fid: r.row.ID, Hash: r.row.Full})
-	}
-	gates, err := s.Store.CheckGates(keys)
+	gates, err := s.checkGates(rows)
 	if err != nil {
-		return v, err
+		return nil, err
 	}
+	wait := map[string]bool{}
 	for _, r := range rows {
-		if gates[r.EngID+"/"+r.row.ID] != "" {
-			drop[r.Key] = true
+		k := r.EngID + "/" + r.Dir
+		if gates[r.EngID+"/"+r.ID] != "" {
+			wait[k] = true
 			continue
 		}
-		open, ok := known[r.Key]
+		open, ok := known[k]
 		if !ok {
-			vs, err := s.Store.OpenChecks(r.EngID, r.row.Dir)
+			vs, err := s.Store.OpenChecks(r.EngID, r.Dir)
 			if errors.Is(err, store.ErrNotFound) {
 				continue // gone since the index read it: the next one drops it
 			}
 			if err != nil {
-				return v, err
+				return nil, err
 			}
 			open = len(vs) > 0
-			s.openCache.put(key, r.Key, open)
+			s.openCache.put(key, k, open)
 		}
 		if open {
-			drop[r.Key] = true
+			wait[k] = true
 		}
 	}
-	if len(drop) == 0 {
-		return v, nil
+	return wait, nil
+}
+
+// withoutOpenChecks drops from Ready to approve the findings that wait on
+// checks (waitOnChecks): a director gets clean findings only. Read now, since
+// runs, dismissals and rule changes do not wait for the index. The filter Led
+// by others is treated the same. v is shared: a changed view gets its own maps.
+func (s *Server) withoutOpenChecks(v inboxView) (inboxView, error) {
+	var rows []index.Row
+	for _, r := range slices.Concat(v.Lists[workflow.InboxApprove], v.Led[workflow.InboxApprove]) {
+		rows = append(rows, r.row)
+	}
+	drop, err := s.waitOnChecks(rows)
+	if err != nil || len(drop) == 0 {
+		return v, err
 	}
 	kept := func(lists map[workflow.Inbox][]inboxRow) map[workflow.Inbox][]inboxRow {
 		out := maps.Clone(lists)
@@ -496,14 +511,10 @@ func (s *Server) staleRows(u config.User, engs []store.Engagement, led bool) ([]
 			}
 		}
 	}
-	keys := make([]store.GateKey, 0, len(rows))
-	for _, r := range rows {
-		keys = append(keys, store.GateKey{Eng: r.EngID, Fid: r.ID, Hash: r.Full})
-	}
-	if len(keys) == 0 || s.Store.Linter == nil {
+	if len(rows) == 0 || s.Store.Linter == nil {
 		return nil, nil
 	}
-	gates, err := s.Store.CheckGates(keys)
+	gates, err := s.checkGates(rows)
 	if err != nil {
 		return nil, err
 	}
