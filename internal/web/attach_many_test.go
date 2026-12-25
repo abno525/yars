@@ -72,7 +72,7 @@ func TestSeveralFilesGoOneRequestEach(t *testing.T) {
 // first answer closed the second image's dialog without sending it. Only the
 // script's text is checked: it runs in a browser.
 func TestRedactSaveHoldsTheQueue(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	i := strings.Index(js, "if (evt.target.closest('[data-redact-undo]'))")
 	if i < 0 {
 		t.Fatal("no Redact click handler")
@@ -104,7 +104,7 @@ func TestRedactSaveHoldsTheQueue(t *testing.T) {
 		"if (yarsRx.saving) { yarsRx.dlg.showModal(); return; }",
 	} {
 		if !strings.Contains(js, want) {
-			t.Errorf("app.js lacks %q", want)
+			t.Errorf("upload.js lacks %q", want)
 		}
 	}
 	cl := js[strings.Index(js, "var yarsRx = null;"):]
@@ -120,7 +120,7 @@ func TestRedactSaveHoldsTheQueue(t *testing.T) {
 // covered. So no box starts then, and one still being drawn (Ctrl+S with the
 // button held) is dropped.
 func TestRedactNoBoxWhileSaving(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	down := js[strings.Index(js, "function yarsRedactPoint(evt)"):]
 	down = jsFunc(t, down, "document.addEventListener('pointerdown', function (evt) {", "\n});")
 	if g, d := strings.Index(down, "yarsRx.saving"), strings.Index(down, "yarsRx.drag ="); g < 0 || d < g {
@@ -135,10 +135,10 @@ func TestRedactNoBoxWhileSaving(t *testing.T) {
 // The script's parts for several files, a paste and a drop. Only its text is
 // checked: the queue, the paste and the drop run in a browser.
 func TestSeveralFilesScript(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	// no path takes the first file alone
 	if strings.Contains(js, "files[0]") {
-		t.Error("app.js still takes files[0]")
+		t.Error("upload.js still takes files[0]")
 	}
 	add := jsFunc(t, js, "function yarsFilesAdd(host, files)", "\n}\n")
 	for _, want := range []string{"YARS_FILES_AT_ONCE", "yarsFileQ.push(", "yarsFilesNext()", " left out"} {
@@ -173,7 +173,7 @@ func TestSeveralFilesScript(t *testing.T) {
 		"document.addEventListener('dragover', yarsFilesOver);",
 	} {
 		if !strings.Contains(js, want) {
-			t.Errorf("app.js lacks %s", want)
+			t.Errorf("upload.js lacks %s", want)
 		}
 	}
 	paste := jsFunc(t, js, "function yarsFilesPaste(evt)", "\n}\n")

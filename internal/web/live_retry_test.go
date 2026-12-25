@@ -70,7 +70,7 @@ func TestSessionExpiredSaidForOwnRequest(t *testing.T) {
 	herr := jsFunc(t, app, "document.addEventListener('htmx:responseError', function (evt) {", "\n});")
 	wantAll(t, "the 401 of an htmx request", herr, "if (xhr && xhr.status === 401) { yarsExpired(yarsOwn(evt.detail)); return; }")
 	// an upload is the user's own; the presence beat is not
-	if up := jsFunc(t, app, "function yarsUpload(", "\n}\n"); !strings.Contains(up, "if (r.status === 401) { yarsExpired(true); return false; }") {
+	if up := jsFunc(t, script(t, "upload.js"), "function yarsUpload(", "\n}\n"); !strings.Contains(up, "if (r.status === 401) { yarsExpired(true); return false; }") {
 		t.Error("the 401 of an upload is not said as the user's own request")
 	}
 	if !strings.Contains(app, "if (r.status === 401) yarsExpired(); else if (r.ok) yarsExpiredSay.said = false;") {

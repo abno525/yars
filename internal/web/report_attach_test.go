@@ -313,7 +313,7 @@ func TestReportPicturePurgeElsewhere(t *testing.T) {
 
 // The page's script. Only its text is checked: it runs in a browser.
 func TestReportPictureScript(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	// the panel the answer brings takes the place of the page's
 	up := jsFunc(t, js, "function yarsUpload(", "\n}\n")
 	wantAll(t, "yarsUpload", up, "tmp.querySelector('#attachments')", "document.getElementById('attachments')", "htmx.process(panel)")
@@ -330,7 +330,7 @@ func TestReportPictureScript(t *testing.T) {
 // A picture under a name without its ending (scan, scan.txt) has no picture's
 // type in the browser: the page tells it by its first bytes, as the server does.
 func TestReportPictureScriptTellsAPicture(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	is := jsFunc(t, js, "function yarsIsPicture(blob)", "\n}\n")
 	wantAll(t, "yarsIsPicture", is, "blob.slice(0, 14).arrayBuffer()", "String.fromCharCode.apply(null, new Uint8Array(a))")
 	re := regexp.MustCompile(between(is, "return /", "/.test(")[len("return /"):])

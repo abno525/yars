@@ -15,8 +15,8 @@ import (
 // same request, and yarsUpload reads the same answer. Only the script's text
 // is checked: it runs in a browser.
 func TestUploadScriptProgress(t *testing.T) {
-	js := script(t, "app.js")
-	wantAll(t, "app.js", js, "var YARS_PICTURE_MAX = 10 * 1024 * 1024;")
+	js := script(t, "upload.js")
+	wantAll(t, "upload.js", js, "var YARS_PICTURE_MAX = 10 * 1024 * 1024;")
 	post := jsFunc(t, js, "function yarsPost(url, fd, progress)", "\n}\n")
 	wantAll(t, "yarsPost", post,
 		"new XMLHttpRequest()", "x.open('POST', url);",
@@ -50,7 +50,7 @@ func TestUploadScriptProgress(t *testing.T) {
 // of the Attachments panel, whose refusal is the upload's: yarsUpload then says
 // "Session expired" and drops the files that wait.
 func TestUploadScriptAsksForTheReason(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	wantAll(t, "yarsWhy", jsFunc(t, js, "function yarsWhy(url)", "\n}\n"),
 		// a redaction's address has no GET: the panel's is the part before it
 		`return fetch(url.replace(/\/[^\/]+\/redact(\?.*)?$/, ''), {credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {`,
@@ -99,8 +99,8 @@ func TestUploadGatesAnswerThePanelToo(t *testing.T) {
 // strip's host, taken when it starts, and looks the strip up in it: an answer
 // for a node that left the page would be lost, with the file's tile and link.
 func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
-	js := script(t, "app.js")
-	wantAll(t, "app.js", js, "function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }",
+	js := script(t, "upload.js")
+	wantAll(t, "upload.js", js, "function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }",
 		"yarsFilesAdd(yarsHost(strip), files);",
 		"name: name, type: type, host: yarsHost(b.closest('.attstrip')),") // Redact on a stored picture
 	up := jsFunc(t, js, "function yarsUpload(host, url, blob, name, insert, say, save)", "\n}\n")
@@ -112,7 +112,7 @@ func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
 	// no one hands a strip on
 	for _, old := range []string{"yarsUpload(strip", "o.strip", "strip: strip", "strip: b."} {
 		if strings.Contains(js, old) {
-			t.Errorf("app.js keeps a strip: %s", old)
+			t.Errorf("upload.js keeps a strip: %s", old)
 		}
 	}
 	if n := strings.Count(js, "yarsUpload(o.host, o.url,") + strings.Count(js, "yarsUpload(r.o.host, r.o.url,"); n != 3 {
@@ -127,7 +127,7 @@ func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
 // goes below the caret's line, and the caret stays. The Insert button is the
 // person's own act: it replaces the selection, as a paste.
 func TestUploadScriptLinkDisturbsNobody(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	ins := jsFunc(t, js, "function yarsInsert(form, text, late)", "\n}\n")
 	wantAll(t, "yarsInsert", ins,
 		"var typing = late && ta.yarsTyping;",
@@ -144,7 +144,7 @@ func TestUploadScriptLinkDisturbsNobody(t *testing.T) {
 		t.Errorf("yarsInsert takes the focus in another way too:\n%s", ins)
 	}
 	wantAll(t, "yarsUpload", jsFunc(t, js, "function yarsUpload(", "\n}\n"), "if (insert && md) yarsInsert(host, md, true);")
-	wantAll(t, "app.js", js, "yarsInsert(b.closest('form'), b.getAttribute('data-insert')); return;",
+	wantAll(t, "upload.js", js, "yarsInsert(b.closest('form'), b.getAttribute('data-insert')); return;",
 		"    evt.target.yarsAfter = null;\n    evt.target.yarsTyping = true;\n")
 	wantAll(t, "yarsFilesAdd", jsFunc(t, js, "function yarsFilesAdd(", "\n}\n"), "if (ta) ta.yarsTyping = false;")
 }
@@ -153,13 +153,13 @@ func TestUploadScriptLinkDisturbsNobody(t *testing.T) {
 // with it. The page says how many, as for files over ten, and the files of
 // another editor go on.
 func TestUploadScriptSaysWhatIsLeftOut(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	wantAll(t, "yarsFilesGone", jsFunc(t, js, "function yarsFilesGone()", "\n}\n"),
 		"var stay = yarsFileQ.filter(function (q) { return q.host.isConnected && q.host.querySelector('.attstrip'); });",
 		"var n = yarsFileQ.length - stay.length;", "yarsFileQ = stay;",
 		"if (n) yarsToast(n + (n === 1 ? ' file' : ' files') + ' left out', true);")
 	// at once, and before the next file whatever took the editor away
-	wantAll(t, "app.js", js, "document.addEventListener('htmx:afterSwap', yarsFilesGone);")
+	wantAll(t, "upload.js", js, "document.addEventListener('htmx:afterSwap', yarsFilesGone);")
 	next := jsFunc(t, js, "function yarsFilesNext()", "\n}\n")
 	if g, s := strings.Index(next, "yarsFilesGone();"), strings.Index(next, "yarsFileQ.shift()"); g < 0 || s < g {
 		t.Errorf("yarsFilesNext takes a file before it looks for the editors that are gone:\n%s", next)
@@ -173,12 +173,13 @@ func TestUploadScriptSaysWhatIsLeftOut(t *testing.T) {
 // form asks in the page's own dialog before it is marked as sent, as with
 // unsaved text: after Cancel its button works.
 func TestUploadScriptWarnsOnLeave(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	wantAll(t, "yarsFilesOut", jsFunc(t, js, "function yarsFilesOut()", "\n"), "return yarsFileBusy || yarsFileQ.length > 0;")
-	leave := jsFunc(t, js, "window.addEventListener('beforeunload', function (evt) {", "\n});")
+	app := script(t, "app.js")
+	leave := jsFunc(t, app, "window.addEventListener('beforeunload', function (evt) {", "\n});")
 	// the page's own dialog asked already: first, whatever else is true
 	wantAll(t, "beforeunload", leave, "{\n  if (yarsLeaving || !(yarsDirty(document) || yarsFilesOut())) return;\n  evt.preventDefault();")
-	send := jsFunc(t, js, "document.addEventListener('submit', function (evt) {\n  var f = evt.target, by = evt.submitter;", "\n});")
+	send := jsFunc(t, app, "document.addEventListener('submit', function (evt) {\n  var f = evt.target, by = evt.submitter;", "\n});")
 	ask := jsFunc(t, send, "if (!yarsLeaving && !yarsSentFile(f, by) && yarsFilesOut()) {", "\n  }\n")
 	wantAll(t, "a plain form", ask, "evt.preventDefault();", "yarsConfirm('Stop the upload?', 'Stop', function () {",
 		"if (!f.isConnected) return;", "yarsLeaving = true;", "f.requestSubmit(by);", "}, true, function () { yarsChoiceBack(f); });", "return;")
@@ -192,8 +193,8 @@ func TestUploadScriptWarnsOnLeave(t *testing.T) {
 // until the form's answer, and a file stored in that time would come after it
 // (and drop the sign-offs of a Submit). A stopped upload is no lost connection.
 func TestUploadScriptStops(t *testing.T) {
-	js := script(t, "app.js")
-	wantAll(t, "app.js", js, "var yarsPosts = [];", "var yarsStopped = new Error('stopped');")
+	js := script(t, "upload.js")
+	wantAll(t, "upload.js", js, "var yarsPosts = [];", "var yarsStopped = new Error('stopped');")
 	stop := jsFunc(t, js, "function yarsFilesStop()", "\n}\n")
 	// the queue first: the end of one upload starts the next file
 	if q, a := strings.Index(stop, "yarsFileQ = [];"), strings.Index(stop, "yarsPosts.slice().forEach(function (x) { x.abort(); });"); q < 0 || a < q {
@@ -204,7 +205,7 @@ func TestUploadScriptStops(t *testing.T) {
 		"x.onabort = function () { end(); reject(yarsStopped); };", "yarsPosts.push(x);\n    x.send(fd);")
 	wantAll(t, "yarsUpload", jsFunc(t, js, "function yarsUpload(", "\n}\n"),
 		".catch(function (err) {\n    if (err === yarsStopped) return false;\n    yarsToast('Connection lost', true);\n")
-	send := jsFunc(t, js, "document.addEventListener('submit', function (evt) {\n  var f = evt.target, by = evt.submitter;", "\n});")
+	send := jsFunc(t, script(t, "app.js"), "document.addEventListener('submit', function (evt) {\n  var f = evt.target, by = evt.submitter;", "\n});")
 	ask, s, m := strings.Index(send, "yarsConfirm('Stop the upload?'"), strings.Index(send, "\n  if (!yarsSentFile(f, by)) yarsFilesStop();"), strings.Index(send, "\n  f.setAttribute('data-sent', '');")
 	if ask < 0 || s < ask || m < s {
 		t.Errorf("the form goes without a stop, or the stop comes before the question:\n%s", send)

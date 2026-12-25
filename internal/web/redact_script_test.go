@@ -24,8 +24,8 @@ func TestRedactDialogHasTextStage(t *testing.T) {
 // A text opens Redact before it goes up, as a picture does. What is selected
 // is masked everywhere in the file, also past the part the dialog shows.
 func TestTextRedactScript(t *testing.T) {
-	js := script(t, "app.js")
-	wantAll(t, "app.js", js, "var YARS_TEXT_MAX = 50 * 1024 * 1024;", "var YARS_TEXT_SHOWN = 1024 * 1024;", "var YARS_REDACTED = '[REDACTED]';")
+	js := script(t, "upload.js")
+	wantAll(t, "upload.js", js, "var YARS_TEXT_MAX = 50 * 1024 * 1024;", "var YARS_TEXT_SHOWN = 1024 * 1024;", "var YARS_REDACTED = '[REDACTED]';")
 
 	// the queue: the dialog for a text of at most 50 MB, a toast above it
 	next := jsFunc(t, js, "function yarsFilesNext()", "\n}\n")
@@ -78,7 +78,7 @@ func TestTextRedactScript(t *testing.T) {
 		}
 	}
 
-	dlg := jsFunc(t, js, "var yarsRx = null;", "\n// Destinations: ")
+	_, dlg, _ := strings.Cut(js, "\nvar yarsRx = null;") // to the end of the file
 	wantAll(t, "the dialog's script", dlg, "yarsRx.marking = evt.target === yarsRx.pre && evt.button === 0;",
 		"if (!yarsRx || !yarsRx.marking) return;", "cv.hidden = !r.cv;", "pre.hidden = !r.pre;")
 	if strings.Contains(dlg, "innerHTML") {
@@ -111,7 +111,7 @@ func TestTextRedactScript(t *testing.T) {
 // A stored file comes with its version in one answer, and Save names it: the
 // server refuses the copy when the file has changed since (TestRedactStale409).
 func TestRedactSendsVersion(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	get := jsFunc(t, js, "function yarsRedactGet(o)", "\n}\n")
 	inOrder(t, "yarsRedactGet", get, "fetch(o.src, {credentials: 'same-origin', cache: 'no-store', headers: {'HX-Request': 'true'}})",
 		"if (r.status === 401) { yarsFileQ = []; yarsExpired(true); return null; }", // as yarsUpload
@@ -144,7 +144,7 @@ func TestRedactSendsVersion(t *testing.T) {
 // A toast is drawn under the open dialog, so the dialog says itself why a Save
 // was refused.
 func TestRedactDialogSaysWhy(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	up := jsFunc(t, js, "function yarsUpload(host, url, blob, name, insert, say, save)", "\n}\n")
 	wantAll(t, "yarsUpload", up, "var why = t.trim() || 'Error ' + r.status;", "if (!r.ok && say) say(why);", "if (say) say('Connection lost');")
 	// the slot cuts a long reason: its title has it all
@@ -166,7 +166,7 @@ func TestRedactDialogSaysWhy(t *testing.T) {
 // has its word again when the request ends.
 func TestRedactSaveShowsThePercent(t *testing.T) {
 	e := setup(t)
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	inOrder(t, "yarsPercent", jsFunc(t, js, "function yarsPercent(host, size, save)", "\n}\n"),
 		"var now = part === null ? '' : Math.floor(part * 100) + ' %';",
 		"if (!save) return;", "save.textContent = now || 'Save';", "save.classList.toggle('checking', !!now);")
@@ -179,7 +179,7 @@ func TestRedactSaveShowsThePercent(t *testing.T) {
 // same place: the second click of a double click would drop that file, or send
 // it without a look at it. Undo takes every click.
 func TestRedactClickIsOneFiles(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	inOrder(t, "the dialog's clicks", jsFunc(t, js, "if (evt.target.closest('[data-redact-undo]'))", "\n});"),
 		"yarsRedactDraw(); return; }", "if (evt.detail > 1) return;",
 		"if (evt.target.closest('[data-redact-cancel]'))", "evt.target.closest('[data-redact-save]');")
@@ -189,7 +189,7 @@ func TestRedactClickIsOneFiles(t *testing.T) {
 // browser's find) goes with the press, or a plain click on it would mask it all;
 // with Shift a selection of the text goes on to the click.
 func TestRedactClickMasksNothing(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	press := jsFunc(t, js, "document.addEventListener('pointerdown', function (evt) {\n  if (!yarsRx) return;", "\n});")
 	inOrder(t, "a press in the dialog", press, "yarsRx.marking = evt.target === yarsRx.pre && evt.button === 0;",
 		"if (!yarsRx.marking) return;", "var s = window.getSelection();",
@@ -201,7 +201,7 @@ func TestRedactClickMasksNothing(t *testing.T) {
 // the queue, which then never ends. A file that cannot be shown gives the
 // place back and the queue goes on.
 func TestRedactOneFileAtATime(t *testing.T) {
-	js := script(t, "app.js")
+	js := script(t, "upload.js")
 	open := jsFunc(t, js, "function yarsRedactOpen(o)", "\n}\n")
 	inOrder(t, "yarsRedactOpen", open, "var end = function () { yarsRx = null; if (o.done) o.done(); else yarsFilesNext(); };",
 		"yarsRx = {};", "yarsRedactGet(o)", "fail('not an image')", ".catch(function () { fail('cannot be read'); });")
