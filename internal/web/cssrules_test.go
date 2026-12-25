@@ -1489,10 +1489,10 @@ func TestCSSRulesNotText(t *testing.T) {
 		t.Errorf("reads found on the lines %v", got)
 	}
 	allowed := map[string]int{
-		"cssrules_test.go": 4, // the reader, the served file, and the name here
-		"theme_test.go":    5, // the token blocks and the colours, read as text
-		"live_test.go":     2, // how the file is served, not its rules
-		"setup_test.go":    1, // the same
+		"cssrules_test.go":    4, // the reader, the served file, and the name here
+		"theme_test.go":       5, // the token blocks and the colours, read as text
+		"live_test.go":        2, // how the file is served, not its rules
+		"login_setup_test.go": 1, // the same
 	}
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {

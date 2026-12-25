@@ -6,7 +6,7 @@ import (
 )
 
 // Helpers that tests of every page use. The server with its accounts is
-// setup (setup_test.go), the stylesheet styleSheet (cssrules_test.go).
+// setup (server_test.go), the stylesheet styleSheet (cssrules_test.go).
 
 // hxReq marks a request as one that htmx sent.
 var hxReq = map[string]string{"HX-Request": "true"}
