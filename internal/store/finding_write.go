@@ -196,6 +196,7 @@ func (s *Store) createLocked(engID, title string, a gitrepo.Author, num int, bui
 	}
 	rel := findingPath(engID, dir)
 	if err := s.writeFile(rel, f.Bytes()); err != nil {
+		s.root.RemoveAll(path.Join(fdir, dir)) // an empty folder would hold its number
 		return FindingRef{}, err
 	}
 	if err := s.commit(map[string][]byte{rel: nil}, id+": create", a, path.Join(fdir, dir)); err != nil {
