@@ -303,9 +303,9 @@ func TestDraftScriptRules(t *testing.T) {
 	}
 	// a 401 keeps every guarded form at once, whatever its size: the text
 	// cannot be saved then, and the server takes a larger one than the cap
-	if fn := jsFunc(t, js, "function yarsExpired(own)", "\n}\n"); !strings.Contains(fn, "form[data-guard]") || !strings.Contains(fn, "yarsDraftWrite(form, true);") {
-		t.Errorf("yarsExpired writes no draft of any size:\n%s", fn)
-	}
+	keep := jsFunc(t, js, "function yarsNotSaved(state)", "\n}\n")
+	wantAll(t, "yarsNotSaved", keep, "form[data-guard]", "yarsDraftWrite(form, true);")
+	wantAll(t, "yarsExpired", jsFunc(t, js, "function yarsExpired(own)", "\n}\n"), "yarsNotSaved(")
 	if !strings.Contains(write, "if (!any && s.length > yarsDraftMax) return;") {
 		t.Errorf("the size cap also holds when the session expired:\n%s", write)
 	}
@@ -317,7 +317,7 @@ func TestDraftScriptRules(t *testing.T) {
 	}
 	// but for an account that is held (TestHeldPageIsNotLeftByItself): its text
 	// cannot be saved either
-	if held := jsFunc(t, js, "function yarsHeld(own, text)", "\n}\n"); strings.Count(held, "yarsDraftWrite(form, true)") != 1 || strings.Count(js, "yarsDraftWrite(form, true)") != 2 {
+	if held := jsFunc(t, js, "function yarsHeld(own, text)", "\n}\n"); !strings.Contains(held, "yarsNotSaved(") || strings.Count(js, "yarsNotSaved('") != 2 || strings.Count(js, "yarsDraftWrite(form, true)") != 1 {
 		t.Error("more than the expired session and a held account writes a draft of any size")
 	}
 	// Restore sets values only: a draft is text another script could have written

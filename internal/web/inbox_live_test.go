@@ -209,7 +209,7 @@ func TestInboxLiveScript(t *testing.T) {
 			t.Errorf("yarsInboxIdle lacks %q:\n%s", want, idle)
 		}
 	}
-	if !strings.Contains(js, "if (el && el.id === 'inbox-live' && ev && String(ev.type).indexOf('sse:') === 0 && !yarsInboxIdle()) evt.preventDefault();") {
+	if !strings.Contains(js, "if (el.id === 'inbox-live' && !yarsInboxIdle()) evt.preventDefault();") {
 		t.Error("a live request of the Inbox is not held while it is in use")
 	}
 }

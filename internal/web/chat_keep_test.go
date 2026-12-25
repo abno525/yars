@@ -122,7 +122,7 @@ func TestChatSwapKeepsRepliesScript(t *testing.T) {
 		t.Fatal("no hold-off for live refreshes")
 	}
 	hold := js[i : i+strings.Index(js[i:], "\n});")]
-	for _, want := range []string{"evt.detail.requestConfig.verb !== 'get'", "t.id === 'chat-list' && !(ev && String(ev.type).indexOf('sse:') === 0)", "t.id !== 'workflow'", "t.id !== 'checks'"} {
+	for _, want := range []string{"evt.detail.requestConfig.verb !== 'get'", "t.id === 'chat-list' && !yarsLive(evt.detail.requestConfig.triggeringEvent)", "t.id !== 'workflow'", "t.id !== 'checks'"} {
 		if !strings.Contains(hold, want) {
 			t.Errorf("the hold-off lacks %q:\n%s", want, hold)
 		}

@@ -103,21 +103,26 @@ document.addEventListener('htmx:responseError', function (evt) {
   if (req && text.indexOf(req) < 0) text += '\nRequest ' + req;
   yarsToast(text, true);
 });
+// yarsLive: ev is an event of the live updates (sse:poll, sse:chat, …), so the
+// request it triggers is not the user's and must not take what they typed.
+function yarsLive(ev) { return !!ev && String(ev.type).indexOf('sse:') === 0; }
 // yarsOwn: the user sent the request of an htmx event's detail. A live event's
-// (sse:poll, sse:chat, …) and one without an event (every 2s) are the page's.
+// and one without an event (every 2s) are the page's.
 function yarsOwn(detail) {
   var ev = detail.requestConfig && detail.requestConfig.triggeringEvent;
-  return !!ev && String(ev.type).indexOf('sse:') !== 0;
+  return !!ev && !yarsLive(ev);
 }
-// No answer at all: said once for the page's own requests until one is answered
-// again; a request of the user's says it again unless the toast still shows.
-var yarsLostSaid = false, yarsLostToast = null;
-function yarsLost(own) {
-  var shown = yarsLostToast && yarsLostToast.isConnected;
-  if (own ? shown : yarsLostSaid) return;
-  yarsLostSaid = true;
-  yarsLostToast = yarsToast('Connection lost', true);
+// yarsSayOnce says text once for the page's own requests, until say.said is
+// set back. A request the user sent (own) says it again unless the toast still
+// shows: the first one may have gone unseen in a hidden tab.
+function yarsSayOnce(say, own, text) {
+  if (own ? say.toast && say.toast.isConnected : say.said) return;
+  say.said = true;
+  say.toast = yarsToast(text, true);
 }
+// No answer at all: over once a request is answered again.
+var yarsLostSay = {};
+function yarsLost(own) { yarsSayOnce(yarsLostSay, own, 'Connection lost'); }
 document.addEventListener('htmx:sendError', function (evt) { yarsLost(yarsOwn(evt.detail)); });
 
 // A picker's head counts its ticked rows ("2 of 5"); the head comes before the
@@ -506,10 +511,10 @@ document.addEventListener('click', function (evt) {
 // (nothing ticked, no extra rows loaded): see yarsListIdle.
 document.addEventListener('htmx:beforeRequest', function (evt) {
   var el = evt.detail.elt;
-  var ev = evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent;
-  if (el && el.id === 'findings' && ev && String(ev.type).indexOf('sse:') === 0 && !yarsListIdle()) evt.preventDefault();
+  if (!el || !yarsLive(evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent)) return;
+  if (el.id === 'findings' && !yarsListIdle()) evt.preventDefault();
   // the Inbox's queues the same: see yarsInboxIdle
-  if (el && el.id === 'inbox-live' && ev && String(ev.type).indexOf('sse:') === 0 && !yarsInboxIdle()) evt.preventDefault();
+  if (el.id === 'inbox-live' && !yarsInboxIdle()) evt.preventDefault();
 });
 // The search box of the findings list, the Search page and Scans keeps what is
 // typed in it when the part it sits in (yarsBoxes: its id, the box's) is
@@ -685,8 +690,7 @@ document.addEventListener('change', function (evt) {
 document.addEventListener('htmx:beforeSwap', function (evt) {
   var t = evt.detail.target;
   if (!t || (t.id !== 'chat-list' && t.id !== 'workflow' && t.id !== 'checks') || evt.detail.requestConfig.verb !== 'get') return;
-  var ev = evt.detail.requestConfig.triggeringEvent;
-  if (t.id === 'chat-list' && !(ev && String(ev.type).indexOf('sse:') === 0)) return;
+  if (t.id === 'chat-list' && !yarsLive(evt.detail.requestConfig.triggeringEvent)) return;
   var busy = Array.prototype.some.call(t.querySelectorAll('input[name=text], input[name=reason], textarea'), function (i) {
     // a closed edit box of a chat message holds the stored text, not a typed one
     if (i.closest('.msg-edit[hidden]')) return false;
@@ -833,8 +837,7 @@ document.addEventListener('htmx:afterSwap', function (evt) {
 // or a menu is open there; the user's own clicks always swap.
 document.addEventListener('htmx:beforeSwap', function (evt) {
   var t = evt.detail.target;
-  var ev = evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent;
-  if (!t || t.id !== 'board' || !ev || String(ev.type).indexOf('sse:') !== 0) return;
+  if (!t || t.id !== 'board' || !yarsLive(evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent)) return;
   var busy = Array.prototype.some.call(t.querySelectorAll('textarea, input:not([type=hidden]), select'), function (i) {
     // text the server sent back with an error is unsaved too (yarsChanged)
     return i === document.activeElement || (i.value !== undefined && i.defaultValue !== undefined && yarsChanged(i));
@@ -1395,7 +1398,7 @@ document.addEventListener('htmx:confirm', function (evt) {
   // n, Make finding, Dismiss, Set state, the severity) asks first, except
   // posting that text (a POST from the guarded form itself); a live refresh
   // waits instead (htmx:beforeSwap)
-  var tg = evt.detail.target, live = evt.detail.triggeringEvent && String(evt.detail.triggeringEvent.type).indexOf('sse:') === 0;
+  var tg = evt.detail.target, live = yarsLive(evt.detail.triggeringEvent);
   // every request of the user's passes here first: a question that was
   // cancelled is over
   if (!live) yarsBoardDiscard = null;
@@ -1419,8 +1422,7 @@ document.addEventListener('htmx:confirm', function (evt) {
 var yarsBoardDiscard = null;
 document.addEventListener('htmx:beforeRequest', function (evt) {
   // a live refresh that comes while the question is open is not the answer
-  var ev = evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent;
-  if (ev && String(ev.type).indexOf('sse:') === 0) return;
+  if (yarsLive(evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent)) return;
   var b = yarsBoardDiscard;
   yarsBoardDiscard = null;
   if (b && evt.detail.target === b) Array.prototype.forEach.call(b.querySelectorAll('form[data-guard]'), yarsDraftDrop);
@@ -1547,7 +1549,7 @@ document.addEventListener('pointercancel', yarsOrderDrop);
 setInterval(function () {
   document.querySelectorAll('form[data-presence]').forEach(function (f) {
     fetch(f.getAttribute('data-presence'), {method: 'POST', credentials: 'same-origin', headers: {'HX-Request': 'true'}})
-      .then(function (r) { if (r.status === 401) yarsExpired(); else if (r.ok) yarsExpiredSaid = false; })
+      .then(function (r) { if (r.status === 401) yarsExpired(); else if (r.ok) yarsExpiredSay.said = false; })
       .catch(function () { /* offline: the next beat tries again */ });
   });
 }, 20000);
@@ -1774,28 +1776,29 @@ function yarsDraftPut(form, d) {
     if (el.tagName === 'TEXTAREA' || el.type === 'text') { el.value = v; el.setAttribute('data-dirty', ''); yarsGrow(el); }
   });
 }
-// A 401 nobody asked for (a poll, a presence beat) shows the toast once per
-// expiry: a page that polls gets one for each of its live parts every 30 s.
-// An answered request (a login in another tab) ends the expiry, so a later
-// one is said again. A request the user sent (own) says it again unless the
-// toast still shows: the first one may have gone unseen in a hidden tab.
-var yarsExpiredSaid = false, yarsExpiredToast = null;
-function yarsExpired(own) {
+// yarsNotSaved keeps what is typed in every editor as a draft, whatever its
+// size, and writes state beside it: the server takes no text now.
+function yarsNotSaved(state) {
   document.querySelectorAll('form[data-guard]').forEach(function (form) {
     if (!yarsDirty(form)) return;
     yarsDraftWrite(form, true);
     var st = form.querySelector('[data-pstate]');
-    if (st) { st.textContent = 'Session expired · not saved'; st.classList.add('error'); }
+    if (st) { st.textContent = state; st.classList.add('error'); }
   });
-  var shown = yarsExpiredToast && yarsExpiredToast.isConnected;
-  if (own ? shown : yarsExpiredSaid) return;
-  yarsExpiredSaid = true;
-  yarsExpiredToast = yarsToast('Session expired', true);
+}
+// A 401 nobody asked for (a poll, a presence beat) shows the toast once per
+// expiry: a page that polls gets one for each of its live parts every 30 s.
+// An answered request (a login in another tab) ends the expiry, so a later
+// one is said again.
+var yarsExpiredSay = {};
+function yarsExpired(own) {
+  yarsNotSaved('Session expired · not saved');
+  yarsSayOnce(yarsExpiredSay, own, 'Session expired');
 }
 document.addEventListener('htmx:afterRequest', function (evt) {
   var x = evt.detail.xhr;
-  if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = yarsHeldSaid = false;
-  if (x && x.status) yarsLostSaid = false;
+  if (x && x.status >= 200 && x.status < 400) yarsExpiredSay.said = yarsHeldSay.said = false;
+  if (x && x.status) yarsLostSay.said = false;
 });
 // An account that has to do something first (set up two-factor login, a new
 // password) gets 403 and HX-Redirect for every htmx request, and htmx leaves
@@ -1811,18 +1814,10 @@ document.addEventListener('htmx:beforeOnLoad', function (evt) {
   evt.preventDefault();
   yarsHeld(own, x.responseText.trim());
 });
-var yarsHeldSaid = false, yarsHeldToast = null;
+var yarsHeldSay = {};
 function yarsHeld(own, text) {
-  document.querySelectorAll('form[data-guard]').forEach(function (form) {
-    if (!yarsDirty(form)) return;
-    yarsDraftWrite(form, true);
-    var st = form.querySelector('[data-pstate]');
-    if (st) { st.textContent = 'Not saved'; st.classList.add('error'); }
-  });
-  var shown = yarsHeldToast && yarsHeldToast.isConnected;
-  if (own ? shown : yarsHeldSaid) return;
-  yarsHeldSaid = true;
-  yarsHeldToast = yarsToast(text, true);
+  yarsNotSaved('Not saved');
+  yarsSayOnce(yarsHeldSay, own, text);
 }
 function yarsDraftOffer(root) {
   var forms = root.matches && root.matches('form[data-guard]') ? [root] : root.querySelectorAll ? root.querySelectorAll('form[data-guard]') : [];

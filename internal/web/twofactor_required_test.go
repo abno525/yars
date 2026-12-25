@@ -127,10 +127,10 @@ func TestHeldPageIsNotLeftByItself(t *testing.T) {
 		at = i
 	}
 	fn := jsFunc(t, app, "function yarsHeld(own, text) {", "\n}\n")
-	wantAll(t, "yarsHeld", fn, "yarsDraftWrite(form, true);", "if (own ? shown : yarsHeldSaid) return;", "yarsHeldToast = yarsToast(text, true);")
+	wantAll(t, "yarsHeld", fn, "yarsNotSaved('Not saved');", "yarsSayOnce(yarsHeldSay, own, text);")
 	// an answered request ends it, as an expiry: the next time is said again
 	wantAll(t, "afterRequest", jsFunc(t, app, "document.addEventListener('htmx:afterRequest', function (evt) {\n  var x = evt.detail.xhr;", "\n});"),
-		"if (x && x.status >= 200 && x.status < 400) yarsExpiredSaid = yarsHeldSaid = false;")
+		"if (x && x.status >= 200 && x.status < 400) yarsExpiredSay.said = yarsHeldSay.said = false;")
 	// htmx asks before it follows the header, and a stop there is a stop
 	js := script(t, "htmx.min.js")
 	ask, follow := strings.Index(js, `"htmx:beforeOnLoad",e))return;`), strings.Index(js, `location.href=n.getResponseHeader("HX-Redirect")`)
