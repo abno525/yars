@@ -15,8 +15,7 @@ import (
 // same request, and yarsUpload reads the same answer. Only the script's text
 // is checked: it runs in a browser.
 func TestUploadScriptProgress(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "app.js", js, "var YARS_PICTURE_MAX = 10 * 1024 * 1024;")
 	post := jsFunc(t, js, "function yarsPost(url, fd, progress)", "\n}\n")
 	wantAll(t, "yarsPost", post,
@@ -51,8 +50,7 @@ func TestUploadScriptProgress(t *testing.T) {
 // of the Attachments panel, whose refusal is the upload's: yarsUpload then says
 // "Session expired" and drops the files that wait.
 func TestUploadScriptAsksForTheReason(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "yarsWhy", jsFunc(t, js, "function yarsWhy(url)", "\n}\n"),
 		// a redaction's address has no GET: the panel's is the part before it
 		`return fetch(url.replace(/\/[^\/]+\/redact(\?.*)?$/, ''), {credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {`,
@@ -101,8 +99,7 @@ func TestUploadGatesAnswerThePanelToo(t *testing.T) {
 // strip's host, taken when it starts, and looks the strip up in it: an answer
 // for a node that left the page would be lost, with the file's tile and link.
 func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "app.js", js, "function yarsHost(strip) { return strip.closest('form') || strip.parentNode; }",
 		"yarsFilesAdd(yarsHost(strip), files);",
 		"name: name, type: type, host: yarsHost(b.closest('.attstrip')),") // Redact on a stored picture
@@ -130,8 +127,7 @@ func TestUploadScriptFindsTheStripOfNow(t *testing.T) {
 // goes below the caret's line, and the caret stays. The Insert button is the
 // person's own act: it replaces the selection, as a paste.
 func TestUploadScriptLinkDisturbsNobody(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	ins := jsFunc(t, js, "function yarsInsert(form, text, late)", "\n}\n")
 	wantAll(t, "yarsInsert", ins,
 		"var typing = late && ta.yarsTyping;",
@@ -157,8 +153,7 @@ func TestUploadScriptLinkDisturbsNobody(t *testing.T) {
 // with it. The page says how many, as for files over ten, and the files of
 // another editor go on.
 func TestUploadScriptSaysWhatIsLeftOut(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "yarsFilesGone", jsFunc(t, js, "function yarsFilesGone()", "\n}\n"),
 		"var stay = yarsFileQ.filter(function (q) { return q.host.isConnected && q.host.querySelector('.attstrip'); });",
 		"var n = yarsFileQ.length - stay.length;", "yarsFileQ = stay;",
@@ -178,8 +173,7 @@ func TestUploadScriptSaysWhatIsLeftOut(t *testing.T) {
 // form asks in the page's own dialog before it is marked as sent, as with
 // unsaved text: after Cancel its button works.
 func TestUploadScriptWarnsOnLeave(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "yarsFilesOut", jsFunc(t, js, "function yarsFilesOut()", "\n"), "return yarsFileBusy || yarsFileQ.length > 0;")
 	leave := jsFunc(t, js, "window.addEventListener('beforeunload', function (evt) {", "\n});")
 	// the page's own dialog asked already: first, whatever else is true
@@ -198,8 +192,7 @@ func TestUploadScriptWarnsOnLeave(t *testing.T) {
 // until the form's answer, and a file stored in that time would come after it
 // (and drop the sign-offs of a Submit). A stopped upload is no lost connection.
 func TestUploadScriptStops(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "app.js", js, "var yarsPosts = [];", "var yarsStopped = new Error('stopped');")
 	stop := jsFunc(t, js, "function yarsFilesStop()", "\n}\n")
 	// the queue first: the end of one upload starts the next file

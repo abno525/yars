@@ -167,18 +167,19 @@ func (s *Store) boardPosted(n Note, text string, u config.User) {
 	s.Emit(Event{Kind: EventBoard, Actor: u.Username, Token: u.Token, Eng: n.Eng, Note: NoteID(n.Num), Title: n.Title, Text: text})
 }
 
-// Note returns one note of eng.
-func (s *Store) Note(eng string, num int) (Note, error) {
-	if err := s.board(eng); err != nil {
+// Note returns one note of eng, for u (mayRead).
+func (s *Store) Note(eng string, num int, u config.User) (Note, error) {
+	if err := s.mayRead(eng, u); err != nil {
 		return Note{}, err
 	}
 	n, err := s.db.Note(eng, num)
 	return n, boardErr(err)
 }
 
-// Notes returns eng's notes that f picks, the latest activity first.
-func (s *Store) Notes(eng string, f NoteFilter) ([]Note, error) {
-	if err := s.board(eng); err != nil {
+// Notes returns eng's notes that f picks, the latest activity first, for u
+// (mayRead).
+func (s *Store) Notes(eng string, f NoteFilter, u config.User) ([]Note, error) {
+	if err := s.mayRead(eng, u); err != nil {
 		return nil, err
 	}
 	if f.State != "" && !slices.Contains(NoteStates, f.State) {
@@ -187,27 +188,27 @@ func (s *Store) Notes(eng string, f NoteFilter) ([]Note, error) {
 	return s.db.Notes(eng, f)
 }
 
-// NoteCounts counts eng's notes by state.
-func (s *Store) NoteCounts(eng string) (map[string]int, error) {
-	if err := s.board(eng); err != nil {
+// NoteCounts counts eng's notes by state, for u (mayRead).
+func (s *Store) NoteCounts(eng string, u config.User) (map[string]int, error) {
+	if err := s.mayRead(eng, u); err != nil {
 		return nil, err
 	}
 	return s.db.NoteCounts(eng)
 }
 
 // NoteMessages returns a note's timeline: the first message and the newest
-// limit-1 entries (older: how many are left out).
-func (s *Store) NoteMessages(eng string, num, limit int) ([]NoteMsg, int, error) {
-	if err := s.board(eng); err != nil {
+// limit-1 entries (older: how many are left out), for u (mayRead).
+func (s *Store) NoteMessages(eng string, num, limit int, u config.User) ([]NoteMsg, int, error) {
+	if err := s.mayRead(eng, u); err != nil {
 		return nil, 0, err
 	}
 	return s.db.NoteMessages(eng, num, limit)
 }
 
-// NoteStamp changes with every board write of eng.
-func (s *Store) NoteStamp(eng string) (int64, error) {
-	if s.db == nil {
-		return 0, ErrNoDB
+// NoteStamp changes with every board write of eng, for u (mayRead).
+func (s *Store) NoteStamp(eng string, u config.User) (int64, error) {
+	if err := s.mayRead(eng, u); err != nil {
+		return 0, err
 	}
 	return s.db.NoteStamp(eng)
 }
@@ -316,10 +317,13 @@ func (s *Store) EditNote(eng string, num int, base, title, host string, u config
 
 // LeadOf is the note of eng's board that became finding fid, as its ID
 // ("L-004"); "" when the finding was not made from one, or without a
-// database.
-func (s *Store) LeadOf(eng, fid string) (string, error) {
+// database. u reads it (mayRead).
+func (s *Store) LeadOf(eng, fid string, u config.User) (string, error) {
 	if s.db == nil {
 		return "", nil
+	}
+	if err := s.mayRead(eng, u); err != nil {
+		return "", err
 	}
 	num, err := s.db.NoteOfFinding(eng, fid)
 	if err != nil || num == 0 {

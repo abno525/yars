@@ -71,7 +71,7 @@ func TestRenamedFolderKeepsLead(t *testing.T) {
 		git(t, ed, "mv", "findings/"+ref.Dir, "findings/F-001-other")
 		git(t, ed, "commit", "-qm", "rename")
 	})
-	if n, err := s.Note(eng, 1); err != nil || n.Finding != "F-001" {
+	if n, err := s.Note(eng, 1, uDora); err != nil || n.Finding != "F-001" {
 		t.Errorf("the lead %+v %v", n, err)
 	}
 }
@@ -101,11 +101,11 @@ func TestDeletedFindingFreesLead(t *testing.T) {
 	if told != 1 {
 		t.Errorf("the board was told %d times", told)
 	}
-	n, err := s.Note(eng, 1)
+	n, err := s.Note(eng, 1, uDora)
 	if err != nil || n.Finding != "" || n.State != "confirmed" {
 		t.Fatalf("the lead %+v %v", n, err)
 	}
-	if msgs, _, err := s.NoteMessages(eng, 1, 50); err != nil || msgs[len(msgs)-1].Kind != db.KindGone || msgs[len(msgs)-1].Text != "F-001" || msgs[len(msgs)-1].User != "dora" {
+	if msgs, _, err := s.NoteMessages(eng, 1, 50, uDora); err != nil || msgs[len(msgs)-1].Kind != db.KindGone || msgs[len(msgs)-1].Text != "F-001" || msgs[len(msgs)-1].User != "dora" {
 		t.Errorf("its thread %+v %v", msgs, err)
 	}
 	if l := scanList(t, s); l[0].State != "lead" || l[0].Ref != "L-001" {
@@ -135,7 +135,7 @@ func TestRecoverFreesLeadOfRest(t *testing.T) {
 	if _, err := s.Recover(); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.Note(eng, 1); err != nil || n.Finding != "F-001" {
+	if n, err := s.Note(eng, 1, uDora); err != nil || n.Finding != "F-001" {
 		t.Fatalf("the lead of a finding that is there %+v %v", n, err)
 	}
 	ed := filepath.Join(dir, "engagements", eng)
@@ -144,7 +144,7 @@ func TestRecoverFreesLeadOfRest(t *testing.T) {
 	if _, err := s.Recover(); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.Note(eng, 1); err != nil || n.Finding != "" {
+	if n, err := s.Note(eng, 1, uDora); err != nil || n.Finding != "" {
 		t.Errorf("the lead %+v %v", n, err)
 	}
 	if again, err := s.MakeFinding(eng, 1, bPen); err != nil || again.F.Meta.ID != "F-002" {
@@ -198,7 +198,7 @@ func TestRecoverFreesLeads(t *testing.T) {
 	}
 	finding := func(num int) string {
 		t.Helper()
-		n, err := s.Note(eng, num)
+		n, err := s.Note(eng, num, uDora)
 		if err != nil {
 			t.Fatal(err)
 		}

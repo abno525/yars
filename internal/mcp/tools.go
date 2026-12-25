@@ -123,7 +123,8 @@ type tool struct {
 	// also is a second action it needs too (fix_checks rewrites text: edit)
 	action, also string
 	// serverOnly: the tool needs the server's database (workflow, chat,
-	// checks, notifications); on a local clone it answers ErrNoDB
+	// checks, notifications); on a local clone the gate answers ErrNoDB, so
+	// run always has one
 	serverOnly bool
 	// untrusted: the tool's answers carry other people's text, under keys
 	// named "untrusted"; its descriptions end with theirNote
@@ -997,9 +998,9 @@ var coreTools = []tool{
 			// who may take an action is the workflow's (the store asks it), as
 			// on the website: an agent follows its account's rules.
 			// A missing reason is a missing argument, once the role and the
-			// status allow the action and nothing else refuses it first (a
-			// clone, the archive: the store's own refusals come then)
-			may := f.Check(u, ref.F.Meta, act) == nil && s.Store.DB() != nil && !s.Store.Archived(ref.EngID)
+			// status allow the action and nothing else refuses it first (the
+			// archive: the store's own refusal comes then)
+			may := f.Check(u, ref.F.Meta, act) == nil && !s.Store.Archived(ref.EngID)
 			if workflow.NeedsReason(act) && strings.TrimSpace(a.str("reason")) == "" && may {
 				what := map[workflow.Action]string{workflow.Return: "return", workflow.Withdraw: "withdraw"}[act]
 				if what == "" {
@@ -1040,8 +1041,6 @@ var coreTools = []tool{
 			base := strings.TrimSpace(a.str("base"))
 			if store.SignsOff(act) && base == "" {
 				switch err := f.Check(u, ref.F.Meta, act); {
-				case s.Store.DB() == nil:
-					return "", store.ErrNoDB
 				case s.Store.Archived(ref.EngID):
 					return "", store.ErrArchived
 				case err != nil:

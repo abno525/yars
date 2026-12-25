@@ -435,8 +435,7 @@ func TestWorkflowBarFollowsContent(t *testing.T) {
 // open. sse.js closes the stream while the tab is hidden and, when it comes
 // back, reconnects and catches up (resync).
 func TestSSEClosedInHiddenTabs(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/sse.js", nil, nil).Body.String()
+	js := script(t, "sse.js")
 	i := strings.Index(js, "function onVisibility")
 	if i < 0 {
 		t.Fatal("sse.js has no onVisibility handler")
@@ -462,8 +461,7 @@ func TestSSEClosedInHiddenTabs(t *testing.T) {
 // check or fix still shown running). sse.js keeps such an event and fires it
 // on the new element once the answer is in.
 func TestSSERefiresEventMissedInFlight(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/sse.js", nil, nil).Body.String()
+	js := script(t, "sse.js")
 	i := strings.Index(js, "function fire(name)")
 	if i < 0 {
 		t.Fatal("sse.js has no fire")

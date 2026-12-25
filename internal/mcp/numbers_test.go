@@ -175,7 +175,7 @@ func TestToolAnnotations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		board, err := f.s.Store.NoteStamp("acme")
+		board, err := f.s.Store.NoteStamp("acme", dora)
 		if err != nil {
 			t.Fatal(err)
 		}

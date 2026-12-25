@@ -11,8 +11,7 @@ import (
 // server sends no resync). "Session expired" is said once per expiry, not
 // at every poll. No test runs the scripts: these are pins of their text.
 func TestSSERetriesFromPolling(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/sse.js", nil, nil).Body.String()
+	js := script(t, "sse.js")
 	poll := jsFunc(t, js, "function startPolling()", "\n  }\n")
 	if !strings.Contains(poll, "if (!es) connect();") || !strings.Contains(poll, "document.hidden") || !strings.Contains(poll, "fire('poll')") {
 		t.Errorf("the poll tick does not try the stream again:\n%s", poll)
@@ -37,7 +36,7 @@ func TestSSERetriesFromPolling(t *testing.T) {
 		t.Error("connect takes no argument")
 	}
 
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	exp := jsFunc(t, app, "function yarsExpired(own)", "\n}\n")
 	if strings.Contains(exp, "Date.now() - ") || !strings.Contains(exp, "if (own ? shown : yarsExpiredSaid) return;") {
 		t.Errorf("the toast repeats while the session stays expired:\n%s", exp)
@@ -58,8 +57,7 @@ func TestSSERetriesFromPolling(t *testing.T) {
 // the first one may have come and gone in a tab nobody looked at. Pins of
 // the script's text.
 func TestSessionExpiredSaidForOwnRequest(t *testing.T) {
-	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	// the toast is handed back, so the page knows whether it still shows
 	if toast := jsFunc(t, app, "function yarsToast(text, err)", "\n}\n"); !strings.Contains(toast, "return t;") {
 		t.Errorf("yarsToast hands back no toast:\n%s", toast)

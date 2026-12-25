@@ -1,0 +1,92 @@
+package web
+
+import (
+	"strings"
+	"testing"
+)
+
+// Helpers that tests of every page use. The server with its accounts is
+// setup (setup_test.go), the stylesheet styleSheet (cssrules_test.go).
+
+// hxReq marks a request as one that htmx sent.
+var hxReq = map[string]string{"HX-Request": "true"}
+
+// script is the text of a script under static/. No engine runs it here, so a
+// test of the text alone needs no server.
+func script(t *testing.T, name string) string {
+	t.Helper()
+	src, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(src)
+}
+
+// templateText is the text of a template file, before it is filled in.
+func templateText(t *testing.T, name string) string {
+	t.Helper()
+	src, err := templateFS.ReadFile("templates/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(src)
+}
+
+// between returns the HTML from the first from to the next to after it.
+func between(b, from, to string) string {
+	i := strings.Index(b, from)
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(b[i:], to)
+	if j < 0 {
+		return b[i:]
+	}
+	return b[i : i+j]
+}
+
+// jsFunc cuts the text of a script from start up to end; it fails when one of
+// them is not there.
+func jsFunc(t *testing.T, js, start, end string) string {
+	t.Helper()
+	i := strings.Index(js, start)
+	if i < 0 {
+		t.Fatalf("script lacks %s", start)
+	}
+	j := strings.Index(js[i:], end)
+	if j < 0 {
+		t.Fatalf("script lacks %s after %s", end, start)
+	}
+	return js[i : i+j]
+}
+
+// wantAll fails for each want b lacks.
+func wantAll(t *testing.T, where, b string, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(b, w) {
+			t.Errorf("%s lacks %s", where, w)
+		}
+	}
+}
+
+// inOrder reports the first of wants that s does not have after the one
+// before it.
+func inOrder(t *testing.T, what, s string, wants ...string) {
+	t.Helper()
+	at := 0
+	for _, w := range wants {
+		i := strings.Index(s[at:], w)
+		if i < 0 {
+			t.Errorf("%s lacks %q, or has it too early:\n%s", what, w, s)
+			return
+		}
+		at += i + len(w)
+	}
+}
+
+// tplHas fails for each want the template file lacks.
+func tplHas(t *testing.T, file string, wants ...string) {
+	t.Helper()
+	wantAll(t, file, templateText(t, file), wants...)
+}

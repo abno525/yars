@@ -305,40 +305,36 @@ func TestNewToolsRespectScopes(t *testing.T) {
 	}
 }
 
-// On a clone (stdio, no database) the server-only tools say so.
+// On a clone (stdio, no database) every tool marked serverOnly says so, before
+// it looks at what an argument says or at the role.
 func TestServerOnlyToolsOnClone(t *testing.T) {
 	clone := cloneOf(t, newFx(t))
-	for tool, args := range map[string]map[string]any{
-		"fix_checks":              {"engagement": "acme", "finding": "F-001"},
-		"mark_notifications_read": {"all": true},
-		"add_reviewer":            f001("reviewer", "bob"),
-		"merge_finding":           f001("into", "F-001"),
-		"move_finding":            f001("to", "beta"),
-		"hand_over":               f001("to", "bob"),
-		"reopen_thread":           f001("thread", "x"),
-		"dismiss_check":           f001("rule", "no-foo", "quote", "foo", "reason", "x"),
-		"restore_check":           f001("rule", "no-foo", "quote", "foo"),
-		"cancel_check":            f001(),
-		"list_leads":              {"engagement": "acme"},
-		"read_lead":               l001(),
-		"create_lead":             newLead(),
-		"post_lead":               l001("text", "x"),
-		"set_lead_state":          l001("from", "open", "to", "info"),
-		"set_lead_severity":       l001("severity", "high"),
-		"edit_lead":               l001("base", "x", "title", "x"),
-		"make_finding":            l001(),
-		"list_scan_issues":        acme(),
-		"read_scan_issue":         acme("issue", "1"),
-		"take_scan_issues":        acme("issues", "1", "as", "drafts"),
-		"skip_scan_issues":        acme("issues", "1"),
-		"add_scan_assets":         acme("issues", "1"),
-		"list_destinations":       {"engagement": "acme"},
-		"export":                  toJira("F-001"),
-		"get_export":              {"engagement": "acme"},
-	} {
-		text, isErr := clone.call(alice, tool, args)
-		if m := object(t, tool, text); !isErr || m["code"] != "no_database" {
-			t.Errorf("%s on a clone: %s", tool, text)
+	n := 0
+	for _, tl := range tools {
+		if !tl.serverOnly {
+			continue
 		}
+		n++
+		args := map[string]any{}
+		for _, p := range tl.required {
+			args[p.name] = "x"
+		}
+		args["engagement"] = "acme" // the team is asked first
+		for _, u := range []config.User{alice, dora} {
+			text, isErr := clone.call(u, tl.name, args)
+			if m := object(t, tl.name, text); !isErr || m["code"] != "no_database" {
+				t.Errorf("%s on a clone as %s: %s", tl.name, u.Username, text)
+			}
+		}
+		if tl.keyed { // the key is not what stands in the way
+			args["idempotency_key"] = "k1"
+			text, _ := clone.call(alice, tl.name, args)
+			if m := object(t, tl.name, text); m["code"] != "no_database" || strings.Contains(m["message"].(string), "idempotency") {
+				t.Errorf("%s on a clone with a key: %s", tl.name, text)
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("no tool is marked serverOnly")
 	}
 }

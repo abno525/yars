@@ -38,7 +38,7 @@ func TestRowKeysKeepTheRow(t *testing.T) {
 		t.Errorf("edited rule row: %q", tag)
 	}
 	tplHas(t, "admin.html", `<a href="/admin/webhooks?hook={{.ID}}" title="{{.URL}}" data-nav id="row-hook-{{.ID}}">{{.URL}}</a>`)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	fire := js[strings.Index(js, "function yarsRowFire(key)"):]
 	fire = fire[:strings.Index(fire, "\n}\n")]
 	if k, p := strings.Index(fire, "yarsKeepRow(els[i], row);"), strings.Index(fire, "yarsPress(els[i]);"); k < 0 || k > p {
@@ -110,7 +110,7 @@ func TestPickerOpensKeptEngagement(t *testing.T) {
 			t.Errorf("%s: the picker's state is restored by the browser:\n%s", p, between(b, `<select name="eng"`, ">"))
 		}
 	}
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	wantAll(t, "app.js", app,
 		"function yarsPickerBack() { document.querySelectorAll('.engpick select').forEach(yarsSelectReset); }",
 		"window.addEventListener('pageshow', yarsPickerBack);")
@@ -123,8 +123,7 @@ func TestPickerOpensKeptEngagement(t *testing.T) {
 // its data-nav, no scroll), so the row is tinted and its keys work; never
 // while text is being selected; the team board's rows still open instead.
 func TestRowClickSelects(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	wantAll(t, "keys.js", js,
 		"if (!tr || tr.hasAttribute('data-rowclick') || !(tr.hasAttribute('data-rowkeys') || tr.closest('table[data-arrows]'))) return null;",
 		"var on = t.closest('a, button, input, select, textarea, label, summary, details, [tabindex], [contenteditable]');",
@@ -138,7 +137,7 @@ func TestRowClickSelects(t *testing.T) {
 	// it wins over a ticked row's tint
 	css.after(t, "", clicked, ".table.findings tbody tr.sel td")
 	// the board's own row click is untouched
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	wantAll(t, "app.js", app, "var row = evt.target.closest('[data-rowclick]');")
 }
 
@@ -148,7 +147,7 @@ func TestRowClickSelects(t *testing.T) {
 // with the keys switched off too.
 func TestRowDoubleClickOpens(t *testing.T) {
 	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
+	js := script(t, "keys.js")
 	h := between(js, "document.addEventListener('dblclick', function (evt) {", "\n});")
 	wantAll(t, "the double click", h,
 		"var tr = yarsListRow(evt);",
@@ -169,7 +168,7 @@ func TestRowDoubleClickOpens(t *testing.T) {
 // back. Without unsaved text htmx restores as before.
 func TestBoardBackAsks(t *testing.T) {
 	e := setup(t)
-	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	app := script(t, "app.js")
 	wantAll(t, "app.js", app,
 		"function yarsConfirm(text, ok, done, safe, no) {",
 		"if (window.confirm(text)) done(); else if (no) no();",

@@ -46,7 +46,7 @@ func TestSmallIssueChangeIsMarkedRequired(t *testing.T) {
 
 // A severity that was refused for a lead does not stay on its select.
 func TestSmallRefusedLeadSeverityGoesBack(t *testing.T) {
-	js := setup(t).do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "app.js", jsFunc(t, js, "function yarsTplBack(evt)", "\n}\n"), "f.matches('form.sctpl, form.tbsev')")
 }
 

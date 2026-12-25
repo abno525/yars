@@ -95,9 +95,6 @@ func scanRowOf(is store.ScanIssue) scanRow {
 }
 
 func listScanIssues(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement"); err != nil {
 		return "", err
 	}
@@ -130,9 +127,6 @@ func listScanIssues(s *Server, ctx context.Context, u config.User, a args) (stri
 }
 
 func readScanIssue(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement"); err != nil {
 		return "", err
 	}
@@ -292,9 +286,6 @@ func scanTargets(target, answer string) []string {
 }
 
 func takeScanIssues(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement", "issues", "as"); err != nil {
 		return "", err
 	}
@@ -394,9 +385,6 @@ func mergeRefusal(err error) error {
 }
 
 func addScanAssets(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement", "issues"); err != nil {
 		return "", err
 	}
@@ -443,9 +431,6 @@ func addScanAssets(s *Server, ctx context.Context, u config.User, a args) (strin
 }
 
 func skipScanIssues(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement", "issues"); err != nil {
 		return "", err
 	}

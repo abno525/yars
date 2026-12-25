@@ -146,9 +146,6 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 	if err != nil {
 		return "", err
 	}
-	if s.Store.DB() == nil {
-		return "", store.ErrNoDB // the chat is the server's, not empty
-	}
 	msgs, err := s.Store.ChatOf(ref, u)
 	if err != nil {
 		return "", err
@@ -446,9 +443,6 @@ func addAttachment(s *Server, ctx context.Context, u config.User, a args) (strin
 
 func markRead(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 	d := s.Store.DB()
-	if d == nil {
-		return "", store.ErrNoDB
-	}
 	all, _ := a["all"].(bool)
 	ids := strings.TrimSpace(a.str("ids"))
 	if all == (ids != "") {

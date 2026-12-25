@@ -329,8 +329,7 @@ func TestAssetResultsFitBesideTheChat(t *testing.T) {
 // A choice in a select a draft keeps is unsaved: Cancel asks, the draft is
 // written.
 func TestPickCountsAsUnsaved(t *testing.T) {
-	e := setup(t)
-	js := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
+	js := script(t, "app.js")
 	wantAll(t, "yarsDirty", jsFunc(t, js, "function yarsDirty(scope)", "\n}\n"), "scope.querySelectorAll('form[data-guard] select[data-draft]'), yarsPicked)")
 	wantAll(t, "yarsPicked", jsFunc(t, js, "function yarsPicked(s)", "\n}\n"), "var held = s.options[yarsSelectHeld(s)];", "return !!held && yarsDraftValue(s) !== held.value;")
 }
