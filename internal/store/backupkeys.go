@@ -71,12 +71,9 @@ func (s *Store) SetBackupKeys(keys []string, actor config.User) error {
 	if err != nil || was == v {
 		return err
 	}
-	if err := s.db.SetSetting(db.BackupKeysKey, v); err != nil {
-		return err
-	}
 	detail := "none"
 	if len(short) > 0 {
 		detail = strings.Join(short, " · ")
 	}
-	return s.db.Audit(actor.Username, "setting.backup_keys", "", detail)
+	return s.setSettings(actor, "setting.backup_keys", detail, [2]string{db.BackupKeysKey, v})
 }

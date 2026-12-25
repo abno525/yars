@@ -85,10 +85,7 @@ func (s *Store) SetHidesEngagements(on bool, actor config.User) error {
 	if on {
 		v, word = "on", "hidden"
 	}
-	if err := s.db.SetSetting(db.HideEngagementsKey, v); err != nil {
-		return err
-	}
-	return s.db.Audit(actor.Username, "setting.clones", "", word)
+	return s.setSettings(actor, "setting.clones", word, [2]string{db.HideEngagementsKey, v})
 }
 
 // viewName is the folder of username's view. Not the name itself: two old

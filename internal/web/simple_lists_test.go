@@ -342,7 +342,7 @@ func TestSimpleBulkCompleteHidesGated(t *testing.T) {
 	st := e.srv.Store
 	d2 := e.second(t, "ben")
 	e.rules(t, softRule, nil) // a warning on F-001's title
-	if err := st.SetRequireCheck(false, "anna"); err != nil {
+	if err := st.SetRequireCheck(false, wAdmin); err != nil {
 		t.Fatal(err)
 	}
 	list := func() string { return e.do(t, "anna", "GET", "/e/acme", nil, nil).Body.String() }
@@ -360,7 +360,7 @@ func TestSimpleBulkCompleteHidesGated(t *testing.T) {
 	if _, b := e.bulkPost(t, "anna", url.Values{"action": {"complete"}, "id": {fdir}}); !strings.Contains(frow(b, fdir), "say what SQL means (warning)") || e.status(t) != "draft" {
 		t.Fatalf("posted complete: %s", frow(b, fdir))
 	}
-	if err := st.SetRequireCheck(true, "anna"); err != nil {
+	if err := st.SetRequireCheck(true, wAdmin); err != nil {
 		t.Fatal(err)
 	}
 	if a := rowActs(t, list(), d2); a != "withdraw" {

@@ -321,7 +321,7 @@ func TestRequireCheckApproveUsesStoredRun(t *testing.T) {
 func TestRequireCheckOff(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, "- id: none\n  target: title\n  regex_forbid: 'zzz'\n")
-	if err := s.SetRequireCheck(false, "dora"); err != nil {
+	if err := s.SetRequireCheck(false, uAdmin); err != nil {
 		t.Fatal(err)
 	}
 	if s.RequireCheck() {
@@ -331,7 +331,7 @@ func TestRequireCheckOff(t *testing.T) {
 		t.Fatalf("stored %q", v)
 	}
 	l, _ := s.DB().AuditLog(1)
-	if len(l) != 1 || l[0].Actor != "dora" || l[0].Action != "setting.require_check" || l[0].Detail != "off" {
+	if len(l) != 1 || l[0].Actor != "ann" || l[0].Action != "setting.require_check" || l[0].Detail != "off" {
 		t.Fatalf("audit %+v", l)
 	}
 	if err := s.Transition(eng, fd, workflow.Submit, "", uAlice); err != nil {
@@ -548,7 +548,7 @@ func TestTransitionSeenBeforeChecks(t *testing.T) {
 	// no check run yet: the version is what is refused
 	stale(workflow.Clear, uBob)
 	// off, Approve runs every rule: not on content the director never read
-	if err := s.SetRequireCheck(false, "dora"); err != nil {
+	if err := s.SetRequireCheck(false, uAdmin); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Transition(eng, fd, workflow.Clear, "", uBob); err != nil {

@@ -70,10 +70,7 @@ func (s *Store) SetAdminsSeeAll(on bool, actor config.User) error {
 	if !on {
 		v, word = "off", "off"
 	}
-	if err := s.db.SetSetting(db.AdminsSeeAllKey, v); err != nil {
-		return err
-	}
-	return s.db.Audit(actor.Username, "setting.admin_sight", "", word)
+	return s.setSettings(actor, "setting.admin_sight", word, [2]string{db.AdminsSeeAllKey, v})
 }
 
 // MayCreate reports whether u may create an engagement: directors and admins,

@@ -133,7 +133,7 @@ func TestEngagementAIOff(t *testing.T) {
 	}
 	none("a lint of the finding as read")
 	// with Require Check off, Approve runs every rule in the request
-	if err := s.SetRequireCheck(false, "dora"); err != nil {
+	if err := s.SetRequireCheck(false, uAdmin); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {

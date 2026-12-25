@@ -20,6 +20,7 @@ var (
 	wAlice = config.User{Username: "alice", Role: "pentester"}
 	wBob   = config.User{Username: "bob", Role: "reviewer"}
 	wDora  = config.User{Username: "dora", Role: "director"}
+	wAdmin = config.User{Username: "dora", Role: "director", IsAdmin: true} // dora as the server's settings need them
 )
 
 const fdir = "F-001-sql-injection"

@@ -43,12 +43,5 @@ func (s *Store) SetAI(v AISettings, actor config.User) error {
 	if v.KeyEnc != "" {
 		rows = append(rows, [2]string{db.AIKeyKey, v.KeyEnc})
 	}
-	return s.db.Tx(func(tx *db.Tx) error {
-		for _, r := range rows {
-			if err := tx.SetSetting(r[0], r[1]); err != nil {
-				return err
-			}
-		}
-		return tx.Audit(actor.Username, "settings.ai", "", strings.TrimSpace(detail))
-	})
+	return s.setSettings(actor, "settings.ai", strings.TrimSpace(detail), rows...)
 }

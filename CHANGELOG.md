@@ -38,6 +38,7 @@ What changed for people who run or use YARS. Newest first.
 - The editors of the assets, the classification, the details, CVSS, the scope lists and the coverage show the time of a draft next to Restore, and `Session expired · not saved` (before: neither).
 - Saving a webhook that was deleted in another tab answers "not found" (before: an internal error, and an error in the service log).
 - Admin › AI saves all its settings or none, together with the line in the audit log (before: a save that broke off could leave the new address with the old key).
+- So do Require Check, two-factor login, the backup keys, and what admins and clones see: when the line in the audit log cannot be written, the setting stays as it was (before: the page said that it failed, and the setting had changed). Require Check has a line in the audit log only when it changes.
 
 ## 1.1.1 (2026-12-25)
 

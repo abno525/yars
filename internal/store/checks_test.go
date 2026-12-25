@@ -451,7 +451,7 @@ func (slowOnly) Lint(_ context.Context, f *finding.Finding, kinds rules.Kind) []
 // until it is dismissed.
 func TestApproveRunsSlowRules(t *testing.T) {
 	s, _, fd := ready(t)
-	if err := s.SetRequireCheck(false, "dora"); err != nil {
+	if err := s.SetRequireCheck(false, uAdmin); err != nil {
 		t.Fatal(err)
 	}
 	s.Linter = slowOnly{}
