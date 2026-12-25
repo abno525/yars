@@ -178,7 +178,7 @@ func TestRetryAfterCutOffRunsTheRuleThatNeverRan(t *testing.T) {
 	if x := stepOf(t, st, "scr"); x.State != db.StepFailed || !strings.Contains(x.Message, "boom") {
 		t.Fatalf("scr after the retry: %+v", x)
 	}
-	if g, err := s.CheckGate(eng, fd); err != nil || g != GateFailed {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != GateFailed {
 		t.Fatalf("the gate after the retry: %q %v", g, err)
 	}
 	if err := s.Transition(eng, fd, workflow.Clear, "", uBob); !denied(err) || !strings.Contains(err.Error(), GateFailed) {

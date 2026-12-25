@@ -1384,23 +1384,30 @@ func (s *Server) findingHead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) finding(w http.ResponseWriter, r *http.Request) {
-	s.markFindingRead(r)
+	ref, err := s.Store.Finding(r.PathValue("eng"), r.PathValue("fid"))
+	if err == nil {
+		s.markFindingRead(r, ref)
+	}
 	var d wfDenial
 	if js := s.flash.take(r, "wfdenied"); js != "" && json.Unmarshal([]byte(js), &d) == nil && d.Path == r.URL.Path {
 		s.renderFindingDenied(w, r, http.StatusOK, d.Error, &d)
 		return
 	}
-	if to := s.mergedInto(r); to != "" {
-		http.Redirect(w, r, to, http.StatusSeeOther)
-		return
+	if err == nil {
+		if to := s.mergedInto(r, ref); to != "" {
+			http.Redirect(w, r, to, http.StatusSeeOther)
+			return
+		}
 	}
-	if to, ok := s.movedTo(r); ok {
-		http.Redirect(w, r, findingURL(to.EngID, to.Dir), http.StatusSeeOther)
-		return
-	}
-	if m, ok := s.moveWaits(r); ok {
-		http.Redirect(w, r, findingURL(m.FromEng, m.FromDir)+"/move", http.StatusSeeOther)
-		return
+	if errors.Is(err, store.ErrNotFound) {
+		if to, ok := s.movedTo(r); ok {
+			http.Redirect(w, r, findingURL(to.EngID, to.Dir), http.StatusSeeOther)
+			return
+		}
+		if m, ok := s.moveWaits(r); ok {
+			http.Redirect(w, r, findingURL(m.FromEng, m.FromDir)+"/move", http.StatusSeeOther)
+			return
+		}
 	}
 	s.renderFinding(w, r, http.StatusOK, "")
 }
@@ -1420,7 +1427,7 @@ func (s *Server) movedTo(r *http.Request) (store.FindingRef, bool) {
 // page would lead on to the finding it was merged into.
 const sourceParam = "source"
 
-// mergedInto is where the page of the finding in r's path leads instead:
+// mergedInto is where the page of src, the finding in r's path, leads instead:
 // the finding it was merged into, or "". A merge on the website withdraws
 // the source with the reason "merged into <ID>" and writes a merge event
 // naming the source into the target's chat (Store.Merge). The database
@@ -1430,12 +1437,8 @@ const sourceParam = "source"
 // of the one it was moved to since, that the viewer may see (atOrMoved) and that
 // is not withdrawn: one step, never a chain. The team gate has passed, so a
 // stranger never gets here.
-func (s *Server) mergedInto(r *http.Request) string {
-	if r.URL.Query().Has(sourceParam) {
-		return ""
-	}
-	src, err := s.Store.Finding(r.PathValue("eng"), r.PathValue("fid"))
-	if err != nil || src.F.Meta.Status != workflow.Withdrawn || src.F.Meta.Withdrawn == nil {
+func (s *Server) mergedInto(r *http.Request, src store.FindingRef) string {
+	if r.URL.Query().Has(sourceParam) || src.F.Meta.Status != workflow.Withdrawn || src.F.Meta.Withdrawn == nil {
 		return ""
 	}
 	id, ok := strings.CutPrefix(src.F.Meta.Withdrawn.Reason, "merged into ")
@@ -1453,20 +1456,16 @@ func (s *Server) mergedInto(r *http.Request) string {
 	return findingURL(dst.EngID, dst.Dir)
 }
 
-// markFindingRead marks the viewer's notices of the finding in r's path
-// read: its page is being opened. It runs before the page is built, since
+// markFindingRead marks the viewer's notices of the finding ref read: its page
+// is being opened. It runs before the page is built, since
 // the page's top bar counts the unread notices. Only the full page calls
 // it, never a part a live event or the poll fetches (a hidden tab would
 // clear notices nobody saw), and a browser's prefetch marks nothing. The
 // team gate has passed; a finding that cannot be read marks nothing, and a
 // failure only leaves the notices unread.
-func (s *Server) markFindingRead(r *http.Request) {
+func (s *Server) markFindingRead(r *http.Request, ref store.FindingRef) {
 	d := s.Store.DB()
 	if d == nil || prefetch(r) {
-		return
-	}
-	ref, err := s.Store.Finding(r.PathValue("eng"), r.PathValue("fid"))
-	if err != nil {
 		return
 	}
 	u := auth.UserFrom(r.Context())

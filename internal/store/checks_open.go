@@ -120,11 +120,17 @@ func (s *Store) blocking(act workflow.Action, ref FindingRef, hash string, u con
 // "open checks" for the Sign off and Approve gate, the finding page and
 // Ready to approve.
 func (s *Store) OpenChecks(engID, dir string) ([]rules.Violation, error) {
-	ref, raw, err := s.read(engID, dir, nil)
+	ref, err := s.Finding(engID, dir)
 	if err != nil {
 		return nil, err
 	}
-	return s.openChecks(ref, ApprovalHash(raw))
+	return s.OpenChecksOf(ref)
+}
+
+// OpenChecksOf is OpenChecks for a finding that is read already: for the text
+// in ref, also when the file changed since.
+func (s *Store) OpenChecksOf(ref FindingRef) ([]rules.Violation, error) {
+	return s.openChecks(ref, ref.Full)
 }
 
 func (s *Store) openChecks(ref FindingRef, hash string) ([]rules.Violation, error) {
@@ -173,18 +179,14 @@ func (s *Store) openChecks(ref FindingRef, hash string) ([]rules.Violation, erro
 }
 
 // CheckItems lists what the finding page's Checks strip shows for the
-// finding as it is now, from the source OpenChecks reads: the fast rules run
+// finding as ref has it, from the source OpenChecks reads: the fast rules run
 // now (their notices too: a broken rule file) and the results stored for the
 // current content (storedChecks, which leaves out a rule that failed), with
 // dismissed ones kept (the strip lists them apart). A run in progress, out
 // of date or cut off adds nothing of its own.
-func (s *Store) CheckItems(engID, dir string) ([]rules.Violation, error) {
+func (s *Store) CheckItems(ref FindingRef) ([]rules.Violation, error) {
 	if s.Linter == nil {
 		return nil, nil
-	}
-	ref, raw, err := s.read(engID, dir, nil)
-	if err != nil {
-		return nil, err
 	}
 	var out []rules.Violation
 	seen := map[string]bool{}
@@ -198,7 +200,7 @@ func (s *Store) CheckItems(engID, dir string) ([]rules.Violation, error) {
 		add(v, ViolationHash(v.Target, v.Quote))
 	}
 	if s.db != nil {
-		if err := s.storedChecks(engID, ref.F.Meta.ID, ApprovalHash(raw), add); err != nil {
+		if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, add); err != nil {
 			return nil, err
 		}
 	}
@@ -334,12 +336,21 @@ func (s *Store) CheckStatus(engID, dir string) (CheckStatus, error) {
 	if s.db == nil {
 		return CheckStatus{}, ErrNoDB
 	}
-	ref, raw, err := s.read(engID, dir, nil)
+	ref, err := s.Finding(engID, dir)
 	if err != nil {
 		return CheckStatus{}, err
 	}
-	fid := ref.F.Meta.ID
-	st := CheckStatus{Ref: ref}
+	return s.CheckStatusOf(ref)
+}
+
+// CheckStatusOf is CheckStatus for a finding that is read already: the run is
+// stale when it was for another text than ref's.
+func (s *Store) CheckStatusOf(ref FindingRef) (st CheckStatus, err error) {
+	if s.db == nil {
+		return CheckStatus{}, ErrNoDB
+	}
+	engID, fid := ref.EngID, ref.F.Meta.ID
+	st.Ref = ref
 	s.checks.start.Lock()
 	for try := 1; ; try++ {
 		st.Run, st.HasRun, err = s.db.LatestRun(engID, fid)
@@ -376,7 +387,7 @@ func (s *Store) CheckStatus(engID, dir string) (CheckStatus, error) {
 	}
 	if st.HasRun {
 		// stale: the finding, or the rules, changed since the run
-		st.Stale = !db.SameContent(st.Run.ContentHash, ApprovalHash(raw)) || RulesChanged(st.Run.Rules, s.RulesVersion())
+		st.Stale = !db.SameContent(st.Run.ContentHash, ref.Full) || RulesChanged(st.Run.Rules, s.RulesVersion())
 		if st.Steps, err = s.db.RunSteps(st.Run.ID); err != nil {
 			return st, err
 		}

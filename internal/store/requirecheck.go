@@ -214,16 +214,12 @@ func gateOf(state, runHash, hash string, running bool, runRules, nowRules string
 	return ""
 }
 
-// CheckGate is checkGate for the finding as it is now.
-func (s *Store) CheckGate(engID, dir string) (string, error) {
+// CheckGate is checkGate for the finding as ref has it.
+func (s *Store) CheckGate(ref FindingRef) (string, error) {
 	if !s.gating() {
 		return "", nil
 	}
-	ref, raw, err := s.read(engID, dir, nil)
-	if err != nil {
-		return "", err
-	}
-	return s.checkGate(engID, ref.F.Meta.ID, ApprovalHash(raw))
+	return s.checkGate(ref.EngID, ref.F.Meta.ID, ref.Full)
 }
 
 // GateKey names a finding for CheckGates: its engagement, id and content

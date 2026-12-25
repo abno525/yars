@@ -252,7 +252,7 @@ func TestQueuedRunCountsAsRunning(t *testing.T) {
 	if !s.CheckRunning(eng, fidOf(t, s, fd)) {
 		t.Fatal("a queued run is not in progress")
 	}
-	if g, err := s.CheckGate(eng, fd); err != nil || g != GateRunning {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != GateRunning {
 		t.Fatalf("gate %q %v", g, err)
 	}
 	// what the System panel and yars status show of it

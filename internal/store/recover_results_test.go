@@ -66,7 +66,7 @@ func TestRecoverMovesResultsAfterStop(t *testing.T) {
 	if open, err := s2.OpenChecks(eng, fd); err != nil || len(open) != 0 {
 		t.Fatalf("the dismissed row is open after the start: %+v %v", open, err)
 	}
-	items, err := s2.CheckItems(eng, fd)
+	items, err := s2.CheckItems(load(t, s2, fd))
 	if err != nil {
 		t.Fatal(err)
 	}

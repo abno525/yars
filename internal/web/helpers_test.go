@@ -11,6 +11,21 @@ import (
 // hxReq marks a request as one that htmx sent.
 var hxReq = map[string]string{"HX-Request": "true"}
 
+// gate is why the finding fd of acme waits for a check, as the store says it
+// now ("" = it does not).
+func (e *env) gate(t *testing.T, fd string) string {
+	t.Helper()
+	ref, err := e.srv.Store.Finding("acme", fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := e.srv.Store.CheckGate(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
 // script is the text of a script under static/. No engine runs it here, so a
 // test of the text alone needs no server.
 func script(t *testing.T, name string) string {

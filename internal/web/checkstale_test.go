@@ -57,8 +57,8 @@ func TestInboxCheckStaleSimple(t *testing.T) {
 		t.Fatalf("checked with the rules as they are:\n%s", h)
 	}
 	e.rules(t, one+"- id: no-zebra\n  target: title\n  regex_forbid: 'zebra'\n", nil)
-	if g, err := st.CheckGate("acme", fd); err != nil || g != store.GateRules {
-		t.Fatalf("the gate after a rule change: %q %v", g, err)
+	if g := e.gate(t, fd); g != store.GateRules {
+		t.Fatalf("the gate after a rule change: %q", g)
 	}
 	if h := head("anna"); !strings.Contains(h, on) {
 		t.Fatalf("the author's inbox after a rule change:\n%s", h)
@@ -75,8 +75,8 @@ func TestInboxCheckStaleSimple(t *testing.T) {
 	if latest() == first {
 		t.Fatal("no check was started")
 	}
-	if g, err := st.CheckGate("acme", fd); err != nil || g != "" {
-		t.Fatalf("the gate after the new check: %q %v", g, err)
+	if g := e.gate(t, fd); g != "" {
+		t.Fatalf("the gate after the new check: %q", g)
 	}
 	if h := head("anna"); !strings.Contains(h, off) {
 		t.Fatalf("after the check:\n%s", h)
@@ -210,8 +210,8 @@ func TestInboxCheckStale(t *testing.T) {
 	if second == first {
 		t.Fatal("no check was started")
 	}
-	if g, err := st.CheckGate("acme", fdir); err != nil || g != "" {
-		t.Fatalf("the gate after the new check: %q %v", g, err)
+	if g := e.gate(t, fdir); g != "" {
+		t.Fatalf("the gate after the new check: %q", g)
 	}
 	if h := head("bob"); !strings.Contains(h, off) {
 		t.Fatalf("after the checks:\n%s", h)

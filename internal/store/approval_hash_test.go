@@ -117,7 +117,7 @@ func TestSeenAndCheckRunBoundToFullDigest(t *testing.T) {
 	if err := s.DB().TxFor(eng, func(tx *db.Tx) error { return tx.FinishRun(id, db.RunDone, "", nil) }); err != nil {
 		t.Fatal(err)
 	}
-	if g, err := s.CheckGate(eng, fd); err != nil || g != GateStale {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != GateStale {
 		t.Errorf("gate with a run on other content: %q %v", g, err)
 	}
 	if st, err := s.CheckStatus(eng, fd); err != nil || !st.Stale {
@@ -159,7 +159,7 @@ func TestShortStoredCheckRunStillCounts(t *testing.T) {
 	if err := s.DB().TxFor(eng, func(tx *db.Tx) error { return tx.FinishRun(id, db.RunDone, "", nil) }); err != nil {
 		t.Fatal(err)
 	}
-	if g, err := s.CheckGate(eng, fd); err != nil || g != "" {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("gate with a legacy run: %q %v", g, err)
 	}
 	if st, err := s.CheckStatus(eng, fd); err != nil || st.Stale {
@@ -168,7 +168,7 @@ func TestShortStoredCheckRunStillCounts(t *testing.T) {
 	if err := s.UpdateSection(eng, fd, "Impact", "Changed.", "", uAlice); err != nil {
 		t.Fatal(err)
 	}
-	if g, err := s.CheckGate(eng, fd); err != nil || g != GateStale {
+	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != GateStale {
 		t.Fatalf("gate after an edit: %q %v", g, err)
 	}
 }
