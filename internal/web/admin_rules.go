@@ -1,16 +1,11 @@
 package web
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"html/template"
 	"io"
-	"io/fs"
 	"net/http"
-	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -382,12 +377,6 @@ func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request) {
 	s.adminPage(w, r, "rules", http.StatusOK, func(p *page) error { return s.rulesView(r, p, f) })
 }
 
-// ruleErr is a problem with one field of the editor ("form" for the rule
-// as a whole).
-type ruleErr struct{ field, msg string }
-
-func (e *ruleErr) Error() string { return e.msg }
-
 var levels = []string{"error", "warning"}
 
 // ruleFromForm reads the editor. It returns the form as typed, the rule,
@@ -483,140 +472,26 @@ func (s *Server) ruleFromForm(r *http.Request) (ruleForm, rules.Rule, string, []
 	return f, rule, scriptName, script, errs
 }
 
-const rulesRel = ".yars/rules/"
-
-// editRules changes rule files with one commit: fn gets the rules as they
-// are on disk and the reader of current files. The change is refused when
-// loading the folder afterwards shows a problem it did not have before
-// (rules.NewProblems, as a git push is).
-func (s *Server) editRules(msg string, u config.User, fn func(cur *rules.Set, read func(string) ([]byte, error)) ([]store.SettingsFile, error)) error {
-	dir := rules.DirFor(s.Store.Repo().Dir)
-	var before *rules.Set
-	return s.Store.EditSettings(msg, u, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		before = rules.Load(dir)
-		return fn(before, read)
-	}, func() error {
-		if ps := rules.NewProblems(before, rules.Load(dir)); len(ps) > 0 {
-			return &ruleErr{"form", ps[0].Message}
-		}
-		return nil
-	})
-}
-
-func findRule(set *rules.Set, id string) (rules.Rule, bool) {
-	i := slices.IndexFunc(set.Rules, func(r rules.Rule) bool { return r.ID == id })
-	if i < 0 {
-		return rules.Rule{}, false
+// back is where a table action returns: the editor that was open.
+func back(r *http.Request) string {
+	if id := r.FormValue("edit"); id != "" {
+		return "/admin/rules?edit=" + id
 	}
-	return set.Rules[i], true
-}
-
-// readRuleFile reads a rule file (nil when it does not exist).
-func readRuleFile(read func(string) ([]byte, error), file string) ([]byte, error) {
-	b, err := read(rulesRel + file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	return b, err
-}
-
-// scriptRel is where a rule's script is in the main repository: its path
-// under .yars/rules, cleaned. ok is false for a path that leaves the rules
-// folder (a rule file written by hand can name one; it never runs).
-func scriptRel(script string) (rel string, ok bool) {
-	if script == "" || path.IsAbs(script) {
-		return "", false
-	}
-	rel = path.Join(rulesRel, script)
-	return rel, strings.HasPrefix(rel, rulesRel)
-}
-
-// dropScript returns the file change that removes script, which rule id
-// named until this edit, or nothing when the script stays: another rule of
-// cur (on or off) names it, or the edit writes it (written: a path under
-// .yars/rules). Only a regular file inside .yars/rules that is no rule file
-// is ever removed; any other path is left alone without an error, so the
-// rule's own change still goes through.
-func (s *Server) dropScript(cur *rules.Set, id, script, written string) []store.SettingsFile {
-	rel, ok := scriptRel(script)
-	if !ok || rel == written || strings.HasSuffix(rel, ".yaml") || strings.HasSuffix(rel, ".yml") {
-		return nil
-	}
-	for _, x := range cur.Rules {
-		if other, ok := scriptRel(x.Script); ok && other == rel && x.ID != id {
-			return nil
-		}
-	}
-	if info, err := os.Lstat(filepath.Join(s.Store.Repo().Dir, filepath.FromSlash(rel))); err != nil || !info.Mode().IsRegular() {
-		return nil
-	}
-	return []store.SettingsFile{{Path: rel}}
+	return "/admin/rules"
 }
 
 func (s *Server) ruleSave(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 2*maxScript)
-	u := auth.UserFrom(r.Context())
-	f, rule, scriptName, script, errs := s.ruleFromForm(r)
+	f, rule, _, script, errs := s.ruleFromForm(r)
 	if len(errs) == 0 {
-		err := s.editRules("rules: save "+rule.ID, u, func(cur *rules.Set, read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-			file := rule.ID + ".yaml"
-			var old rules.Rule
-			if !f.New {
-				var ok bool
-				if old, ok = findRule(cur, f.Old); !ok {
-					return nil, &ruleErr{"form", "rule " + f.Old + " not found"}
-				}
-				file = old.File
-			}
-			if _, taken := findRule(cur, rule.ID); taken && rule.ID != f.Old {
-				return nil, &ruleErr{"id", "id already used"}
-			}
-			b, err := readRuleFile(read, file)
-			if err != nil {
-				return nil, err
-			}
-			nb, err := rules.SetRule(b, f.Old, &rule)
-			if err != nil {
-				return nil, &ruleErr{"form", file + ": " + err.Error()}
-			}
-			// a file the save leaves as it is is not written: a save that
-			// changes nothing is no commit (git refuses an empty one)
-			var files []store.SettingsFile
-			if !bytes.Equal(nb, b) || b == nil {
-				files = append(files, store.SettingsFile{Path: rulesRel + file, Data: nb})
-			}
-			written := ""
-			if script != nil {
-				written = rulesRel + scriptName
-				cur, err := read(written)
-				info, serr := os.Stat(filepath.Join(s.Store.Repo().Dir, filepath.FromSlash(written)))
-				if err != nil || serr != nil || !bytes.Equal(cur, script) || info.Mode()&0o100 == 0 {
-					files = append(files, store.SettingsFile{Path: written, Data: script, Exec: true})
-				}
-			}
-			// the script the rule had and no longer names (another upload,
-			// another kind) goes with this commit
-			if now, _ := scriptRel(rule.Script); old.Script != "" {
-				if was, _ := scriptRel(old.Script); was != now {
-					files = append(files, s.dropScript(cur, f.Old, old.Script, written)...)
-				}
-			}
-			return files, nil
-		})
-		var re *ruleErr
+		err := s.Store.SaveRule(f.Old, rule, script, auth.UserFrom(r.Context()))
+		var re *store.RuleError
 		switch {
 		case err == nil:
-			if !f.New && f.Old != rule.ID {
-				// the rename is committed: a failure here leaves the old
-				// ID's dismissals where they were
-				if err := s.Store.RuleRenamed(f.Old, rule.ID, u.Username); err != nil {
-					s.log().Error("rules: a renamed rule's dismissals are not moved", "user", u.Username, "err", err)
-				}
-			}
 			http.Redirect(w, r, "/admin/rules?edit="+rule.ID, http.StatusSeeOther)
 			return
 		case errors.As(err, &re):
-			errs[re.field] = re.msg
+			errs[re.Field] = re.Msg
 		default:
 			s.fail(w, err)
 			return
@@ -626,48 +501,20 @@ func (s *Server) ruleSave(w http.ResponseWriter, r *http.Request) {
 	s.adminPage(w, r, "rules", http.StatusBadRequest, func(p *page) error { return s.rulesView(r, p, f) })
 }
 
-// back is where a table action returns: the editor that was open.
-func back(r *http.Request) string {
-	if id := r.FormValue("edit"); id != "" {
-		return "/admin/rules?edit=" + id
-	}
-	return "/admin/rules"
-}
-
 func (s *Server) ruleToggle(w http.ResponseWriter, r *http.Request) {
-	id, on := r.FormValue("id"), r.FormValue("on") == "1"
-	verb := "disable"
-	if on {
-		verb = "enable"
-	}
-	err := s.editRules("rules: "+verb+" "+id, auth.UserFrom(r.Context()), func(cur *rules.Set, read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		x, ok := findRule(cur, id)
-		if !ok {
-			return nil, store.ErrNotFound
-		}
-		if x.On() == on {
-			return nil, nil
-		}
-		x.Enabled = nil
-		if !on {
-			off := false
-			x.Enabled = &off
-		}
-		b, err := readRuleFile(read, x.File)
-		if err != nil {
-			return nil, err
-		}
-		nb, err := rules.SetRule(b, id, &x)
-		if err != nil {
-			return nil, err
-		}
-		return []store.SettingsFile{{Path: rulesRel + x.File, Data: nb}}, nil
-	})
-	if err != nil {
+	if err := s.Store.SwitchRule(r.FormValue("id"), r.FormValue("on") == "1", auth.UserFrom(r.Context())); err != nil {
 		s.fail(w, err)
 		return
 	}
 	http.Redirect(w, r, back(r), http.StatusSeeOther)
+}
+
+func (s *Server) ruleDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.Store.DeleteRule(r.FormValue("id"), auth.UserFrom(r.Context())); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
 }
 
 // requireCheckToggle turns Require Check (before Sign off and Approve) on
@@ -684,51 +531,18 @@ func (s *Server) requireCheckToggle(w http.ResponseWriter, r *http.Request) {
 // itself takes any number from 1, and a larger one there shows as it is.
 const maxRunningMax = 32
 
-// maxRunningSave writes checks.max_running into config.yaml (POST
+// maxRunningSave sets how many checks run at once (POST
 // /admin/rules/max-running): 1 to maxRunningMax, or the page answers 400
-// with the range in the row's slot and writes nothing. The file is changed
-// in place as Admin › Structure changes it, in a commit of the admin's,
-// and the server takes it at once: a raised number starts waiting checks.
-// Audited as setting.max_running, old → new.
+// with the range in the row's slot and writes nothing.
 func (s *Server) maxRunningSave(w http.ResponseWriter, r *http.Request) {
 	n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("max_running")))
 	if err != nil || n < 1 || n > maxRunningMax {
 		s.rulesRefused(w, r, "1 to "+strconv.Itoa(maxRunningMax))
 		return
 	}
-	u := auth.UserFrom(r.Context())
-	dir := s.Store.Repo().Dir
-	was := s.conf().Checks.MaxRunning
-	changed := false
-	err = s.Store.EditSettings("config: checks.max_running", u, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		raw, err := read(configRel)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		b, err := config.SetMaxRunning(raw, n)
-		if err != nil {
-			return nil, err
-		}
-		if cur, err := config.Load(dir); err == nil && cur.Checks.MaxRunning == n && len(raw) > 0 {
-			return nil, nil // the number it has: no commit
-		}
-		changed = true
-		return []store.SettingsFile{{Path: configRel, Data: b}}, nil
-	}, func() error {
-		_, err := config.Load(dir)
-		return err
-	})
-	if err != nil {
+	if err := s.Store.SetMaxRunning(n, auth.UserFrom(r.Context())); err != nil {
 		s.rulesRefused(w, r, strings.TrimPrefix(err.Error(), "config: "))
 		return
-	}
-	if changed {
-		// read again as it is on disk now, in order with a push's; applying it
-		// starts the waiting checks a raised number lets run
-		if _, err := s.Store.ReloadConfig(); err != nil {
-			s.log().Error("rules: config.yaml is not read again after its save", "user", u.Username, "err", err)
-		}
-		s.audit(u.Username, "setting.max_running", "", fmt.Sprintf("%d → %d", was, n))
 	}
 	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
 }
@@ -740,31 +554,6 @@ func (s *Server) rulesRefused(w http.ResponseWriter, r *http.Request, msg string
 		p.Admin.Rules.MaxRunError = msg
 		return s.rulesView(r, p, newRuleForm())
 	})
-}
-
-func (s *Server) ruleDelete(w http.ResponseWriter, r *http.Request) {
-	id := r.FormValue("id")
-	err := s.editRules("rules: delete "+id, auth.UserFrom(r.Context()), func(cur *rules.Set, read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		x, ok := findRule(cur, id)
-		if !ok {
-			return nil, store.ErrNotFound
-		}
-		b, err := readRuleFile(read, x.File)
-		if err != nil {
-			return nil, err
-		}
-		nb, err := rules.SetRule(b, id, nil)
-		if err != nil {
-			return nil, err
-		}
-		// a script rule's script goes with it, unless another rule names it
-		return append([]store.SettingsFile{{Path: rulesRel + x.File, Data: nb}}, s.dropScript(cur, id, x.Script, "")...), nil
-	})
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	http.Redirect(w, r, "/admin/rules", http.StatusSeeOther)
 }
 
 // ruleBench runs one saved rule on one finding and answers the result; it
