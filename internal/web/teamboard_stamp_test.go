@@ -28,7 +28,7 @@ func TestTeamBoardStampBeforeContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now, err := e.srv.Store.NoteStamp("acme")
+	now, err := e.srv.Store.NoteStamp("acme", wDora)
 	if err != nil {
 		t.Fatal(err)
 	}

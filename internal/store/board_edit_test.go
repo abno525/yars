@@ -17,7 +17,7 @@ func TestEditNote(t *testing.T) {
 	n := boardNote(t, s, "Verbose stack trace", "api.acme.test", "info")
 	stamp := func() int64 {
 		t.Helper()
-		st, err := s.NoteStamp(eng)
+		st, err := s.NoteStamp(eng, bDir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -36,11 +36,11 @@ func TestEditNote(t *testing.T) {
 	if err := s.EditNote(eng, n.Num, base, "Stack trace in errors", "api.acme.test", bRev); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := s.Note(eng, n.Num)
+	got, _ := s.Note(eng, n.Num, bDir)
 	if got.Title != "Stack trace in errors" || got.Host != "api.acme.test" || stamp() == s0 {
 		t.Fatalf("after the edit: %+v, stamp %d", got, stamp())
 	}
-	msgs, _, _ := s.NoteMessages(eng, n.Num, 10)
+	msgs, _, _ := s.NoteMessages(eng, n.Num, 10, bDir)
 	if last := msgs[len(msgs)-1]; last.Kind != db.KindEdit || last.Text != "title" || last.User != "bob" {
 		t.Fatalf("the entry: %+v", last)
 	}
@@ -54,7 +54,7 @@ func TestEditNote(t *testing.T) {
 	if err := s.EditNote(eng, n.Num, NoteBase(got), "Stack trace in errors", "", bPen); err != nil {
 		t.Fatal(err)
 	}
-	msgs, _, _ = s.NoteMessages(eng, n.Num, 10)
+	msgs, _, _ = s.NoteMessages(eng, n.Num, 10, bDir)
 	if last := msgs[len(msgs)-1]; last.Text != "host" {
 		t.Fatalf("the host's entry: %+v", last)
 	}
@@ -63,13 +63,13 @@ func TestEditNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lead, err := s.LeadOf(eng, ref.F.Meta.ID); err != nil || lead != "L-001" {
+	if lead, err := s.LeadOf(eng, ref.F.Meta.ID, bDir); err != nil || lead != "L-001" {
 		t.Fatalf("the finding's lead: %q %v", lead, err)
 	}
-	if lead, err := s.LeadOf(eng, "F-999"); err != nil || lead != "" {
+	if lead, err := s.LeadOf(eng, "F-999", bDir); err != nil || lead != "" {
 		t.Fatalf("a finding without a lead: %q %v", lead, err)
 	}
-	if lead, _ := s.LeadOf(eng, "pending"); lead != "" {
+	if lead, _ := s.LeadOf(eng, "pending", bDir); lead != "" {
 		t.Fatalf("the claim mark read as a finding: %q", lead)
 	}
 	if err := s.EditNote(eng, n.Num, "", "After", "", bPen); !errors.Is(err, ErrBoardLocked) {

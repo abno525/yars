@@ -126,7 +126,7 @@ func listLeads(s *Server, ctx context.Context, u config.User, a args) (string, e
 		return "", err
 	}
 	// one more than the page ends at: whether there is a next one
-	notes, err := s.Store.Notes(a.str("engagement"), store.NoteFilter{State: st, Q: q, Limit: cursor + limit + 1})
+	notes, err := s.Store.Notes(a.str("engagement"), store.NoteFilter{State: st, Q: q, Limit: cursor + limit + 1}, u)
 	if err != nil {
 		return "", err
 	}
@@ -165,11 +165,11 @@ func readLead(s *Server, ctx context.Context, u config.User, a args) (string, er
 	if err != nil {
 		return "", err
 	}
-	n, err := s.Store.Note(eng, num)
+	n, err := s.Store.Note(eng, num, u)
 	if err != nil {
 		return "", err
 	}
-	msgs, more, err := s.Store.NoteMessages(eng, num, maxLeadEntries)
+	msgs, more, err := s.Store.NoteMessages(eng, num, maxLeadEntries, u)
 	if err != nil {
 		return "", err
 	}
@@ -288,7 +288,7 @@ func editLead(s *Server, ctx context.Context, u config.User, a args) (string, er
 	}
 	title, host := strings.TrimSpace(a.str("title")), strings.TrimSpace(a.str("host"))
 	if _, given := a["host"]; !given {
-		n, err := s.Store.Note(eng, num)
+		n, err := s.Store.Note(eng, num, u)
 		if err != nil {
 			return "", err
 		}

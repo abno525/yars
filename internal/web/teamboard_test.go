@@ -447,7 +447,7 @@ func TestTeamBoardLive(t *testing.T) {
 		t.Fatalf("index generation moved %d -> %d", g0, g)
 	}
 	// an unchanged board is answered 204
-	st, _ := e.srv.Store.NoteStamp("acme")
+	st, _ := e.srv.Store.NoteStamp("acme", wDora)
 	rec := e.do(t, "bob", "GET", "/e/acme/board?n=L-001&since="+strconv.FormatInt(st, 10), nil, map[string]string{"HX-Request": "true"})
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("unchanged %d", rec.Code)

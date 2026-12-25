@@ -344,7 +344,7 @@ func TestScanTemplateOnlyDrafts(t *testing.T) {
 	if got, err := s.LeadScanIssues(eng, []int64{l[2].ID}, bPen); err != nil || got[0].Err != nil {
 		t.Fatalf("%+v, %v", got, err)
 	}
-	if n, err := s.Note(eng, 1); err != nil || n.Severity != "high" {
+	if n, err := s.Note(eng, 1, uDora); err != nil || n.Severity != "high" {
 		t.Errorf("the lead %+v, %v", n, err)
 	}
 }
