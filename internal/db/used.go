@@ -1,7 +1,5 @@
 package db
 
-import "database/sql"
-
 // Gone is a finding whose folder is deleted: ID as the finding had it, and
 // Number, the ID its number is known by (F-012 also for F-12).
 type Gone struct{ ID, Number string }
@@ -43,23 +41,7 @@ func (tx *Tx) leadsOf(eng, fid string) ([]int, error) {
 	if fid == "" || fid == pendingFinding {
 		return nil, nil
 	}
-	return ints(tx.Query("SELECT num FROM board_notes WHERE eng = ? AND finding = ? ORDER BY num", eng, fid))
-}
-
-func ints(rows *sql.Rows, err error) ([]int, error) {
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []int
-	for rows.Next() {
-		var n int
-		if err := rows.Scan(&n); err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+	return values[int](tx, "SELECT num FROM board_notes WHERE eng = ? AND finding = ? ORDER BY num", eng, fid)
 }
 
 // freeLead takes the link to finding fid, which is gone, off note num.

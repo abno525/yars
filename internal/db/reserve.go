@@ -17,21 +17,7 @@ func (d *DB) reservedSince() string {
 // Reserved are eng's reserved finding numbers with who has each, without the
 // ended ones.
 func (d *DB) Reserved(eng string) (map[int]string, error) {
-	rows, err := d.Query("SELECT num, username FROM id_reservations WHERE eng = ? AND created >= ?", eng, d.reservedSince())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[int]string{}
-	for rows.Next() {
-		var n int
-		var user string
-		if err := rows.Scan(&n, &user); err != nil {
-			return nil, err
-		}
-		out[n] = user
-	}
-	return out, rows.Err()
+	return pairs[int, string](d, "SELECT num, username FROM id_reservations WHERE eng = ? AND created >= ?", eng, d.reservedSince())
 }
 
 // Reserve writes nums down for user, all or none, and removes eng's ended

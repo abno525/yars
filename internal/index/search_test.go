@@ -71,7 +71,7 @@ func file(id, title, meta, body string) string {
 }
 
 // hits is what a search for q finds, in order: "eng/title,…".
-func hits(t *testing.T, ix *Index, q, eng string, visible map[string]bool) string {
+func hits(t *testing.T, ix *Index, q, eng string, visible store.Sight) string {
 	t.Helper()
 	rows, err := ix.Search(Words(q), eng, visible)
 	if err != nil {
@@ -140,7 +140,7 @@ func TestSearchText(t *testing.T) {
 		"zqnone":    "",
 		"":          "",
 	} {
-		if got := hits(t, ix, q, "", nil); got != want {
+		if got := hits(t, ix, q, "", everywhere); got != want {
 			t.Errorf("%q: %q, want %q", q, got, want)
 		}
 	}
@@ -163,11 +163,11 @@ func TestSearchReferences(t *testing.T) {
 		"zqref":             "acme/B",
 		"cwe-79":            "",
 	} {
-		if got := hits(t, ix, q, "", nil); got != want {
+		if got := hits(t, ix, q, "", everywhere); got != want {
 			t.Errorf("Search %q: %q, want %q", q, got, want)
 		}
 	}
-	rows, err := ix.Rows(Query{Text: "cwe-89"})
+	rows, err := ix.Rows(Query{Visible: everywhere, Text: "cwe-89"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestSearchEveryWord(t *testing.T) {
 		`"login form" "red"`: a,
 		`"form red"`:         "",
 	} {
-		if got := hits(t, ix, q, "", nil); got != want {
+		if got := hits(t, ix, q, "", everywhere); got != want {
 			t.Errorf("%q: %q, want %q", q, got, want)
 		}
 	}
@@ -227,7 +227,7 @@ func TestSearchOrder(t *testing.T) {
 		"F-001-t": file("F-001", "Only zqone", "", body),
 	})
 	want := "b-old/Zqtwo and zqone,e-new/X,c-mid/X,d-mid/X,b-old/Only zqone,b-old/Two,b-old/Ten,a-none/X"
-	if got := hits(t, ix, "zqone zqtwo", "", nil); got != want {
+	if got := hits(t, ix, "zqone zqtwo", "", everywhere); got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }
@@ -270,10 +270,10 @@ func TestSearchStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	setStatus(t, s, "acme", refs[2].F.Meta.ID, "withdrawn")
-	if got := hits(t, ix, "zqstate", "", nil); got != "acme/A,acme/B,acme/C,rt/D" {
+	if got := hits(t, ix, "zqstate", "", everywhere); got != "acme/A,acme/B,acme/C,rt/D" {
 		t.Fatalf("got %q", got)
 	}
-	rows, _ := ix.Search(Words("zqstate"), "acme", nil)
+	rows, _ := ix.Search(Words("zqstate"), "acme", everywhere)
 	if r := byTitle(t, rows, "C"); r.Status != workflow.Withdrawn {
 		t.Fatalf("status %q", r.Status)
 	}
@@ -284,18 +284,19 @@ func TestSearchVisible(t *testing.T) {
 	ix, _ := fixture(t)
 	for _, c := range []struct {
 		eng     string
-		visible map[string]bool
+		visible store.Sight
 		want    string
 	}{
-		{"", nil, "acme/A,other/Z"},
-		{"acme", nil, "acme/A"},
-		{"none", nil, ""},
-		{"", map[string]bool{"other": true}, "other/Z"},
-		{"other", map[string]bool{"other": true}, "other/Z"},
-		{"acme", map[string]bool{"other": true}, ""},
-		{"", map[string]bool{"acme": false}, ""},
-		{"", map[string]bool{}, ""},
-		{"acme", map[string]bool{}, ""},
+		{"", everywhere, "acme/A,other/Z"},
+		{"acme", everywhere, "acme/A"},
+		{"none", everywhere, ""},
+		{"", store.SightOf("other"), "other/Z"},
+		{"other", store.SightOf("other"), "other/Z"},
+		{"acme", store.SightOf("other"), ""},
+		{"", store.SightOf(), ""},
+		{"acme", store.SightOf(), ""},
+		{"", store.Sight{}, ""},
+		{"acme", store.Sight{}, ""},
 	} {
 		if got := hits(t, ix, "f-001", c.eng, c.visible); got != c.want {
 			t.Errorf("eng %q visible %v: %q, want %q", c.eng, c.visible, got, c.want)
@@ -309,7 +310,7 @@ func TestSearchFollowsChanges(t *testing.T) {
 	ix, s := fixture(t)
 	find := func(q, want string) {
 		t.Helper()
-		if got := hits(t, ix, q, "", nil); got != want {
+		if got := hits(t, ix, q, "", everywhere); got != want {
 			t.Fatalf("%q: %q, want %q", q, got, want)
 		}
 	}
@@ -338,7 +339,7 @@ func TestSearchFollowsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	find("zqsecond", "acme/B")
-	if rows, _ := ix.Search(Words("zqsecond"), "", nil); rows[0].Status != "verification" || rows[0].OpenThreads != 1 {
+	if rows, _ := ix.Search(Words("zqsecond"), "", everywhere); rows[0].Status != "verification" || rows[0].OpenThreads != 1 {
 		t.Fatalf("row %+v", rows[0])
 	}
 	if got := ix.rebuilds.Load() - r0; got != 0 {
@@ -362,7 +363,7 @@ func TestSearchOldFiles(t *testing.T) {
 		"F-004-bad":   "no front matter\n" + body,
 		"F-005-yaml":  file("F-005", "[", "", body),
 	})
-	if got := hits(t, ix, `"zqold text"`, "", nil); got != "acme/CRLF,acme/BOM,acme/State" {
+	if got := hits(t, ix, `"zqold text"`, "", everywhere); got != "acme/CRLF,acme/BOM,acme/State" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -370,9 +371,9 @@ func TestSearchOldFiles(t *testing.T) {
 // A search on a warm index starts no git process.
 func TestSearchStartsNoGit(t *testing.T) {
 	ix, _ := fixture(t)
-	ix.Rows(Query{})
+	ix.Rows(Query{Visible: everywhere})
 	var all, one string
-	if n := spawns(func() { all, one = hits(t, ix, "f-001", "", nil), hits(t, ix, "f-001", "acme", nil) }); n != 0 {
+	if n := spawns(func() { all, one = hits(t, ix, "f-001", "", everywhere), hits(t, ix, "f-001", "acme", everywhere) }); n != 0 {
 		t.Fatalf("%d git processes", n)
 	}
 	if all != "acme/A,other/Z" || one != "acme/A" {

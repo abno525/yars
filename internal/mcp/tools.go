@@ -585,7 +585,7 @@ var coreTools = []tool{
 			}
 			out := []eng{}
 			for _, e := range es {
-				if (vis != nil && !vis[e.ID]) || (hasTok && !tk.AllowsEng(e.ID)) {
+				if !vis.Has(e.ID) || (hasTok && !tk.AllowsEng(e.ID)) {
 					continue
 				}
 				x := eng{ID: e.ID, Type: e.Type, Source: e.Source, Archived: e.Archived}

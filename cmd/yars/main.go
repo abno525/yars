@@ -19,9 +19,11 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -53,6 +55,18 @@ func exportRunner(dataDir string) *export.Runner {
 	pandoc, _ := exec.LookPath("pandoc")
 	return &export.Runner{Dir: filepath.Join(dataDir, ".yars", "exporters"), PandocPath: pandoc,
 		HTTP: outbound.Client(60 * time.Second), Getenv: os.Getenv}
+}
+
+var errStopped = errors.New("stopped")
+
+// untilStopped ends its context at a Ctrl-C or a SIGTERM, for a command that
+// runs scripts or pandoc: the signal alone would end yars and leave them
+// running (program.Command). A second one ends yars as it always does. done
+// goes back to that too.
+func untilStopped() (ctx context.Context, done func()) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	return ctx, stop
 }
 
 // cmdExport runs an exporter from the command line:
@@ -303,6 +317,8 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		files[dir] = h
 		return err
 	}
+	ctx, done := untilStopped()
+	defer done()
 	var failed []error // findings that did not arrive while others may have
 	if ex.Type == "jira" {
 		// an issue each, as the website sends them, with the exporter's time for
@@ -313,6 +329,10 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			id, dir := f.Meta.ID, dirOf[f]
 			if pause {
 				failed = append(failed, fmt.Errorf("%s is not sent: the service asked for a pause", id))
+				continue
+			}
+			if ctx.Err() != nil {
+				failed = append(failed, fmt.Errorf("%s is not sent: %w", id, errStopped))
 				continue
 			}
 			if st.Archived(e.ID) {
@@ -332,7 +352,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			}
 			dirOf[ref.F] = dir
 			in.Findings = []*finding.Finding{ref.F}
-			one, err := run.Run(context.Background(), *ex, in)
+			one, err := run.Run(ctx, *ex, in)
 			in.SkipStatus = in.SkipStatus || one.StatusFailed // another read could take as long
 			remember(one)
 			if err != nil {
@@ -348,7 +368,7 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 				return 1, err
 			}
 		}
-		res, err := run.Run(context.Background(), *ex, in)
+		res, err := run.Run(ctx, *ex, in)
 		remember(res)
 		if err != nil {
 			return 1, err
@@ -1049,6 +1069,8 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 			code = 1
 		}
 	}
+	ctx, done := untilStopped()
+	defer done()
 	for _, e := range engs {
 		if scopeEng != "" && e.ID != scopeEng {
 			continue
@@ -1079,7 +1101,11 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 					return 2, err
 				}
 			}
-			for _, v := range eng.Lint(context.Background(), ref.F, kinds) {
+			found := eng.Lint(ctx, ref.F, kinds)
+			if ctx.Err() != nil { // what was running failed for that alone
+				return 2, errStopped
+			}
+			for _, v := range found {
 				if v.Target == "rules" && slices.Contains(problems, v) {
 					continue // printed once above
 				}

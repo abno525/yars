@@ -395,11 +395,11 @@ func (s *Server) settingsPrefs(w http.ResponseWriter, r *http.Request) {
 // engagements the user can see (archived ones included).
 func (s *Server) tokenFormFor(r *http.Request, p *page, f tokenForm, picked []string) error {
 	var err error
-	all, err := s.Index.Engagements()
+	vis, err := s.Store.Visible(p.User)
 	if err != nil {
 		return err
 	}
-	vis, err := s.Store.Visible(p.User)
+	seen, err := s.Index.EngagementsFor(vis)
 	if err != nil {
 		return err
 	}
@@ -409,10 +409,7 @@ func (s *Server) tokenFormFor(r *http.Request, p *page, f tokenForm, picked []st
 	}
 	f.EngOpts = nil
 	engs := r.Form["eng"]
-	for _, e := range all {
-		if vis != nil && !vis[e.ID] {
-			continue
-		}
+	for _, e := range seen {
 		f.EngOpts = append(f.EngOpts, option{Value: e.ID, Label: e.Name, Muted: e.Archived, On: slices.Contains(engs, e.ID)})
 	}
 	f.MCPURL = s.gitBase(r) + "/mcp"
@@ -479,7 +476,7 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 		case "all":
 		case "selected":
 			for _, e := range r.Form["eng"] {
-				if _, ok := s.Index.Engagement(e); !ok || (vis != nil && !vis[e]) {
+				if _, ok := s.Index.Engagement(e); !ok || !vis.Has(e) {
 					f.Error = "Unknown engagement " + e
 					break
 				}

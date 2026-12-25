@@ -91,6 +91,17 @@ var inboxWho = map[workflow.Inbox]string{
 	workflow.InboxNotes: "By",
 }
 
+// openOf are those of engs that vis sees and that are not archived.
+func openOf(engs []store.Engagement, vis store.Sight) store.Sight {
+	var open []string
+	for _, e := range engs {
+		if vis.Has(e.ID) && !e.Archived {
+			open = append(open, e.ID)
+		}
+	}
+	return store.SightOf(open...)
+}
+
 // inboxFor classifies every finding across the open engagements u sees,
 // once per index generation.
 func (s *Server) inboxFor(u config.User, engs []store.Engagement) (inboxView, error) {
@@ -118,15 +129,11 @@ func (s *Server) inboxFor(u config.User, engs []store.Engagement) (inboxView, er
 	if err != nil {
 		return inboxView{}, err
 	}
-	open := map[string]bool{}
 	names := map[string]string{}
 	for _, e := range engs {
-		if (vis == nil || vis[e.ID]) && !e.Archived {
-			open[e.ID] = true
-			names[e.ID] = e.Name
-		}
+		names[e.ID] = e.Name
 	}
-	rows, err := s.Index.Rows(index.Query{Sort: "severity", Visible: open})
+	rows, err := s.Index.Rows(index.Query{Sort: "severity", Visible: openOf(engs, vis)})
 	if err != nil {
 		return inboxView{}, err
 	}
@@ -472,13 +479,7 @@ func (s *Server) staleRows(u config.User, engs []store.Engagement, led bool) ([]
 		if err != nil {
 			return nil, err
 		}
-		open := map[string]bool{}
-		for _, e := range engs {
-			if (vis == nil || vis[e.ID]) && !e.Archived {
-				open[e.ID] = true
-			}
-		}
-		if rows, err = s.Index.Rows(index.Query{Status: "draft", Author: u.Username, Visible: open}); err != nil {
+		if rows, err = s.Index.Rows(index.Query{Status: "draft", Author: u.Username, Visible: openOf(engs, vis)}); err != nil {
 			return nil, err
 		}
 	} else {

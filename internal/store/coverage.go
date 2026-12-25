@@ -314,68 +314,50 @@ func (s *Store) UpdateCoverage(eng, chapter string, rows []CoverageRow, base str
 	if err != nil {
 		return err
 	}
-	if _, err := s.Engagement(eng); err != nil {
-		return err
-	}
 	if ok, err := s.Sees(u, eng); err != nil || !ok {
 		return cmpErr(err, ErrNotFound)
 	}
-	l := s.engLock(eng)
-	l.Lock()
-	defer l.Unlock()
-	if err := s.writable(eng); err != nil { // under the lock, as Archive
-		return err
-	}
-	rel := coveragePath(eng)
-	prev, err := s.readFile(rel)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	cur, err := ParseCoverage(prev)
-	if err != nil {
-		return err
-	}
-	now := cur.Chapter(chapter)
-	if base != "" && CoverageHash(now) != base {
-		return ErrConflict
-	}
-	if slices.EqualFunc(rows, now, CoverageRow.Equal) {
-		return nil
-	}
-	known := map[string]CoverageRow{}
-	for _, r := range cur.Tests {
-		if !inChapter(r.Test, chapter) {
+	return s.editEngFile(eng, coveragePath(eng), "report: edit coverage of "+chapter, u.GitAuthor(), func(prev []byte) ([]byte, error) {
+		cur, err := ParseCoverage(prev)
+		if err != nil {
+			return nil, err
+		}
+		now := cur.Chapter(chapter)
+		if base != "" && CoverageHash(now) != base {
+			return nil, ErrConflict
+		}
+		if slices.EqualFunc(rows, now, CoverageRow.Equal) {
+			return prev, nil
+		}
+		known := map[string]CoverageRow{}
+		for _, r := range cur.Tests {
+			if !inChapter(r.Test, chapter) {
+				known[r.Test] = r
+			}
+		}
+		for _, r := range rows {
 			known[r.Test] = r
 		}
-	}
-	for _, r := range rows {
-		known[r.Test] = r
-	}
-	want := Coverage{Tests: inGuideOrder(known), others: cur.others}
-	var release, tests any // nothing left: no keys
-	if all := slices.Concat(want.Tests, want.others); len(all) > 0 {
-		want.WSTG = wstg.Version
-		release, tests = want.WSTG, all
-	}
-	next := string(prev)
-	if cur.WSTG != want.WSTG {
-		if next, err = finding.SpliceKey(next, "wstg", release); err != nil {
-			return errCoverageUnspliced
+		want := Coverage{Tests: inGuideOrder(known), others: cur.others}
+		var release, tests any // nothing left: no keys
+		if all := slices.Concat(want.Tests, want.others); len(all) > 0 {
+			want.WSTG = wstg.Version
+			release, tests = want.WSTG, all
 		}
-	}
-	if next, err = finding.SpliceKey(next, "tests", tests); err != nil {
-		return errCoverageUnspliced
-	}
-	// the file must read back as what was meant
-	got, err := ParseCoverage([]byte(next))
-	if err != nil || got.WSTG != want.WSTG || !slices.EqualFunc(got.Tests, want.Tests, CoverageRow.Equal) || !slices.EqualFunc(got.others, want.others, CoverageRow.Equal) {
-		return errCoverageUnspliced
-	}
-	if err := s.root.MkdirAll(path.Dir(rel), 0o700); err != nil {
-		return err
-	}
-	if err := s.writeFile(rel, []byte(next)); err != nil {
-		return err
-	}
-	return s.commit(map[string][]byte{rel: prev}, "report: edit coverage of "+chapter, u.GitAuthor(), "")
+		next := string(prev)
+		if cur.WSTG != want.WSTG {
+			if next, err = finding.SpliceKey(next, "wstg", release); err != nil {
+				return nil, errCoverageUnspliced
+			}
+		}
+		if next, err = finding.SpliceKey(next, "tests", tests); err != nil {
+			return nil, errCoverageUnspliced
+		}
+		// the file must read back as what was meant
+		got, err := ParseCoverage([]byte(next))
+		if err != nil || got.WSTG != want.WSTG || !slices.EqualFunc(got.Tests, want.Tests, CoverageRow.Equal) || !slices.EqualFunc(got.others, want.others, CoverageRow.Equal) {
+			return nil, errCoverageUnspliced
+		}
+		return []byte(next), nil
+	})
 }

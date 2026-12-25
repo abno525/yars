@@ -156,46 +156,23 @@ func (d *DB) StepDone(x CheckStep) error {
 
 // RunSteps returns the steps of a run in rule order.
 func (d *DB) RunSteps(run int64) ([]CheckStep, error) {
-	rows, err := d.Query("SELECT run_id, pos, rule, kind, state, started, finished, hits, message, fail FROM check_steps WHERE run_id = ? ORDER BY pos", run)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []CheckStep
-	for rows.Next() {
-		var x CheckStep
-		if err := rows.Scan(&x.RunID, &x.Pos, &x.Rule, &x.Kind, &x.State, &x.Started, &x.Finished, &x.Hits, &x.Message, &x.Fail); err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return list(d, func(r scanner) (x CheckStep, err error) {
+		err = r.Scan(&x.RunID, &x.Pos, &x.Rule, &x.Kind, &x.State, &x.Started, &x.Finished, &x.Hits, &x.Message, &x.Fail)
+		return x, err
+	}, "SELECT run_id, pos, rule, kind, state, started, finished, hits, message, fail FROM check_steps WHERE run_id = ? ORDER BY pos", run)
 }
 
 // FailedAIRuns reports which of the runs have a step of kind ai that failed
 // (the rule could not run).
 func (d *DB) FailedAIRuns(ids []int64) (map[int64]bool, error) {
-	out := map[int64]bool{}
 	if len(ids) == 0 {
-		return out, nil
+		return map[int64]bool{}, nil
 	}
 	args := []any{"ai", StepFailed}
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := d.Query("SELECT DISTINCT run_id FROM check_steps WHERE kind = ? AND state = ? AND run_id IN (?"+strings.Repeat(", ?", len(ids)-1)+")", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out[id] = true
-	}
-	return out, rows.Err()
+	return set[int64](d, "SELECT DISTINCT run_id FROM check_steps WHERE kind = ? AND state = ? AND run_id IN (?"+strings.Repeat(", ?", len(ids)-1)+")", args...)
 }
 
 // DismissKey identifies a violation of a finding across runs and edits.
@@ -282,21 +259,8 @@ func (d *DB) LatestFinishedRun(eng, fid, contentHash string) (CheckRun, bool, er
 // under the digest's first 16 digits counts, SameContent), newest first (see
 // LatestFinishedRun).
 func (d *DB) FinishedRuns(eng, fid, contentHash string, limit int) ([]CheckRun, error) {
-	rows, err := d.Query("SELECT "+runCols+" FROM check_runs WHERE eng = ? AND fid = ? AND content_hash IN (?, ?) AND state != ? AND stored = 1 ORDER BY id DESC LIMIT ?",
+	return list(d, scanRun, "SELECT "+runCols+" FROM check_runs WHERE eng = ? AND fid = ? AND content_hash IN (?, ?) AND state != ? AND stored = 1 ORDER BY id DESC LIMIT ?",
 		eng, fid, contentHash, shortOf(contentHash), RunRunning, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []CheckRun
-	for rows.Next() {
-		r, err := scanRun(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 // RunCount is a finding's newest check run in short: its state, the content
@@ -327,23 +291,14 @@ func (d *DB) LatestRuns(keys [][2]string) (map[string]RunCount, error) {
 			vals[i] = "(?, ?)"
 			args = append(args, k[0], k[1])
 		}
-		rows, err := d.Query(`SELECT c.eng, c.fid, c.id, c.state, c.content_hash, `+count+`, `+count+`, c.rules_version
-			FROM check_runs c WHERE c.id IN (SELECT MAX(id) FROM check_runs WHERE (eng, fid) IN (VALUES `+strings.Join(vals, ", ")+`) GROUP BY eng, fid)`, args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		if err := each(d, func(row scanner) error {
 			var eng, fid string
 			var r RunCount
-			if err := rows.Scan(&eng, &fid, &r.ID, &r.State, &r.ContentHash, &r.Errors, &r.Warnings, &r.Rules); err != nil {
-				rows.Close()
-				return nil, err
-			}
+			err := row.Scan(&eng, &fid, &r.ID, &r.State, &r.ContentHash, &r.Errors, &r.Warnings, &r.Rules)
 			out[eng+"/"+fid] = r
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
+			return err
+		}, `SELECT c.eng, c.fid, c.id, c.state, c.content_hash, `+count+`, `+count+`, c.rules_version
+			FROM check_runs c WHERE c.id IN (SELECT MAX(id) FROM check_runs WHERE (eng, fid) IN (VALUES `+strings.Join(vals, ", ")+`) GROUP BY eng, fid)`, args...); err != nil {
 			return nil, err
 		}
 	}
@@ -415,20 +370,10 @@ func (tx *Tx) FinishRun(id int64, state, reason string, results []CheckResult) e
 
 // RunResults returns a run's violations in the order found.
 func (d *DB) RunResults(id int64) ([]CheckResult, error) {
-	rows, err := d.Query("SELECT run_id, rule, level, message, target, quote, quote_hash, thread, matches FROM check_results WHERE run_id = ? ORDER BY rowid", id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []CheckResult
-	for rows.Next() {
-		var r CheckResult
-		if err := rows.Scan(&r.RunID, &r.Rule, &r.Level, &r.Message, &r.Target, &r.Quote, &r.QuoteHash, &r.Thread, &r.Matches); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return list(d, func(row scanner) (r CheckResult, err error) {
+		err = row.Scan(&r.RunID, &r.Rule, &r.Level, &r.Message, &r.Target, &r.Quote, &r.QuoteHash, &r.Thread, &r.Matches)
+		return r, err
+	}, "SELECT run_id, rule, level, message, target, quote, quote_hash, thread, matches FROM check_results WHERE run_id = ? ORDER BY rowid", id)
 }
 
 // CheckThreadRef is a violation (rule + quote hash) and the chat thread a run
@@ -440,21 +385,11 @@ type CheckThreadRef struct {
 // CheckThreadRefs lists every violation of a finding with the thread a run
 // gave it, oldest run first.
 func (tx *Tx) CheckThreadRefs(eng, fid string) ([]CheckThreadRef, error) {
-	rows, err := tx.Query(`SELECT r.rule, r.quote_hash, r.thread FROM check_results r JOIN check_runs c ON c.id = r.run_id
+	return list(tx, func(r scanner) (x CheckThreadRef, err error) {
+		err = r.Scan(&x.Rule, &x.QuoteHash, &x.Thread)
+		return x, err
+	}, `SELECT r.rule, r.quote_hash, r.thread FROM check_results r JOIN check_runs c ON c.id = r.run_id
 		WHERE c.eng = ? AND c.fid = ? AND r.thread != '' ORDER BY r.run_id, r.rowid`, eng, fid)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []CheckThreadRef
-	for rows.Next() {
-		var x CheckThreadRef
-		if err := rows.Scan(&x.Rule, &x.QuoteHash, &x.Thread); err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
 }
 
 // Dismissals returns a finding's dismissed violations by DismissKey.
@@ -495,20 +430,10 @@ func (d *DB) EngDismissals(eng string) (map[string][]Dismissal, error) {
 
 // dismissalRows reads the dismissals that match where.
 func dismissalRows(q querier, where string, args ...any) ([]Dismissal, error) {
-	rows, err := q.Query("SELECT eng, fid, rule, quote_hash, level, by_user, at, reason, covers FROM dismissals WHERE "+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Dismissal
-	for rows.Next() {
-		var x Dismissal
-		if err := rows.Scan(&x.Eng, &x.Fid, &x.Rule, &x.QuoteHash, &x.Level, &x.By, &x.At, &x.Reason, &x.Covers); err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return list(q, func(r scanner) (x Dismissal, err error) {
+		err = r.Scan(&x.Eng, &x.Fid, &x.Rule, &x.QuoteHash, &x.Level, &x.By, &x.At, &x.Reason, &x.Covers)
+		return x, err
+	}, "SELECT eng, fid, rule, quote_hash, level, by_user, at, reason, covers FROM dismissals WHERE "+where, args...)
 }
 
 // Dismiss records a dismissal (replacing an earlier one of the same
@@ -535,23 +460,10 @@ func (tx *Tx) Dismiss(x Dismissal) error {
 // and from's beside it.
 func (d *DB) RenameRule(from, to string) (moved int, err error) {
 	err = d.Tx(func(tx *Tx) error {
-		rows, err := tx.Query(`SELECT eng FROM dismissals WHERE rule = ?
+		engs, err := column(tx, `SELECT eng FROM dismissals WHERE rule = ?
 			UNION SELECT c.eng FROM check_runs c JOIN check_results r ON r.run_id = c.id WHERE r.rule = ?
 			UNION SELECT c.eng FROM check_runs c JOIN check_steps x ON x.run_id = c.id WHERE x.rule = ?`, from, from, from)
 		if err != nil {
-			return err
-		}
-		var engs []string
-		for rows.Next() {
-			var e string
-			if err := rows.Scan(&e); err != nil {
-				rows.Close()
-				return err
-			}
-			engs = append(engs, e)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		for _, e := range engs {
@@ -593,26 +505,13 @@ func (tx *Tx) RetargetResults(eng, fid, from, to string) error {
 		id              int64
 		rule, quote, qh string
 	}
-	rows, err := tx.Query(`SELECT r.rowid, r.rule, r.quote, r.quote_hash FROM check_results r JOIN check_runs c ON c.id = r.run_id
+	all, err := list(tx, func(r scanner) (x row, err error) {
+		err = r.Scan(&x.id, &x.rule, &x.quote, &x.qh)
+		return x, err
+	}, `SELECT r.rowid, r.rule, r.quote, r.quote_hash FROM check_results r JOIN check_runs c ON c.id = r.run_id
 		WHERE c.eng = ? AND c.fid = ? AND r.target = ?`, eng, fid, from)
-	if err != nil {
+	if err != nil || len(all) == 0 {
 		return err
-	}
-	var all []row
-	for rows.Next() {
-		var x row
-		if err := rows.Scan(&x.id, &x.rule, &x.quote, &x.qh); err != nil {
-			rows.Close()
-			return err
-		}
-		all = append(all, x)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if len(all) == 0 {
-		return nil
 	}
 	tx.touch(eng)
 	for _, x := range all {

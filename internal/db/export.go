@@ -39,20 +39,7 @@ func scanExport(s interface{ Scan(...any) error }) (ExportRecord, error) {
 
 // Exports lists an engagement's newest limit exports, newest first.
 func (d *DB) Exports(eng string, limit int) ([]ExportRecord, error) {
-	rows, err := d.Query("SELECT "+exportCols+" FROM export_history WHERE eng = ? ORDER BY id DESC LIMIT ?", eng, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ExportRecord
-	for rows.Next() {
-		r, err := scanExport(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return list(d, scanExport, "SELECT "+exportCols+" FROM export_history WHERE eng = ? ORDER BY id DESC LIMIT ?", eng, limit)
 }
 
 // ExportRemote is the page or issue a finding became at a destination:
@@ -150,20 +137,7 @@ func (d *DB) AllExportRemotes() ([]ExportRemote, error) {
 }
 
 func (d *DB) remotes(where string, args ...any) ([]ExportRemote, error) {
-	rows, err := d.Query("SELECT "+remoteCols+" FROM export_remote "+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ExportRemote
-	for rows.Next() {
-		r, err := scanRemote(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return list(d, scanRemote, "SELECT "+remoteCols+" FROM export_remote "+where, args...)
 }
 
 // SentFile is a file YARS uploaded to a finding's issue: its name there, the
@@ -186,21 +160,11 @@ func (d *DB) ExportFiles(dest, target, eng string) *ExportFiles {
 
 // List is what was uploaded for a finding, by name, then by id.
 func (e *ExportFiles) List(finding string) ([]SentFile, error) {
-	rows, err := e.d.Query(`SELECT name, sha256, remote_id FROM export_files
+	return list(e.d, func(r scanner) (f SentFile, err error) {
+		err = r.Scan(&f.Name, &f.SHA256, &f.RemoteID)
+		return f, err
+	}, `SELECT name, sha256, remote_id FROM export_files
 		WHERE destination = ? AND target = ? AND eng = ? AND finding = ? ORDER BY name, remote_id`, e.dest, e.target, e.eng, finding)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []SentFile
-	for rows.Next() {
-		var f SentFile
-		if err := rows.Scan(&f.Name, &f.SHA256, &f.RemoteID); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
 }
 
 // Add remembers an uploaded file of a finding (or replaces the one of its id).
@@ -229,20 +193,10 @@ type SentCount struct {
 // SentCounts counts eng's findings with a page or an issue by destination, in
 // the order of their names.
 func (d *DB) SentCounts(eng string) ([]SentCount, error) {
-	rows, err := d.Query("SELECT destination, count(*) FROM export_remote WHERE eng = ? GROUP BY destination ORDER BY destination", eng)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []SentCount
-	for rows.Next() {
-		var n SentCount
-		if err := rows.Scan(&n.Destination, &n.Findings); err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+	return list(d, func(r scanner) (n SentCount, err error) {
+		err = r.Scan(&n.Destination, &n.Findings)
+		return n, err
+	}, "SELECT destination, count(*) FROM export_remote WHERE eng = ? GROUP BY destination ORDER BY destination", eng)
 }
 
 // SwapExportFindings replaces an export's findings JSON when it is still

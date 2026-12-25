@@ -175,9 +175,10 @@ type Query struct {
 	EngID, Status, Shown, Severity, Author, Finder string
 	Sort                                           string
 	Desc                                           bool
-	// Visible limits the rows to these engagements (a user's teams); nil
-	// means every engagement.
-	Visible map[string]bool
+	// Visible limits the rows to these engagements (a user's teams). A query
+	// of one engagement (EngID) needs none: who names it has asked. Any other
+	// without it finds nothing.
+	Visible store.Sight
 	// Keep are finding folders that pass the status filter whatever their
 	// status (rows a bulk change just moved); the other filters still apply.
 	Keep map[string]bool
@@ -669,19 +670,13 @@ func (ix *Index) Engagements() ([]store.Engagement, error) {
 	return slices.Clone(ix.list), nil
 }
 
-// EngagementsFor lists the engagements in visible (nil = all), sorted by id.
-func (ix *Index) EngagementsFor(visible map[string]bool) ([]store.Engagement, error) {
+// EngagementsFor lists the engagements in visible, sorted by id.
+func (ix *Index) EngagementsFor(visible store.Sight) ([]store.Engagement, error) {
 	all, err := ix.Engagements()
-	if err != nil || visible == nil {
-		return all, err
+	if err != nil {
+		return nil, err
 	}
-	out := all[:0]
-	for _, e := range all {
-		if visible[e.ID] {
-			out = append(out, e)
-		}
-	}
-	return out, nil
+	return slices.DeleteFunc(all, func(e store.Engagement) bool { return !visible.Has(e.ID) }), nil
 }
 
 // Engagement looks an engagement up in the cached list.
@@ -746,12 +741,15 @@ func (ix *Index) Rows(q Query) ([]Row, error) {
 	}
 	var out []Row
 	ix.mu.RLock()
-	ids := ix.order
+	ids, sees := ix.order, q.Visible
 	if q.EngID != "" {
 		ids = []string{q.EngID}
+		if !sees.Set() {
+			sees = store.SightOf(q.EngID)
+		}
 	}
 	for _, id := range ids {
-		if q.Visible != nil && !q.Visible[id] {
+		if !sees.Has(id) {
 			continue
 		}
 		if e := ix.engs[id]; e != nil {

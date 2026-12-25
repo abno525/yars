@@ -110,21 +110,8 @@ func neverDeleted(tx *Tx, name string) error {
 // case of ASCII letters, one entry per name ("Alice, alice"): accounts made
 // before AddUser refused that.
 func (d *DB) UsernameClashes() ([]string, error) {
-	rows, err := d.Query(`SELECT group_concat(username, ', ') FROM (SELECT username FROM users ORDER BY username)
+	return column(d, `SELECT group_concat(username, ', ') FROM (SELECT username FROM users ORDER BY username)
 		GROUP BY lower(username) HAVING count(*) > 1 ORDER BY lower(username)`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
 }
 
 const userCols = "username, email, role, password_hash, is_admin, disabled, theme, created, must_change, keys_off, " + hasFactor
@@ -231,20 +218,7 @@ func (d *DB) WasUser(name string) (bool, error) {
 
 // Users returns all accounts sorted by username (disabled ones included).
 func (d *DB) Users() ([]config.User, error) {
-	rows, err := d.Query("SELECT " + userCols + " FROM users ORDER BY username")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []config.User
-	for rows.Next() {
-		u, err := scanUser(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, u)
-	}
-	return out, rows.Err()
+	return list(d, scanUser, "SELECT "+userCols+" FROM users ORDER BY username")
 }
 
 // ErrLastAdmin: the write would leave no admin who can sign in. An enabled
@@ -344,21 +318,8 @@ func (d *DB) DeleteUserReport(name string) (Deleted, error) {
 		if _, err := tx.Exec("DELETE FROM board_seen WHERE username = ?", name); err != nil {
 			return err
 		}
-		rows, err := tx.Query("DELETE FROM engagement_members WHERE username = ? RETURNING eng", name)
+		engs, err := column(tx, "DELETE FROM engagement_members WHERE username = ? RETURNING eng", name)
 		if err != nil {
-			return err
-		}
-		var engs []string
-		for rows.Next() {
-			var e string
-			if err := rows.Scan(&e); err != nil {
-				rows.Close()
-				return err
-			}
-			engs = append(engs, e)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		// a view setting of the account alone: no counter moves for it
@@ -370,23 +331,14 @@ func (d *DB) DeleteUserReport(name string) (Deleted, error) {
 		}
 		// the reviews it was still to do. A finding without a state row is a
 		// draft (stateOf).
-		rows, err = tx.Query(`DELETE FROM reviewers WHERE username = ? AND COALESCE(cleared_hash, '') = ''
+		scanKey := func(r scanner) (k [2]string, err error) {
+			err = r.Scan(&k[0], &k[1])
+			return k, err
+		}
+		taken, err := list(tx, scanKey, `DELETE FROM reviewers WHERE username = ? AND COALESCE(cleared_hash, '') = ''
 			AND COALESCE((SELECT s.status FROM finding_state s WHERE s.eng = reviewers.eng AND s.fid = reviewers.fid), 'draft') IN ('draft', 'verification')
 			RETURNING eng, fid`, name)
 		if err != nil {
-			return err
-		}
-		var taken [][2]string
-		for rows.Next() {
-			var e, f string
-			if err := rows.Scan(&e, &f); err != nil {
-				rows.Close()
-				return err
-			}
-			taken = append(taken, [2]string{e, f})
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
 			return err
 		}
 		out.Assignments = len(taken)
@@ -405,24 +357,15 @@ func (d *DB) DeleteUserReport(name string) (Deleted, error) {
 		}
 		slices.Sort(out.Unreviewed)
 		// the rows that stayed: where every reviewer left is a deleted account
-		rows, err = tx.Query(`SELECT s.eng, s.fid FROM finding_state s WHERE s.status = 'verification'
+		signed, err := list(tx, scanKey, `SELECT s.eng, s.fid FROM finding_state s WHERE s.status = 'verification'
 			AND EXISTS (SELECT 1 FROM reviewers r WHERE r.eng = s.eng AND r.fid = s.fid AND r.username = ?)
 			AND NOT EXISTS (SELECT 1 FROM reviewers r JOIN users u ON u.username = r.username WHERE r.eng = s.eng AND r.fid = s.fid)
 			ORDER BY s.eng, s.fid`, name)
 		if err != nil {
 			return err
 		}
-		for rows.Next() {
-			var e, f string
-			if err := rows.Scan(&e, &f); err != nil {
-				rows.Close()
-				return err
-			}
-			out.SignedOnly = append(out.SignedOnly, e+"/"+f)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
+		for _, k := range signed {
+			out.SignedOnly = append(out.SignedOnly, k[0]+"/"+k[1])
 		}
 		slices.Sort(out.SignedOnly)
 		for _, e := range engs {
@@ -770,20 +713,7 @@ func (d *DB) RevokeTokens(user string) error {
 }
 
 func (d *DB) tokens(where string, args ...any) ([]TokenInfo, error) {
-	rows, err := d.Query("SELECT "+tokenCols+" FROM tokens "+where+" ORDER BY username, created, id", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []TokenInfo
-	for rows.Next() {
-		t, err := scanToken(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return list(d, scanToken, "SELECT "+tokenCols+" FROM tokens "+where+" ORDER BY username, created, id", args...)
 }
 
 // Tokens lists every token.

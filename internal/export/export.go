@@ -26,6 +26,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/program"
 	"github.com/abno525/yars/internal/refs"
 	"github.com/abno525/yars/internal/store"
 )
@@ -887,42 +888,18 @@ func (r *Runner) Run(ctx context.Context, e Exporter, in Input) (Result, error) 
 
 // safePath resolves rel inside the exporters dir (symlinks included).
 func (r *Runner) safePath(rel string) (string, error) {
-	if filepath.IsAbs(rel) {
+	p, err := program.Inside(r.Dir, rel)
+	if err == program.ErrOutside {
 		return "", errors.New(rel + " is outside the exporters directory")
 	}
-	dir, err := filepath.EvalSymlinks(r.Dir)
-	if err != nil {
-		return "", err
-	}
-	p, err := filepath.EvalSymlinks(filepath.Join(dir, rel))
-	if err != nil {
-		if rr, rerr := filepath.Rel(dir, filepath.Join(dir, rel)); rerr != nil || rr == ".." || strings.HasPrefix(rr, ".."+string(filepath.Separator)) {
-			return "", errors.New(rel + " is outside the exporters directory")
-		}
-		return "", err
-	}
-	if rr, err := filepath.Rel(dir, p); err != nil || rr == ".." || strings.HasPrefix(rr, ".."+string(filepath.Separator)) {
-		return "", errors.New(rel + " is outside the exporters directory")
-	}
-	return p, nil
+	return p, err
 }
 
-// capWriter keeps at most max bytes (no ReadFrom, so io.Copy honours it).
-type capWriter struct {
-	buf  bytes.Buffer
-	max  int
-	over bool
-}
-
-func (w *capWriter) Write(p []byte) (int, error) {
-	if w.buf.Len()+len(p) > w.max {
-		w.over = true
-		return 0, errors.New("output too large")
-	}
-	return w.buf.Write(p)
-}
-
-const maxOutput = 100 << 20
+const (
+	maxOutput = 100 << 20
+	// killWait is how long a killed script or pandoc may take to go
+	killWait = 2 * time.Second
+)
 
 func tail(s string) string {
 	s = strings.TrimSpace(s)

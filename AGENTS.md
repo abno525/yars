@@ -41,6 +41,7 @@ go test -run TestSaveShortcut ./internal/web/
 
 - **Change data through `internal/store`.** A handler, a tool or a command does not write a file, a commit or a row itself. The rights are checked there, and a second way in is a hole.
 - **A rule holds everywhere.** What the website refuses, a push and an MCP tool refuse too. Look at `internal/policy` and `internal/mcp` when you change `internal/store`.
+- **A new address or MCP tool says who may use it.** Add its line to `whoMay` in `internal/web/whomay_test.go` or `internal/mcp/whomay_test.go`. The test then calls it as everybody else.
 - **The state of a finding is in the database, its text is in the file.** Sign-offs and approvals belong to one version of the text.
 - **A schema change is a new migration** at the end of the list in `internal/db/db.go`. Never edit an old one. Name the new schema in `CHANGELOG.md`.
 - **The log holds no private text.** IDs and account names only: no title, text, chat, password or token. A log message is a constant string.

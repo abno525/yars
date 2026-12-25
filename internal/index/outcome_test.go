@@ -45,7 +45,7 @@ func putCopy(t *testing.T, s *store.Store, eng, fid, status, result string, ts t
 
 // outcomeOf is the outcome of finding fid of eng as "<engagement> <result>",
 // "" for none.
-func outcomeOf(t *testing.T, ix *Index, eng, fid string, visible map[string]bool) string {
+func outcomeOf(t *testing.T, ix *Index, eng, fid string, visible store.Sight) string {
 	t.Helper()
 	m, err := ix.Outcomes(eng, visible)
 	if err != nil {
@@ -67,7 +67,7 @@ func TestOutcomes(t *testing.T) {
 	ix, s := fixture(t)
 	want := func(when, want string) {
 		t.Helper()
-		if got := outcomeOf(t, ix, "acme", "F-001", nil); got != want {
+		if got := outcomeOf(t, ix, "acme", "F-001", everywhere); got != want {
 			t.Fatalf("%s: %q, want %q", when, got, want)
 		}
 	}
@@ -91,10 +91,10 @@ func TestOutcomes(t *testing.T) {
 	// a withdrawn original has it too; another engagement has none
 	setStatus(t, s, "acme", "F-001", "withdrawn")
 	want("withdrawn original", "rt2 risk_accepted")
-	if m, err := ix.Outcomes("other", nil); err != nil || len(m) != 0 {
+	if m, err := ix.Outcomes("other", everywhere); err != nil || len(m) != 0 {
 		t.Fatalf("other: %+v %v", m, err)
 	}
-	if m, err := ix.Outcomes("none", nil); err != nil || len(m) != 0 {
+	if m, err := ix.Outcomes("none", everywhere); err != nil || len(m) != 0 {
 		t.Fatalf("unknown engagement: %+v %v", m, err)
 	}
 }
@@ -106,21 +106,21 @@ func TestOutcomesOfChain(t *testing.T) {
 	putCopy(t, s, "rt1", "F-001", "complete", "not_fixed", noon)
 	retest(t, s, "rt2", "rt1", "F-001-a")
 	for _, eng := range []string{"acme", "rt1"} {
-		if got, want := outcomeOf(t, ix, eng, "F-001", nil), map[string]string{"acme": "rt1 not_fixed"}[eng]; got != want {
+		if got, want := outcomeOf(t, ix, eng, "F-001", everywhere), map[string]string{"acme": "rt1 not_fixed"}[eng]; got != want {
 			t.Fatalf("%s before: %q, want %q", eng, got, want)
 		}
 	}
 	putCopy(t, s, "rt2", "F-001", "complete", "fixed", noon.Add(time.Hour))
 	for _, eng := range []string{"acme", "rt1"} {
-		if got := outcomeOf(t, ix, eng, "F-001", nil); got != "rt2 fixed" {
+		if got := outcomeOf(t, ix, eng, "F-001", everywhere); got != "rt2 fixed" {
 			t.Fatalf("%s: %q", eng, got)
 		}
 	}
 	// the step in between may be one the viewer cannot see
-	if got := outcomeOf(t, ix, "acme", "F-001", map[string]bool{"acme": true, "rt2": true}); got != "rt2 fixed" {
+	if got := outcomeOf(t, ix, "acme", "F-001", store.SightOf("acme", "rt2")); got != "rt2 fixed" {
 		t.Fatalf("without rt1: %q", got)
 	}
-	if got := outcomeOf(t, ix, "rt2", "F-001", nil); got != "" {
+	if got := outcomeOf(t, ix, "rt2", "F-001", everywhere); got != "" {
 		t.Fatalf("the last copy itself: %q", got)
 	}
 	// a row that names itself through another does not hang
@@ -129,7 +129,7 @@ func TestOutcomesOfChain(t *testing.T) {
 	if err := s.DB().TxFor("rt1", func(tx *db.Tx) error { return tx.PutState("rt1", "F-001", st) }); err != nil {
 		t.Fatal(err)
 	}
-	if got := outcomeOf(t, ix, "rt1", "F-001", nil); got != "rt2 fixed" {
+	if got := outcomeOf(t, ix, "rt1", "F-001", everywhere); got != "rt2 fixed" {
 		t.Fatalf("a ring: %q", got)
 	}
 }
@@ -150,10 +150,10 @@ func TestOutcomeNotForUnrelatedNumber(t *testing.T) {
 	setStatus(t, s, "rt1", fid, "complete")
 	retest(t, s, "rt2", "rt1", f.Dir)
 	putCopy(t, s, "rt2", fid, "complete", "fixed", noon)
-	if got := outcomeOf(t, ix, "rt1", fid, nil); got != "rt2 fixed" {
+	if got := outcomeOf(t, ix, "rt1", fid, everywhere); got != "rt2 fixed" {
 		t.Fatalf("rt1: %q", got)
 	}
-	if got := outcomeOf(t, ix, "acme", fid, nil); got != "" {
+	if got := outcomeOf(t, ix, "acme", fid, everywhere); got != "" {
 		t.Fatalf("acme: %q", got)
 	}
 }
@@ -167,14 +167,15 @@ func TestOutcomesVisible(t *testing.T) {
 	putCopy(t, s, "rt1", "F-001", "complete", "not_fixed", noon)
 	putCopy(t, s, "rt2", "F-001", "complete", "fixed", noon.Add(time.Hour))
 	for _, c := range []struct {
-		visible map[string]bool
+		visible store.Sight
 		want    string
 	}{
-		{nil, "rt2 fixed"},
-		{map[string]bool{"acme": true, "rt1": true, "rt2": true}, "rt2 fixed"},
-		{map[string]bool{"acme": true, "rt1": true}, "rt1 not_fixed"},
-		{map[string]bool{"acme": true}, ""},
-		{map[string]bool{}, ""},
+		{everywhere, "rt2 fixed"},
+		{store.SightOf("acme", "rt1", "rt2"), "rt2 fixed"},
+		{store.SightOf("acme", "rt1"), "rt1 not_fixed"},
+		{store.SightOf("acme"), ""},
+		{store.SightOf(), ""},
+		{store.Sight{}, ""},
 	} {
 		if got := outcomeOf(t, ix, "acme", "F-001", c.visible); got != c.want {
 			t.Errorf("%v: %q, want %q", c.visible, got, c.want)
@@ -203,7 +204,7 @@ func TestOutcomeAfterFolderRename(t *testing.T) {
 	if _, err := s.Finding("acme", "F-001-renamed"); err != nil {
 		t.Fatal(err)
 	}
-	if got := outcomeOf(t, ix, "acme", "F-001", nil); got != "rt1 fixed" {
+	if got := outcomeOf(t, ix, "acme", "F-001", everywhere); got != "rt1 fixed" {
 		t.Fatalf("renamed: %q", got)
 	}
 }
@@ -213,17 +214,17 @@ func TestOutcomesCached(t *testing.T) {
 	ix, s := fixture(t)
 	retest(t, s, "rt1", "acme", "F-001-a")
 	putCopy(t, s, "rt1", "F-001", "complete", "not_fixed", noon)
-	outcomeOf(t, ix, "acme", "F-001", nil)
+	outcomeOf(t, ix, "acme", "F-001", everywhere)
 	n := ix.outcomeBuilds.Load()
-	outcomeOf(t, ix, "acme", "F-001", map[string]bool{})
-	outcomeOf(t, ix, "rt1", "F-001", nil)
+	outcomeOf(t, ix, "acme", "F-001", store.SightOf())
+	outcomeOf(t, ix, "rt1", "F-001", everywhere)
 	if got := ix.outcomeBuilds.Load(); n != 1 || got != n {
 		t.Fatalf("%d builds, then %d", n, got)
 	}
 	if err := s.SetRetestResult("rt1", "F-001-a", "fixed", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if got := outcomeOf(t, ix, "acme", "F-001", nil); got != "rt1 fixed" || ix.outcomeBuilds.Load() != n+1 {
+	if got := outcomeOf(t, ix, "acme", "F-001", everywhere); got != "rt1 fixed" || ix.outcomeBuilds.Load() != n+1 {
 		t.Fatalf("after a change: %q, %d builds", got, ix.outcomeBuilds.Load())
 	}
 }

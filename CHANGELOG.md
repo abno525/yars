@@ -32,6 +32,8 @@ What changed for people who run or use YARS. Newest first.
 
 - Inbox › Assign reviewers offers everyone who reviews in an engagement of the ticked findings, also a pentester who is Reviewer or Lead there (before: by the account's role only).
 - An issued version that was removed cannot be downloaded any more (before: for up to 10 more minutes).
+- An export that is over its time limit, or is cancelled, stops everything it started. Before, the LaTeX of a PDF or a program started by an export script could go on running. Not on Windows.
+- Ctrl-C ends `yars export` and `yars lint` together with the script or the pandoc they run.
 - An engagement that could not be read once comes back to the lists and Search by itself, within about 30 seconds (before: only after its next change).
 - A server that stopped while a details row was being renamed counted that row's dismissed check results again.
 - A check whose end cannot be saved no longer stays "running", and errors that left no line in the log now leave one.

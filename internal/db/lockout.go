@@ -122,23 +122,18 @@ func (d *DB) LockedUntil(username string) (time.Time, bool, error) {
 
 // Lockouts lists the usernames locked out now, with when each lockout ends.
 func (d *DB) Lockouts() (map[string]time.Time, error) {
-	rows, err := d.Query("SELECT username, locked_until FROM login_attempts WHERE locked_until != ''")
+	until, err := pairs[string, string](d, "SELECT username, locked_until FROM login_attempts WHERE locked_until != ''")
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	now := d.now().UTC()
 	out := map[string]time.Time{}
-	for rows.Next() {
-		var u, s string
-		if err := rows.Scan(&u, &s); err != nil {
-			return nil, err
-		}
-		if t, perr := time.Parse(time.RFC3339, s); perr == nil && now.Before(t) {
+	for u, s := range until {
+		if t, err := time.Parse(time.RFC3339, s); err == nil && now.Before(t) {
 			out[u] = t
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // ClearLockout ends username's lockout and count (an admin's doing).

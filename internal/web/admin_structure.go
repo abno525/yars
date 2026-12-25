@@ -391,7 +391,8 @@ func (s *Server) structureView(c, saved config.Config, was structWas) (structVie
 	if n := changesOf(saved, c, was); n > 0 {
 		v.Changes = plural(n, "change")
 	}
-	rows, err := s.Index.Rows(index.Query{})
+	// counts only: the page names no finding from here
+	rows, err := s.Index.Rows(index.Query{Visible: store.Everywhere()})
 	if err != nil {
 		return v, err
 	}

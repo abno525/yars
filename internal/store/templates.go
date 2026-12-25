@@ -354,7 +354,10 @@ func (s *Store) CreateFindingFilled(engID, title, slug string, fill TemplateFill
 // what SetFinders holds them to. The author alone is no name to write down.
 func (s *Store) CreateFindingFound(engID, title, slug string, fill TemplateFill, finders []string, a gitrepo.Author) (FindingRef, error) {
 	list := cleanNames(finders)
-	if err := s.checkNewFinders(nil, list); err != nil {
+	if err := FinderList.Check(a.Name, list); err != nil {
+		return FindingRef{}, deniedValue(err)
+	}
+	if err := s.checkNew(FinderList, engID, nil, nil, list); err != nil {
 		return FindingRef{}, err
 	}
 	if len(list) == 1 && list[0] == a.Name {

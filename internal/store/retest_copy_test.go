@@ -20,7 +20,7 @@ func TestRetestCopies(t *testing.T) {
 		t.Fatal(err)
 	}
 	people := []db.Contact{{Name: "Zoe", Email: "zoe@client.example"}}
-	if err := s.UpdateContacts(eng, people, ContactsHash(nil), uDora); err != nil {
+	if err := s.UpdateContacts(eng, people, ContactList.Hash(nil), uDora); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {

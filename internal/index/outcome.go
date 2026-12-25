@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"strings"
 	"time"
+
+	"github.com/abno525/yars/internal/store"
 )
 
 // Outcome is how a finished retest of a finding ended: the copy and its
@@ -20,9 +22,9 @@ func (o Outcome) newer(p Outcome) bool {
 }
 
 // Outcomes is the latest outcome of each finding of eng that has one, by
-// finding ID, from the retests in visible (nil: all). A retest of a retest
-// counts for the first original too.
-func (ix *Index) Outcomes(eng string, visible map[string]bool) (map[string]Outcome, error) {
+// finding ID, from the retests in visible. A retest of a retest counts for the
+// first original too.
+func (ix *Index) Outcomes(eng string, visible store.Sight) (map[string]Outcome, error) {
 	all, err := ix.allOutcomes()
 	if err != nil {
 		return nil, err
@@ -32,7 +34,7 @@ func (ix *Index) Outcomes(eng string, visible map[string]bool) (map[string]Outco
 		// the viewer's engagements first, the latest of those after: a retest
 		// they cannot see does not hide one they can
 		for _, o := range os {
-			if visible != nil && !visible[o.EngID] {
+			if !visible.Has(o.EngID) {
 				continue
 			}
 			if was, ok := out[fid]; !ok || o.newer(was) {

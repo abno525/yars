@@ -17,7 +17,10 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-var alice = gitrepo.Author{Name: "alice", Email: "a@x"}
+var (
+	alice      = gitrepo.Author{Name: "alice", Email: "a@x"}
+	everywhere = store.Everywhere()
+)
 
 // setMeta rewrites a finding's severity directly on disk and commits it (the
 // way a local editor would) and sets its status in the database.
@@ -114,25 +117,40 @@ func TestRowSince(t *testing.T) {
 	}
 }
 
-// Rows and the engagement list honour a visible set (a user's teams); nil
-// shows every engagement.
+// Rows and the engagement list honour a visible set (a user's teams). Without
+// one a query finds nothing, but for that of one engagement.
 func TestVisibleSet(t *testing.T) {
 	ix, s := fixture(t)
-	if rows, _ := ix.Rows(Query{Visible: map[string]bool{"other": true}}); titles(rows) != "Z" {
+	if rows, _ := ix.Rows(Query{Visible: store.SightOf("other")}); titles(rows) != "Z" {
 		t.Fatalf("got %q", titles(rows))
 	}
-	if rows, _ := ix.Rows(Query{EngID: "acme", Visible: map[string]bool{"other": true}}); len(rows) != 0 {
+	if rows, _ := ix.Rows(Query{EngID: "acme", Visible: store.SightOf("other")}); len(rows) != 0 {
 		t.Fatalf("hidden engagement by id: %q", titles(rows))
 	}
-	if rows, _ := ix.Rows(Query{Visible: map[string]bool{}}); len(rows) != 0 {
+	if rows, _ := ix.Rows(Query{EngID: "acme", Visible: store.SightOf()}); len(rows) != 0 {
+		t.Fatalf("an engagement by id for who sees none: %q", titles(rows))
+	}
+	if rows, _ := ix.Rows(Query{Visible: store.SightOf()}); len(rows) != 0 {
 		t.Fatalf("empty set: %q", titles(rows))
 	}
-	es, _ := ix.EngagementsFor(map[string]bool{"acme": true})
+	if rows, _ := ix.Rows(Query{}); len(rows) != 0 {
+		t.Fatalf("a query that forgot the set: %q", titles(rows))
+	}
+	if rows, _ := ix.Rows(Query{EngID: "other"}); titles(rows) != "Z" {
+		t.Fatalf("one engagement: %q", titles(rows))
+	}
+	if rows, _ := ix.Rows(Query{Visible: everywhere}); len(rows) != 4 {
+		t.Fatalf("everywhere: %q", titles(rows))
+	}
+	es, _ := ix.EngagementsFor(store.SightOf("acme"))
 	if len(es) != 1 || es[0].ID != "acme" {
 		t.Fatalf("engagements %+v", es)
 	}
-	if all, _ := ix.EngagementsFor(nil); len(all) != 2 {
+	if all, _ := ix.EngagementsFor(everywhere); len(all) != 2 {
 		t.Fatalf("all %+v", all)
+	}
+	if none, _ := ix.EngagementsFor(store.Sight{}); len(none) != 0 {
+		t.Fatalf("engagements of a set nobody made: %+v", none)
 	}
 	// archiving reloads the engagement, which then says so
 	s.DB().Archive("acme", "dora")

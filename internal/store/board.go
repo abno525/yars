@@ -349,7 +349,7 @@ func (s *Store) MakeFindingFor(eng string, num int, writer string, u config.User
 		writer = u.Username
 	}
 	if writer != u.Username {
-		err := s.checkNewCoAuthors(eng, finding.Meta{}, []string{writer})
+		err := s.checkNew(CoAuthorList, eng, nil, nil, []string{writer})
 		var d *workflow.Denied
 		if errors.As(err, &d) {
 			return FindingRef{}, fieldErr("writer", d.Reason)
@@ -524,7 +524,7 @@ func (s *Store) seenEngs(u config.User, engs []string) ([]string, error) {
 	}
 	var keep []string
 	for _, e := range engs {
-		if ValidID(e) && (vis == nil || vis[e]) {
+		if ValidID(e) && vis.Has(e) {
 			keep = append(keep, e)
 		}
 	}

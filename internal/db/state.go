@@ -49,12 +49,6 @@ func scanState(sc interface{ Scan(...any) error }) (string, State, error) {
 
 const stateCols = "fid, status, returned_by, returned_reason, retest_source, retest_result, approved_hash, withdrawn_by, withdrawn_reason, withdrawn_type, withdrawn_dup"
 
-// querier is what both *DB and *Tx can run reads on.
-type querier interface {
-	Query(string, ...any) (*sql.Rows, error)
-	QueryRow(string, ...any) *sql.Row
-}
-
 // State returns one finding's workflow state.
 func (d *DB) State(eng, fid string) (State, error) { return stateOf(d, eng, fid) }
 
@@ -125,24 +119,6 @@ func (tx *Tx) ClearRetestResult(eng, fid string) error {
 	tx.touch(eng)
 	_, err := tx.Exec("UPDATE finding_state SET retest_result = '' WHERE eng = ? AND fid = ?", eng, fid)
 	return err
-}
-
-// column reads a query's one text column.
-func column(d *DB, q string, args ...any) ([]string, error) {
-	rows, err := d.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
 }
 
 // purgeTables are the tables with a row per engagement in the column eng that
@@ -230,32 +206,18 @@ func states(d querier, eng, fid string) (map[string]State, error) {
 		rq, rargs = rq+" AND fid = ?", append(rargs, fid)
 	}
 	out := map[string]State{}
-	rows, err := d.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	for rows.Next() {
-		f, s, err := scanState(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
+	if err := each(d, func(row scanner) error {
+		f, s, err := scanState(row)
 		out[f] = s
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return err
+	}, q, args...); err != nil {
 		return nil, err
 	}
-	rrows, err := d.Query(rq+" ORDER BY rowid", rargs...)
-	if err != nil {
-		return nil, err
-	}
-	defer rrows.Close()
-	for rrows.Next() {
+	if err := each(d, func(row scanner) error {
 		var f string
 		var r Reviewer
-		if err := rrows.Scan(&f, &r.Name, &r.ClearedHash, &r.SignedHash); err != nil {
-			return nil, err
+		if err := row.Scan(&f, &r.Name, &r.ClearedHash, &r.SignedHash); err != nil {
+			return err
 		}
 		s, ok := out[f]
 		if !ok {
@@ -263,8 +225,11 @@ func states(d querier, eng, fid string) (map[string]State, error) {
 		}
 		s.Reviewers = append(s.Reviewers, r)
 		out[f] = s
+		return nil
+	}, rq+" ORDER BY rowid", rargs...); err != nil {
+		return nil, err
 	}
-	return out, rrows.Err()
+	return out, nil
 }
 
 // PutState replaces a finding's whole workflow state.
@@ -425,20 +390,15 @@ func (d *DB) AllMessages(eng string) (map[string][]chat.Message, error) {
 }
 
 func messages(d querier, q string, args ...any) (map[string][]chat.Message, error) {
-	rows, err := d.Query(q, args...)
-	if err != nil {
+	out := map[string][]chat.Message{}
+	if err := each(d, func(row scanner) error {
+		fid, m, err := scanMsg(row)
+		out[fid] = append(out[fid], m)
+		return err
+	}, q, args...); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := map[string][]chat.Message{}
-	for rows.Next() {
-		fid, m, err := scanMsg(rows)
-		if err != nil {
-			return nil, err
-		}
-		out[fid] = append(out[fid], m)
-	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SetChatHidden hides (on) or shows a chat thread of a finding for one user.
@@ -454,20 +414,7 @@ func (d *DB) SetChatHidden(user, eng, fid, thread string, on bool) error {
 
 // ChatHidden returns the threads of a finding that user hid.
 func (d *DB) ChatHidden(user, eng, fid string) (map[string]bool, error) {
-	rows, err := d.Query("SELECT thread_id FROM chat_hidden WHERE username = ? AND eng = ? AND fid = ?", user, eng, fid)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out[id] = true
-	}
-	return out, rows.Err()
+	return set[string](d, "SELECT thread_id FROM chat_hidden WHERE username = ? AND eng = ? AND fid = ?", user, eng, fid)
 }
 
 // MoveHash points the approval, the sign-offs (and the content kept as last

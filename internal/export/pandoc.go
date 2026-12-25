@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"mime"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/abno525/yars/internal/program"
 )
 
 var extOf = map[string]string{"markdown": "md", "gfm": "md", "commonmark": "md", "html5": "html", "plain": "txt", "latex": "tex", "docx": "docx", "pdf": "pdf", "odt": "odt", "html": "html", "pptx": "pptx", "rtf": "rtf", "epub": "epub"}
@@ -123,16 +124,15 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	args = append(args, e.Args...)
 	input := "<html><body>\n" + xmlChars(body) + "</body></html>\n"
 	run := func(args []string) (string, error) {
-		cmd := exec.CommandContext(ctx, r.PandocPath, args...)
+		cmd := program.Command(ctx, killWait, r.PandocPath, args...)
 		cmd.Dir = tmp
 		// no server secrets; LANG: pandoc reads its arguments (titles) as UTF-8
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + tmp, "TMPDIR=" + tmp, "LANG=C.UTF-8"}
 		cmd.Stdin = strings.NewReader(input)
-		stderr := &capWriter{max: 1 << 20}
+		stderr := &program.Output{Max: 1 << 20}
 		cmd.Stderr = stderr
-		cmd.WaitDelay = 2e9
 		err := cmd.Run()
-		return stderr.buf.String(), err
+		return stderr.String(), err
 	}
 	stderr, err := run(args)
 	if err != nil && strings.Contains(stderr, "Could not find data file") {

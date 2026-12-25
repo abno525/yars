@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/program"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
 )
@@ -87,24 +87,23 @@ func (r *Runner) script(ctx context.Context, e Exporter, in Input) (Result, erro
 	if err != nil {
 		return Result{}, err
 	}
-	cmd := exec.CommandContext(ctx, p)
+	cmd := program.Command(ctx, killWait, p)
 	cmd.Dir = filepath.Dir(p)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
 	cmd.Stdin = bytes.NewReader(input)
-	out, stderr := &capWriter{max: maxOutput}, &capWriter{max: 64 << 10}
+	out, stderr := &program.Output{Max: maxOutput}, &program.Output{Max: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, stderr
-	cmd.WaitDelay = 2e9
 	if err := cmd.Run(); err != nil {
 		switch {
-		case out.over:
+		case out.Over:
 			return Result{}, errors.New("export script output too large")
 		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			return Result{}, errors.New("export script timed out")
 		case ctx.Err() != nil: // the request went away
 			return Result{}, errors.New("export cancelled")
 		}
-		return Result{}, fmt.Errorf("export script failed: %v: %s", err, tail(stderr.buf.String()))
+		return Result{}, fmt.Errorf("export script failed: %v: %s", err, tail(stderr.String()))
 	}
 	ext := strings.TrimPrefix(e.Extension, ".")
-	return Result{Filename: in.Engagement.ID + "." + ext, ContentType: contentType(ext), Data: out.buf.Bytes()}, nil
+	return Result{Filename: in.Engagement.ID + "." + ext, ContentType: contentType(ext), Data: out.Bytes()}, nil
 }

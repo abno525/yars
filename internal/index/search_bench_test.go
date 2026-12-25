@@ -159,7 +159,7 @@ func TestSearchBudget(t *testing.T) {
 	}
 	search := func(words []string, want int) func() {
 		return func() {
-			if rows, err := ix.Search(words, "", nil); err != nil || len(rows) != want {
+			if rows, err := ix.Search(words, "", everywhere); err != nil || len(rows) != want {
 				t.Fatalf("%d hits, want %d (%v)", len(rows), want, err)
 			}
 		}
@@ -178,7 +178,7 @@ func TestSearchBudget(t *testing.T) {
 		{"only a code fence's language", "zqonly", 0},
 	} {
 		words := Words(c.word)
-		rows, err := ix.Search(words, "", nil)
+		rows, err := ix.Search(words, "", everywhere)
 		if err != nil || len(rows) < 200 {
 			t.Fatalf("%s: %d hits (%v)", c.word, len(rows), err)
 		}
@@ -194,12 +194,12 @@ func BenchmarkSearch(b *testing.B) {
 	ix, _, _ := bigIndex(b)
 	for _, c := range []struct{ name, word string }{{"every", "tenant"}, {"few", "zqneedle"}} {
 		words := Words(c.word)
-		if _, err := ix.Search(words, "", nil); err != nil {
+		if _, err := ix.Search(words, "", everywhere); err != nil {
 			b.Fatal(err)
 		}
 		b.Run(c.name, func(b *testing.B) {
 			for b.Loop() {
-				ix.Search(words, "", nil)
+				ix.Search(words, "", everywhere)
 			}
 		})
 	}
@@ -208,7 +208,7 @@ func BenchmarkSearch(b *testing.B) {
 func BenchmarkExcerpts200(b *testing.B) {
 	ix, s, _ := bigIndex(b)
 	words := Words("tenant")
-	rows, err := ix.Search(words, "", nil)
+	rows, err := ix.Search(words, "", everywhere)
 	if err != nil {
 		b.Fatal(err)
 	}

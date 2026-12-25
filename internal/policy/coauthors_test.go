@@ -10,6 +10,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/store"
 )
 
 const (
@@ -156,7 +157,7 @@ func TestPolicyCoAuthors(t *testing.T) {
 		f := start(t)
 		c := &Checker{Cfg: f.c.Cfg, Users: f.c.Users}
 		was, n := finding.Meta{ID: "F-001", Status: "draft", Author: "alice"}, finding.Meta{ID: "F-001", Author: "alice", CoAuthors: finding.Names{"nobody"}}
-		if ps := c.coAuthorProblems(user("alice"), "acme", n, &was); len(ps) != 0 {
+		if ps := c.nameProblems(store.CoAuthorList, user("alice"), "acme", n, &was); len(ps) != 0 {
 			t.Errorf("%q", texts(ps))
 		}
 	})
