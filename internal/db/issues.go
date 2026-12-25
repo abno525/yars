@@ -100,20 +100,7 @@ func (d *DB) AllIssues() (is []ReportIssue, ok bool, err error) {
 }
 
 func (d *DB) issues(where string, args ...any) ([]ReportIssue, error) {
-	rows, err := d.Query("SELECT "+issueCols+" FROM report_issues "+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ReportIssue
-	for rows.Next() {
-		r, err := scanIssue(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return list(d, scanIssue, "SELECT "+issueCols+" FROM report_issues "+where, args...)
 }
 
 // Issue returns one issued version.

@@ -1154,20 +1154,7 @@ func (d *DB) appliedNames() ([]string, error) {
 	if has, err := d.hasTable("schema_migrations"); err != nil || !has {
 		return nil, err
 	}
-	rows, err := d.Query("SELECT name FROM schema_migrations")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+	return column(d, "SELECT name FROM schema_migrations")
 }
 
 func (d *DB) hasTable(name string) (bool, error) {
@@ -1365,21 +1352,7 @@ func (d *DB) SeqFor(eng string) (int64, error) {
 
 // EngSeqs returns every engagement's change counter (one query).
 func (d *DB) EngSeqs() (map[string]int64, error) {
-	rows, err := d.Query("SELECT eng, seq FROM changes_eng")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]int64{}
-	for rows.Next() {
-		var e string
-		var s int64
-		if err := rows.Scan(&e, &s); err != nil {
-			return nil, err
-		}
-		out[e] = s
-	}
-	return out, rows.Err()
+	return pairs[string, int64](d, "SELECT eng, seq FROM changes_eng")
 }
 
 var ErrNotFound = errors.New("not found")

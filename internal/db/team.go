@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -49,21 +48,8 @@ func (d *DB) BackfillTeams(engs []string) error {
 			_, err := tx.Exec("DELETE FROM server_settings WHERE key = ?", teamBackfillKey)
 			return err
 		}
-		var users []string
-		rows, err := tx.Query("SELECT username FROM users ORDER BY username")
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var u string
-			if err := rows.Scan(&u); err != nil {
-				rows.Close()
-				return err
-			}
-			users = append(users, u)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil || len(users) == 0 {
+		users, err := column(tx, "SELECT username FROM users ORDER BY username")
+		if err != nil || len(users) == 0 {
 			return err
 		}
 		for _, eng := range engs {
@@ -108,20 +94,11 @@ func (d *DB) Members(eng string) ([]string, error) { return members(d, eng) }
 func (tx *Tx) Members(eng string) ([]string, error) { return members(tx, eng) }
 
 func members(q querier, eng string) ([]string, error) {
-	rows, err := q.Query("SELECT username FROM engagement_members WHERE eng = ? ORDER BY username", eng)
-	if err != nil {
-		return nil, err
+	out, err := column(q, "SELECT username FROM engagement_members WHERE eng = ? ORDER BY username", eng)
+	if out == nil && err == nil {
+		out = []string{}
 	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var u string
-		if err := rows.Scan(&u); err != nil {
-			return nil, err
-		}
-		out = append(out, u)
-	}
-	return out, rows.Err()
+	return out, err
 }
 
 // IsMember reports whether user is on eng's team.
@@ -133,20 +110,7 @@ func (d *DB) IsMember(eng, user string) (bool, error) {
 
 // MemberOf returns the engagements whose team user is on.
 func (d *DB) MemberOf(user string) (map[string]bool, error) {
-	rows, err := d.Query("SELECT eng FROM engagement_members WHERE username = ?", user)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var e string
-		if err := rows.Scan(&e); err != nil {
-			return nil, err
-		}
-		out[e] = true
-	}
-	return out, rows.Err()
+	return set[string](d, "SELECT eng FROM engagement_members WHERE username = ?", user)
 }
 
 // MemberRole is the role user has on eng's team: "" (the account's, or no
@@ -170,7 +134,7 @@ func memberRole(q querier, eng, user string) (string, error) {
 func (d *DB) MemberRoles(user string) (map[string]string, error) { return memberRoles(d, user) }
 
 func memberRoles(q querier, user string) (map[string]string, error) {
-	return roleMap(q, "SELECT eng, role FROM engagement_members WHERE username = ? AND role <> ''", user)
+	return pairs[string, string](q, "SELECT eng, role FROM engagement_members WHERE username = ? AND role <> ''", user)
 }
 
 // TeamRoles are the roles on eng's team, by user; who has the account's is left
@@ -181,45 +145,24 @@ func (d *DB) TeamRoles(eng string) (map[string]string, error) { return teamRoles
 func (tx *Tx) TeamRoles(eng string) (map[string]string, error) { return teamRoles(tx, eng) }
 
 func teamRoles(q querier, eng string) (map[string]string, error) {
-	return roleMap(q, "SELECT username, role FROM engagement_members WHERE eng = ? AND role <> ''", eng)
+	return pairs[string, string](q, "SELECT username, role FROM engagement_members WHERE eng = ? AND role <> ''", eng)
 }
 
 // MembersWithRole are the enabled accounts that have role on a team, by
 // engagement and in the order of their names: Username and Role only.
 func (d *DB) MembersWithRole(role string) (map[string][]config.User, error) {
-	rows, err := d.Query(`SELECT m.eng, u.username, u.role FROM engagement_members m JOIN users u ON u.username = m.username
-		WHERE m.role = ? AND u.disabled = 0 ORDER BY m.eng, u.username`, role)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string][]config.User{}
-	for rows.Next() {
+	if err := each(d, func(r scanner) error {
 		var eng string
 		var u config.User
-		if err := rows.Scan(&eng, &u.Username, &u.Role); err != nil {
-			return nil, err
-		}
+		err := r.Scan(&eng, &u.Username, &u.Role)
 		out[eng] = append(out[eng], u)
-	}
-	return out, rows.Err()
-}
-
-func roleMap(q querier, query, arg string) (map[string]string, error) {
-	rows, err := q.Query(query, arg)
-	if err != nil {
+		return err
+	}, `SELECT m.eng, u.username, u.role FROM engagement_members m JOIN users u ON u.username = m.username
+		WHERE m.role = ? AND u.disabled = 0 ORDER BY m.eng, u.username`, role); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var k, role string
-		if err := rows.Scan(&k, &role); err != nil {
-			return nil, err
-		}
-		out[k] = role
-	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // SetMemberRole gives user a role on eng's team; false: not on the team. The
@@ -275,21 +218,17 @@ func (tx *Tx) Archived(eng string) (bool, error) {
 
 // ArchivedEngagements returns every archived engagement with its state.
 func (d *DB) ArchivedEngagements() (map[string]EngMeta, error) {
-	rows, err := d.Query("SELECT eng, archived_at, archived_by FROM engagement_meta WHERE archived_at != ''")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]EngMeta{}
-	for rows.Next() {
+	if err := each(d, func(r scanner) error {
 		var e string
 		m := EngMeta{Archived: true}
-		if err := rows.Scan(&e, &m.ArchivedAt, &m.ArchivedBy); err != nil {
-			return nil, err
-		}
+		err := r.Scan(&e, &m.ArchivedAt, &m.ArchivedBy)
 		out[e] = m
+		return err
+	}, "SELECT eng, archived_at, archived_by FROM engagement_meta WHERE archived_at != ''"); err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // Archive makes eng read-only, recording who did it and when.
@@ -377,20 +316,7 @@ func (d *DB) AuditLoginFail(action, name string) error {
 
 // AuditLog returns the newest limit entries, newest first.
 func (d *DB) AuditLog(limit int) ([]AuditEntry, error) {
-	rows, err := d.Query("SELECT id, ts, actor, action, target, detail FROM audit ORDER BY id DESC LIMIT ?", limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []AuditEntry
-	for rows.Next() {
-		var a AuditEntry
-		if err := rows.Scan(&a.ID, &a.TS, &a.Actor, &a.Action, &a.Target, &a.Detail); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return d.audits(" ORDER BY id DESC LIMIT ?", limit)
 }
 
 // Connection is a personal key for an outside service (stored encrypted).
@@ -419,20 +345,10 @@ func (d *DB) Connection(user, service string) (string, bool, error) {
 
 // Connections lists user's connected services.
 func (d *DB) Connections(user string) ([]Connection, error) {
-	rows, err := d.Query("SELECT service, created FROM connections WHERE username = ? ORDER BY service", user)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Connection
-	for rows.Next() {
-		var c Connection
-		if err := rows.Scan(&c.Service, &c.Created); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return list(d, func(r scanner) (c Connection, err error) {
+		err = r.Scan(&c.Service, &c.Created)
+		return c, err
+	}, "SELECT service, created FROM connections WHERE username = ? ORDER BY service", user)
 }
 
 // DeleteConnection removes user's key for service.
@@ -509,21 +425,14 @@ func (d *DB) NotifyChoices(user string, events []string) (map[string][]string, e
 
 // NotifyPrefs returns user's channels per event (sorted).
 func (d *DB) NotifyPrefs(user string) (map[string][]string, error) {
-	rows, err := d.Query("SELECT event, channel FROM notify_prefs WHERE username = ?", user)
-	if err != nil {
+	out := map[string][]string{}
+	if err := each(d, func(r scanner) error {
+		var e, c string
+		err := r.Scan(&e, &c)
+		out[e] = append(out[e], c)
+		return err
+	}, "SELECT event, channel FROM notify_prefs WHERE username = ? ORDER BY channel", user); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := map[string][]string{}
-	for rows.Next() {
-		var e, c string
-		if err := rows.Scan(&e, &c); err != nil {
-			return nil, err
-		}
-		out[e] = append(out[e], c)
-	}
-	for _, v := range out {
-		sort.Strings(v)
-	}
-	return out, rows.Err()
+	return out, nil
 }

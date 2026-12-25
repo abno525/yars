@@ -58,20 +58,7 @@ func setting(q querier, key string) (string, error) {
 
 // Settings returns every setting whose key starts with prefix.
 func (d *DB) Settings(prefix string) (map[string]string, error) {
-	rows, err := d.Query("SELECT key, value FROM server_settings WHERE substr(key, 1, ?) = ?", len(prefix), prefix)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var k, v string
-		if err := rows.Scan(&k, &v); err != nil {
-			return nil, err
-		}
-		out[k] = v
-	}
-	return out, rows.Err()
+	return pairs[string, string](d, "SELECT key, value FROM server_settings WHERE substr(key, 1, ?) = ?", len(prefix), prefix)
 }
 
 // SessionInfo is one signed-in browser (the cookie itself is never stored).
@@ -82,20 +69,10 @@ type SessionInfo struct {
 
 // Sessions lists every session, most recently used first.
 func (d *DB) Sessions() ([]SessionInfo, error) {
-	rows, err := d.Query("SELECT rowid, username, created, last_seen FROM sessions ORDER BY last_seen DESC, rowid DESC")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []SessionInfo
-	for rows.Next() {
-		var s SessionInfo
-		if err := rows.Scan(&s.ID, &s.User, &s.Created, &s.LastSeen); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return list(d, func(r scanner) (s SessionInfo, err error) {
+		err = r.Scan(&s.ID, &s.User, &s.Created, &s.LastSeen)
+		return s, err
+	}, "SELECT rowid, username, created, last_seen FROM sessions ORDER BY last_seen DESC, rowid DESC")
 }
 
 // DeleteSessionID ends session id (as listed by Sessions).
@@ -192,39 +169,20 @@ func (d *DB) AuditQuery(f AuditFilter) ([]AuditEntry, int, error) {
 	if f.Limit <= 0 {
 		f.Limit = 100
 	}
-	rows, err := d.Query("SELECT id, ts, actor, action, target, detail FROM audit"+w+" ORDER BY id DESC LIMIT ? OFFSET ?",
-		append(args, f.Limit, max(f.Offset, 0))...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	var out []AuditEntry
-	for rows.Next() {
-		var a AuditEntry
-		if err := rows.Scan(&a.ID, &a.TS, &a.Actor, &a.Action, &a.Target, &a.Detail); err != nil {
-			return nil, 0, err
-		}
-		out = append(out, a)
-	}
-	return out, total, rows.Err()
+	out, err := d.audits(w+" ORDER BY id DESC LIMIT ? OFFSET ?", append(args, f.Limit, max(f.Offset, 0))...)
+	return out, total, err
+}
+
+func (d *DB) audits(where string, args ...any) ([]AuditEntry, error) {
+	return list(d, func(r scanner) (a AuditEntry, err error) {
+		err = r.Scan(&a.ID, &a.TS, &a.Actor, &a.Action, &a.Target, &a.Detail)
+		return a, err
+	}, "SELECT id, ts, actor, action, target, detail FROM audit"+where, args...)
 }
 
 // AuditActors lists everyone who appears in the audit log, sorted. Names
 // typed into failed logins before they were filed under FailedLoginActor
 // are left out.
 func (d *DB) AuditActors() ([]string, error) {
-	rows, err := d.Query("SELECT DISTINCT actor FROM audit WHERE action != 'login.fail' OR actor = ? ORDER BY actor", FailedLoginActor)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var a string
-		if err := rows.Scan(&a); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return column(d, "SELECT DISTINCT actor FROM audit WHERE action != 'login.fail' OR actor = ? ORDER BY actor", FailedLoginActor)
 }

@@ -10,20 +10,10 @@ func (d *DB) Contacts(eng string) ([]Contact, error) { return contacts(d, eng) }
 func (tx *Tx) Contacts(eng string) ([]Contact, error) { return contacts(tx, eng) }
 
 func contacts(q querier, eng string) ([]Contact, error) {
-	rows, err := q.Query("SELECT name, role, email, phone, hours FROM engagement_contacts WHERE eng = ? ORDER BY pos", eng)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Contact
-	for rows.Next() {
-		var c Contact
-		if err := rows.Scan(&c.Name, &c.Role, &c.Email, &c.Phone, &c.Hours); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return list(q, func(r scanner) (c Contact, err error) {
+		err = r.Scan(&c.Name, &c.Role, &c.Email, &c.Phone, &c.Hours)
+		return c, err
+	}, "SELECT name, role, email, phone, hours FROM engagement_contacts WHERE eng = ? ORDER BY pos", eng)
 }
 
 // SetContacts replaces eng's contacts.

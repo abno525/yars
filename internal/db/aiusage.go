@@ -42,21 +42,15 @@ func (d *DB) AITotals(since time.Time) ([]AITotal, error) {
 	if err := d.QueryRow("SELECT count(*), coalesce(sum(tokens_in), 0), coalesce(sum(tokens_out), 0) FROM ai_usage WHERE ts >= ?", cut).Scan(&all.Calls, &all.In, &all.Out); err != nil {
 		return nil, err
 	}
-	out := []AITotal{all}
-	rows, err := d.Query(`SELECT username, count(*) AS n, sum(tokens_in), sum(tokens_out) FROM ai_usage WHERE ts >= ?
+	users, err := list(d, func(r scanner) (t AITotal, err error) {
+		err = r.Scan(&t.User, &t.Calls, &t.In, &t.Out)
+		return t, err
+	}, `SELECT username, count(*) AS n, sum(tokens_in), sum(tokens_out) FROM ai_usage WHERE ts >= ?
 		GROUP BY username ORDER BY n DESC, username`, cut)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var t AITotal
-		if err := rows.Scan(&t.User, &t.Calls, &t.In, &t.Out); err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return append([]AITotal{all}, users...), nil
 }
 
 // AITokens sums the tokens of the calls since a time (one query: it is asked

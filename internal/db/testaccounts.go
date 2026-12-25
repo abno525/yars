@@ -12,20 +12,10 @@ func (d *DB) TestAccounts(eng string) ([]TestAccount, error) { return testAccoun
 func (tx *Tx) TestAccounts(eng string) ([]TestAccount, error) { return testAccounts(tx, eng) }
 
 func testAccounts(q querier, eng string) ([]TestAccount, error) {
-	rows, err := q.Query("SELECT account, role, kept FROM engagement_accounts WHERE eng = ? ORDER BY pos", eng)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []TestAccount
-	for rows.Next() {
-		var a TestAccount
-		if err := rows.Scan(&a.Account, &a.Role, &a.Kept); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return list(q, func(r scanner) (a TestAccount, err error) {
+		err = r.Scan(&a.Account, &a.Role, &a.Kept)
+		return a, err
+	}, "SELECT account, role, kept FROM engagement_accounts WHERE eng = ? ORDER BY pos", eng)
 }
 
 // SetTestAccounts replaces eng's test accounts.

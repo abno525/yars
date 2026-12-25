@@ -16,20 +16,7 @@ func (d *DB) NoteRedaction(eng, fid, name, by string) error {
 // Unpurged names the attachments of finding fid whose originals are still in
 // history.
 func (d *DB) Unpurged(eng, fid string) (map[string]bool, error) {
-	rows, err := d.Query("SELECT name FROM redactions WHERE eng = ? AND fid = ? AND purged_at = ''", eng, fid)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			return nil, err
-		}
-		out[n] = true
-	}
-	return out, rows.Err()
+	return set[string](d, "SELECT name FROM redactions WHERE eng = ? AND fid = ? AND purged_at = ''", eng, fid)
 }
 
 // MarkPurged records that the originals of name were purged and remembers
@@ -87,18 +74,5 @@ func (d *DB) DropPurgedBlobs(eng string, blobs []string) error {
 
 // PurgedBlobs maps the purged blob ids of an engagement to their file names.
 func (d *DB) PurgedBlobs(eng string) (map[string]string, error) {
-	rows, err := d.Query("SELECT blob, name FROM purged_blobs WHERE eng = ?", eng)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]string{}
-	for rows.Next() {
-		var b, n string
-		if err := rows.Scan(&b, &n); err != nil {
-			return nil, err
-		}
-		out[b] = n
-	}
-	return out, rows.Err()
+	return pairs[string, string](d, "SELECT blob, name FROM purged_blobs WHERE eng = ?", eng)
 }
