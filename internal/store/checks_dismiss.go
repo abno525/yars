@@ -77,7 +77,7 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 		return err
 	}
 	if level == "" {
-		return noViolation(rule, quote)
+		return s.noViolation(ref, rule, quote)
 	}
 	if why := s.dismissRefusal(u, engID, ref.F.Meta, level); why != "" {
 		return &workflow.Denied{Reason: why}
@@ -153,12 +153,21 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 }
 
 // noViolation refuses a dismissal or a restore of a violation that is not
-// there.
-func noViolation(rule, quote string) error {
+// there. When the finding changed since its last check the refusal says so:
+// that check's results, which MCP lists as stale, are not of this text.
+func (s *Store) noViolation(ref FindingRef, rule, quote string) error {
+	what := "with that quote"
 	if quote == "" {
-		return fmt.Errorf("%w: no violation %s without a quote", ErrInvalidValue, rule)
+		what = "without a quote"
 	}
-	return fmt.Errorf("%w: no violation %s with that quote", ErrInvalidValue, rule)
+	run, ok, err := s.db.LatestRun(ref.EngID, ref.F.Meta.ID)
+	if err != nil {
+		return err
+	}
+	if ok && !db.SameContent(run.ContentHash, ref.Full) {
+		return fmt.Errorf("%w: no violation %s %s; the finding changed since its last check, run Check again", ErrInvalidValue, rule, what)
+	}
+	return fmt.Errorf("%w: no violation %s %s", ErrInvalidValue, rule, what)
 }
 
 // RuleRenamed moves the dismissals of rule from to rule to in every
@@ -242,7 +251,7 @@ func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User)
 	if !ok {
 		level, _, err := s.violationLevel(ref, rule, qh)
 		if err == nil && level == "" {
-			err = noViolation(rule, quote)
+			err = s.noViolation(ref, rule, quote)
 		}
 		return err
 	}
