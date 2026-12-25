@@ -1,16 +1,13 @@
 package export
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"net/url"
 	"path"
 	"regexp"
@@ -276,22 +273,8 @@ func (s *jiraIssue) upload(ctx context.Context, w issueFile) error {
 	if !ok || name != w.name {
 		return fmt.Errorf("%s: %s changed while it was sent", s.what, w.name)
 	}
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	part, _ := mw.CreatePart(textproto.MIMEHeader{
-		"Content-Disposition": {`form-data; name="file"; filename="` + name + `"`},
-		"Content-Type":        {ct},
-	})
-	part.Write(data)
-	mw.Close()
-	req, err := http.NewRequestWithContext(ctx, "POST", s.base+"/issue/"+url.PathEscape(s.key)+"/attachments", &body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("X-Atlassian-Token", "no-check") // uploads are refused without it
 	what := s.what + " upload of " + name
-	answer, err := s.r.send(req, what, s.l)
+	answer, err := s.r.sendFile(ctx, what, s.l, "POST", s.base+"/issue/"+url.PathEscape(s.key)+"/attachments", name, ct, data)
 	if statusOf(err) == http.StatusRequestEntityTooLarge {
 		return fmt.Errorf("%w (larger than this Jira takes)", err)
 	}

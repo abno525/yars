@@ -1,16 +1,10 @@
 package export
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"mime/multipart"
-	"net/http"
-	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
@@ -49,10 +43,7 @@ type pagePic struct {
 }
 
 // sum marks the picture's bytes in the comment of its attachment.
-func (p pagePic) sum() string {
-	h := sha256.Sum256(p.data)
-	return "sha256:" + hex.EncodeToString(h[:])
-}
+func (p pagePic) sum() string { return "sha256:" + hexSum(p.data) }
 
 // confSite is the destination both kinds of Confluence are reached at.
 type confSite struct {
@@ -96,23 +87,8 @@ func (s confSite) do(ctx context.Context, what, method, path string, in, out any
 
 // sendFile uploads pic to path as a form, with its sum as the comment.
 func (s confSite) sendFile(ctx context.Context, method, path string, pic pagePic) error {
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	part, _ := mw.CreatePart(textproto.MIMEHeader{
-		"Content-Disposition": {`form-data; name="file"; filename="` + pic.name + `"`},
-		"Content-Type":        {pic.ct},
-	})
-	part.Write(pic.data)
-	mw.WriteField("comment", pic.sum())
-	mw.WriteField("minorEdit", "true") // no mail to the page's watchers
-	mw.Close()
-	req, err := http.NewRequestWithContext(ctx, method, s.base+path, &body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("X-Atlassian-Token", "no-check") // uploads are refused without it
-	_, err = s.r.send(req, "confluence upload of "+pic.name, s.l)
+	_, err := s.r.sendFile(ctx, "confluence upload of "+pic.name, s.l, method, s.base+path, pic.name, pic.ct, pic.data,
+		[2]string{"comment", pic.sum()}, [2]string{"minorEdit", "true"}) // no mail to the page's watchers
 	return err
 }
 
