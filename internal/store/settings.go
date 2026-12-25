@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
 )
 
@@ -19,20 +20,10 @@ type SettingsFile struct {
 	Exec bool
 }
 
-// settingsPath accepts clean paths under .yars, except the server's own
-// files (database, accounts, tokens, keys, evidence, issued reports, clone
-// views, a backup's working copies), which never go into git.
+// settingsPath accepts clean paths under .yars, except the server's own files
+// (config.ServerFiles), which never go into git.
 func settingsPath(p string) bool {
-	if p != path.Clean(p) || !strings.HasPrefix(p, ".yars/") {
-		return false
-	}
-	switch name := strings.TrimPrefix(p, ".yars/"); {
-	case strings.HasPrefix(name, "yars.db"), name == "users.yaml", name == "tokens.yaml", name == "secret.key",
-		name == "evidence", strings.HasPrefix(name, "evidence/"), name == "issued", strings.HasPrefix(name, "issued/"),
-		name == "views", strings.HasPrefix(name, "views/"), name == "work", strings.HasPrefix(name, "work/"):
-		return false
-	}
-	return true
+	return p == path.Clean(p) && strings.HasPrefix(p, ".yars/") && config.ServerFile(p) == ""
 }
 
 // EditSettings changes settings in the main repo with one commit as a,
