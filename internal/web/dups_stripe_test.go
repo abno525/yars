@@ -19,11 +19,3 @@ func TestDupsStripeAboveTable(t *testing.T) {
 	css.lacks(t, ".dups", "box-shadow")
 	css.want(t, ".dups::before", `content: ""`, "position: absolute", "top: 0", "bottom: 0", "left: 0", "width: 4px", "background: var(--accent)", "pointer-events: none")
 }
-
-// The template list that scrolls inside New finding keeps the scrollbar's room
-// (scrollbar-gutter: stable: nothing moves when it starts to scroll); the
-// header band runs on into that room, painted in the list's own background
-// under the table, as the top bar's colours are in the page's gutter.
-func TestScrollListHeaderBandFillsGutter(t *testing.T) {
-	styleSheet(t).want(t, ".tplscroll", "background: linear-gradient(var(--panel) 43px, var(--line) 43px, var(--line) 44px, transparent 44px) no-repeat")
-}

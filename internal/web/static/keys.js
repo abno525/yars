@@ -976,9 +976,11 @@ document.addEventListener('keydown', function (evt) {
   if (key === 'Enter' && !yarsKeysOff() && !evt.repeat && !evt.isComposing && yarsChoiceSave(evt.target)) { evt.preventDefault(); return; }
   if (yarsArrowKey(evt, key)) return;
   // single keys and Shift+key: never into a field, during composition, on
-  // repeat, under a modal dialog, or with shortcuts off
+  // repeat, under a modal dialog, or with shortcuts off; ? also from a radio
+  // or a tick box, which take no characters
   if (yarsKeysOff() || evt.isComposing || evt.repeat || evt.altKey || evt.defaultPrevented ||
-      (yarsTyping(evt.target) && !yarsPick(evt.target)) || document.querySelector('dialog[open]')) return;
+      (yarsTyping(evt.target) && !yarsPick(evt.target) && !(key === '?' && evt.target.matches('input[type=radio], input[type=checkbox]'))) ||
+      document.querySelector('dialog[open]')) return;
   if (evt.ctrlKey || evt.metaKey) return; // the browser's own (Ctrl+K is app.js's)
   if (yarsNav(key) || yarsListNav(key)) { evt.preventDefault(); return; }
   if (key === '/') { if (yarsSlash()) evt.preventDefault(); return; }

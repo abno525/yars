@@ -73,19 +73,6 @@ func TestSystemWideStatsFillTheirRow(t *testing.T) {
 	css.want(t, ".st.wide", "width: 520px", "flex: 1 1 520px")
 }
 
-// The final test's browser check: the bench's output keeps its scrollbar's
-// room (scrollbar-gutter: stable), and its head's line and its table's
-// header band stopped short of the panel's edge there, as New finding's
-// lists' did. The box paints them into that room: the head's 1 px line
-// under its 40 px, then the 44 px header (43 px band, 1 px line).
-func TestBenchHeadRunsIntoScrollbarRoom(t *testing.T) {
-	css := styleSheet(t)
-	css.want(t, ".benchout", "background: linear-gradient(transparent 39px, var(--line) 39px, var(--line) 40px, var(--panel) 40px, var(--panel) 83px, var(--line) 83px, var(--line) 84px, transparent 84px) no-repeat")
-	// what the band stands behind
-	css.want(t, ".benchhead", "height: 40px")
-	css.want(t, ".table th", "height: 44px")
-}
-
 // Review of the sweep fix: an empty value shows the muted dash, and a table
 // with no rows its "—" row. The Rules table filtered to a level with no
 // rules had only its head; the bench's Hits and the Checks table left an

@@ -136,13 +136,13 @@ func (s *Server) tabsFor(p *page, tab string) error {
 			return err
 		}
 		p.ETab.Items = append(p.ETab.Items, link{Key: "board", Label: "Team board", URL: base + "/board", Active: tab == "board", Count: n, Keys: "T B"},
-			link{Key: "scans", Label: "Scans", URL: base + "/scans", Active: tab == "scans"})
+			link{Key: "scans", Label: "Scans", URL: base + "/scans", Active: tab == "scans", Keys: "Z"})
 	}
-	// the keys open the tabs (keys.js yarsFire); e is Export's, in the head, and
-	// c copies the clone command, so Coverage has none
+	// the keys open the tabs (keys.js yarsFire); e is Export's, in the head, s is
+	// Settings' and c copies the clone command: Scans has z and Coverage v
 	for _, t := range []struct{ key, label, url, keys string }{
 		{"overview", "Overview", base + "/overview", "O"}, {"report", "Report", base + "/report", "R"},
-		{"coverage", "Coverage", base + "/coverage", ""}, {"settings", "Settings", base + "/settings", "S"},
+		{"coverage", "Coverage", base + "/coverage", "V"}, {"settings", "Settings", base + "/settings", "S"},
 	} {
 		p.ETab.Items = append(p.ETab.Items, link{Key: t.key, Label: t.label, URL: t.url, Active: t.key == tab, Keys: t.keys})
 	}

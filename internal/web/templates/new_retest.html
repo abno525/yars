@@ -23,6 +23,9 @@
           {{range .Users}}<option value="{{.Username}}"{{if eq .Username $cur}} selected{{end}}>{{.Username}}{{if not simple}} ({{.Role}}){{end}}</option>{{end}}
         </select>
       </label>
+      <div class="field" role="group" aria-label="Copy"><span>Copy</span>
+        <div class="takewith">{{range .Copy}}<label class="chk{{if .Off}} muted{{end}}"><input type="checkbox" name="copy" value="{{.Value}}"{{if .On}} checked{{end}}{{if .Off}} disabled{{end}}>{{.Label}}</label>{{end}}</div>
+      </div>
     </div>
   </section>
   <section class="panel pickpanel">

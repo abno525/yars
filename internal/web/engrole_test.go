@@ -301,6 +301,44 @@ func TestInboxRoleStaysInItsRow(t *testing.T) {
 	}
 }
 
+// The director's bar over the Inbox offers who reviews by a role in an
+// engagement of its rows, and a row of another engagement skips them.
+func TestInboxAssignsReviewerThere(t *testing.T) {
+	e := setup(t)
+	e.pen2(t)
+	e.newEng(t, "beta", "alice", "bob", "pen2")
+	e.toVerification(t)
+	if err := e.srv.Store.Transition("acme", fdir, workflow.Clear, "", wBob); err != nil {
+		t.Fatal(err)
+	}
+	other := e.toSignedOff(t, "beta", "Zebra")
+	const pick = `name="reviewer" value="pen2"`
+	has := func() bool {
+		t.Helper()
+		return strings.Contains(e.do(t, "dora", "GET", "/inbox", nil, nil).Body.String(), pick)
+	}
+	if has() {
+		t.Error("a pentester can be picked")
+	}
+	e.newEng(t, "gamma", "pen2")
+	e.teamRole(t, "gamma", "pen2", store.MemberReviewer)
+	if has() {
+		t.Error("a reviewer of an engagement without a row can be picked")
+	}
+	e.teamRole(t, "acme", "pen2", store.MemberReviewer)
+	if !has() {
+		t.Error("the reviewer there cannot be picked")
+	}
+	hx := map[string]string{"HX-Request": "true"}
+	b := e.do(t, "dora", "POST", "/inbox/bulk", url.Values{"action": {"reviewers"}, "reviewer": {"pen2"}, "id": {"acme/" + fdir, "beta/" + other}}, hx).Body.String()
+	if !strings.Contains(b, "· 1 skipped") || !strings.Contains(b, "pen2 cannot review this finding") {
+		t.Errorf("the run:\n%s", b)
+	}
+	if ref, err := e.srv.Store.Finding("acme", fdir); err != nil || !strings.Contains(strings.Join(ref.F.Meta.Reviewers, ","), "pen2") {
+		t.Errorf("reviewers %v %v", ref.F.Meta.Reviewers, err)
+	}
+}
+
 // A role given or taken away is in the Inbox at once.
 func TestInboxRoleChange(t *testing.T) {
 	e := setup(t)

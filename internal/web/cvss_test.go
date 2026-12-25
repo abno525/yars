@@ -550,7 +550,7 @@ func TestCVSSEnterOnMetric(t *testing.T) {
 	const metric = "if (key === 'Enter' && evt.target.matches && evt.target.matches('.cvss-seg input[type=radio]')) {"
 	wantAll(t, "keys.js", js, metric, "if (!evt.repeat && !evt.isComposing) yarsSave();")
 	disp := js[strings.Index(js, "document.addEventListener('keydown', function (evt) {\n  var key = yarsKeyOf(evt);"):]
-	if m, k, f := strings.Index(disp, metric), strings.Index(disp, "if (key === 'Enter' && !yarsKeysOff()"), strings.Index(disp, "(yarsTyping(evt.target) && !yarsPick(evt.target))"); m < 0 || m > k || m > f {
+	if m, k, f := strings.Index(disp, metric), strings.Index(disp, "if (key === 'Enter' && !yarsKeysOff()"), strings.Index(disp, "(yarsTyping(evt.target) && !yarsPick(evt.target)"); m < 0 || m > k || m > f {
 		t.Error("Enter on a metric is not taken before the shortcuts' switch and the field check")
 	}
 }

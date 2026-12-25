@@ -88,11 +88,15 @@ func TestPreviewChapterNumbers(t *testing.T) {
 func TestGrowsWithThePage(t *testing.T) {
 	css := styleSheet(t)
 	fixed := append([]string{"scrollbar-gutter"}, fixedHeight...)
+	// New finding's template list and preview, and the rule test's hits
+	for _, sel := range []string{".pvbody", ".benchout"} {
+		css.lacks(t, sel, fixed...)
+	}
 	for _, sel := range []string{".panel.checks", ".newf .dups .dscroll"} {
 		css.lacks(t, sel, fixed...)
 	}
 	// these have no rule: one that comes back does not fix a height
-	for _, sel := range []string{".panel.checks.empty", ".panel.checks.strip > .checkbody", ".checks .checkbody", ".side .dups .dscroll", ".mscroll"} {
+	for _, sel := range []string{".panel.checks.empty", ".panel.checks.strip > .checkbody", ".checks .checkbody", ".side .dups .dscroll", ".mscroll", ".tplscroll", ".tpllist"} {
 		css.never(t, sel, fixed...)
 	}
 	// Scans shares the team board's frame, which fits the window: here each

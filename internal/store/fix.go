@@ -285,7 +285,7 @@ func (s *Store) runFix(own context.Context, engID, dir, fid string, list, all []
 	if userCancelled(own) {
 		detail += " · cancelled"
 	}
-	s.db.Audit(u.Username, "ai.fix", engID+"/"+fid, detail)
+	s.audit(u.Username, "ai.fix", engID+"/"+fid, detail)
 	if base.Err() != nil || userCancelled(own) || s.writable(engID) != nil {
 		// the server is stopping, the fix was cancelled, or the engagement
 		// was archived: no check follows

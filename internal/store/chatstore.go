@@ -195,7 +195,7 @@ func (s *Store) changeMessage(engID, dir, id string, text *string, u config.User
 		return err
 	}
 	// who and which message, never the text
-	s.db.Audit(u.Username, "chat."+what, engID+"/"+fid, "message "+id)
+	s.audit(u.Username, "chat."+what, engID+"/"+fid, "message "+id)
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeChat, Seq: seq})
 	return nil
 }

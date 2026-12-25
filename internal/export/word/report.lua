@@ -84,16 +84,17 @@ local CAPS = { A = 722, B = 722, C = 722, D = 722, E = 667, F = 611, G = 778, H 
 
 -- A severity tag, 18 mm (50 pt) wide with any label of 7 pt: en spaces on both
 -- sides, which are kept at the end of a line, and what is left between the
--- letters.
+-- letters. A label too long for it gets narrower letters, as in the PDF.
 local function tag(label, bg, fg)
   label = upper(label)
   local width, n = 0, utf8.len(label) or #label
   for c in label:gmatch(utf8.charpattern) do width = width + (CAPS[c] or 700) * 7 / 1000 end
   local pad = math.max(1, (50 - width) // 7)
   local apart = math.max(0, math.floor((50 - width - 7 * pad) / (n + 2 * pad) * 20 + 0.5))
+  local narrow = math.min(100, math.floor(50 / (width + 7 * pad) * 100))
   local space = string.rep('\226\128\130', math.tointeger(pad))
   return run(space .. x(label) .. space, 'SeverityTag', '<w:b/><w:bCs/><w:color w:val="' .. fg .. '"/><w:spacing w:val="' .. apart
-    .. '"/><w:bdr w:val="single" w:sz="12" w:space="0" w:color="' .. bg .. '"/>' .. fill(bg))
+    .. '"/>' .. (narrow < 100 and '<w:w w:val="' .. narrow .. '"/>' or '') .. '<w:bdr w:val="single" w:sz="12" w:space="0" w:color="' .. bg .. '"/>' .. fill(bg))
 end
 
 -- The contents of a cell in the letters of a table of very many columns: half

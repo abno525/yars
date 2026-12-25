@@ -291,6 +291,17 @@ type engRows struct {
 	rows []Row  // sorted by Dir (store.CompareIDs: by number)
 }
 
+// tag is the state of an engagement: its HEAD and its change counter.
+type tag struct {
+	head string
+	seq  int64
+}
+
+// retryAfter is how long an engagement that could not be read stays out of the
+// table when nothing changes: what was wrong (a full disk, too many open files)
+// can end without a change of the data.
+const retryAfter = 30 * time.Second
+
 type Index struct {
 	store *store.Store
 	repo  *gitrepo.Repo
@@ -303,6 +314,12 @@ type Index struct {
 	engs map[string]*engRows
 	list []store.Engagement // engagements in order
 	gen  uint64             // moves whenever the table or the configuration changes
+
+	// the engagements that could not be read, at the state they were in, and
+	// when they are tried again (zero: there are none)
+	failed map[string]tag
+	retry  time.Time
+	now    func() time.Time // time.Now, or a test's
 
 	flight flight
 	hintMu sync.Mutex
@@ -324,7 +341,7 @@ type Index struct {
 }
 
 func New(s *store.Store, r *gitrepo.Repo) *Index {
-	ix := &Index{store: s, repo: r, engs: map[string]*engRows{}}
+	ix := &Index{store: s, repo: r, engs: map[string]*engRows{}, now: time.Now}
 	s.OnChange(ix.apply)
 	// what is cached per generation (Summary, the pages' caches on Gen) is
 	// built with the configuration too: each one applied moves the table on
@@ -362,7 +379,7 @@ func (ix *Index) refresh() error {
 			return err
 		}
 		ix.mu.RLock()
-		fresh := ix.built && v == ix.key
+		fresh := ix.built && v == ix.key && (ix.retry.IsZero() || ix.now().Before(ix.retry))
 		ix.mu.RUnlock()
 		if fresh {
 			return nil
@@ -399,14 +416,27 @@ func (ix *Index) reload() error {
 		return err
 	}
 	ix.mu.RLock()
-	old := ix.engs
+	old, said := ix.engs, ix.failed
 	ix.mu.RUnlock()
+	failed := map[string]tag{}
+	// skip leaves an engagement out. Its trouble is said once for each state it
+	// is in, not at every try.
+	skip := func(id string, at tag, err error) {
+		if errors.Is(err, store.ErrNotFound) {
+			return
+		}
+		failed[id] = at
+		if was, ok := said[id]; !ok || was != at {
+			ix.store.Log().Warn("index: skip engagement", "eng", id, "err", err)
+		}
+	}
 	next := make(map[string]*engRows, len(ids))
 	var order []string
-	changed := len(old) != len(ids)
+	changed := false
 	for _, id := range ids {
 		head, err := ix.store.EngHead(id)
 		if err != nil {
+			skip(id, tag{seq: seqs[id]}, err)
 			continue
 		}
 		if e := old[id]; e != nil && e.head == head && e.seq == seqs[id] {
@@ -416,9 +446,7 @@ func (ix *Index) reload() error {
 		}
 		e, err := ix.load(id, head, seqs[id])
 		if err != nil {
-			if !errors.Is(err, store.ErrNotFound) {
-				ix.store.Log().Warn("index: skip engagement", "eng", id, "err", err)
-			}
+			skip(id, tag{head, seqs[id]}, err)
 			continue
 		}
 		next[id], changed = e, true
@@ -437,7 +465,11 @@ func (ix *Index) reload() error {
 		list = append(list, next[id].eng)
 	}
 	ix.engs, ix.order, ix.list, ix.key, ix.built = next, order, list, key, true
-	if changed {
+	ix.failed, ix.retry = failed, time.Time{}
+	if len(failed) > 0 {
+		ix.retry = ix.now().Add(retryAfter)
+	}
+	if changed || len(next) != len(old) { // one that went, or that is not read any more
 		ix.gen++
 	}
 	return nil

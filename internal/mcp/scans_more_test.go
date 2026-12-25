@@ -120,6 +120,11 @@ func TestTakeScanIssuesTemplate(t *testing.T) {
 	if got := impact("F-002-old-tls"); got != its || f.tplOf(1) != "tls" {
 		t.Errorf("Impact %q, the pick %q", got, f.tplOf(1))
 	}
+	for id, want := range map[string]bool{"1": true, "2": false} {
+		if text, _ := f.wire(alice, "read_scan_issue", acme("issue", id)); strings.Contains(text, `"template":"tls"`) != want || strings.Contains(text, `"template"`) != want {
+			t.Errorf("issue %s: %s", id, text)
+		}
+	}
 	if got := f.auditRows()[0]; !strings.HasPrefix(got, "alice eng.scan_template acme csv · tls") {
 		t.Errorf("audit row %q", got)
 	}

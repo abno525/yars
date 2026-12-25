@@ -244,6 +244,17 @@ func (c *exportCache) sweep() {
 	c.sweepLocked()
 }
 
+// dropIssued drops the files kept of eng's issued version v, whoever issued it.
+func (c *exportCache) dropIssued(eng, v string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, it := range c.items {
+		if it.eng == eng && it.issued == v {
+			delete(c.items, k)
+		}
+	}
+}
+
 // put keeps f for user under eng and returns its token. When the user's
 // files are over the cap, their oldest are dropped; the new one always
 // stays, since its send has happened.

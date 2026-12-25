@@ -18,6 +18,24 @@ What changed for people who run or use YARS. Newest first.
 - Make finding on a lead asks who writes it. Whoever wrote the lead is named as who found it, by itself. A scan issue's lead names nobody.
 - Two new notices: Handed to me, and Credited when a finding says that you found it. They are set as your other notices are ([docs/mcp.md](docs/mcp.md#tools) has their names).
 - Scripts, webhooks and the JSON have `found_by`. Over MCP, `set_field` `found_by` sets it, `make_finding` takes `writer`, and `hand_over` is new ([docs/mcp.md](docs/mcp.md#tools)).
+- New retest copies the targets and the contacts of the first test, both ticked when there are any. Over MCP, `create_retest` takes `copy_targets` and `copy_contacts`.
+- `z` opens Scans and `v` opens Coverage, from any tab of an engagement.
+- Over MCP, `read_scan_issue` names the template that is picked for the issue's draft.
+
+### Changed
+
+- The template list and the preview on New finding, and the hits of a rule's Test bench, are as high as what they hold, and only the page scrolls.
+
+### Fixed
+
+- Inbox › Assign reviewers offers everyone who reviews in an engagement of the ticked findings, also a pentester who is Reviewer or Lead there (before: by the account's role only).
+- An issued version that was removed cannot be downloaded any more (before: for up to 10 more minutes).
+- An engagement that could not be read once comes back to the lists and Search by itself, within about 30 seconds (before: only after its next change).
+- A server that stopped while a details row was being renamed counted that row's dismissed check results again.
+- A check whose end cannot be saved no longer stays "running", and errors that left no line in the log now leave one.
+- `?` opens the shortcut list also while a radio button or a tick box has the focus.
+- New retest shows no "…" in an empty Tracker cell.
+- A severity of up to 12 letters fits its tag in the Word report, on the cover too.
 
 ## 1.1.0 (2026-12-25)
 

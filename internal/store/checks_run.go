@@ -385,7 +385,7 @@ func (s *Store) runCheck(j checkJob) {
 		if p := recover(); p != nil {
 			// the panic's value is free text: in err only
 			s.Log().Error("check run crashed", "eng", eng, "finding", LogID(fid), "user", j.by, "err", fmt.Sprint(p))
-			s.db.FailRun(id, fmt.Sprint("crashed: ", p))
+			s.failRun(id, eng, fid, fmt.Sprint("crashed: ", p))
 		} else if cancelled {
 			s.cancelledCheck(j)
 			return
@@ -460,7 +460,7 @@ func (s *Store) runCheck(j checkJob) {
 		return
 	}
 	if err != nil {
-		s.db.FailRun(id, err.Error())
+		s.failRun(id, eng, fid, err.Error())
 		return
 	}
 	s.notify(Change{Eng: eng, Fid: fid, Kind: ChangeChat, Seq: seq})

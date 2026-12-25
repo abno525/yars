@@ -6,6 +6,29 @@ import (
 	"github.com/abno525/yars/internal/db"
 )
 
+// The same for a details row: what was dismissed under its old name does not
+// count again after a stop.
+func TestRecoverMovesDetailsResultsAfterStop(t *testing.T) {
+	s, dir, fd := ready(t)
+	withRules(t, s, dir, tbdRule)
+	if err := s.UpdateDetails(eng, fd, map[string]string{"Location": "TBD"}, "", alice); err != nil {
+		t.Fatal(err)
+	}
+	checked(t, s, fd)
+	if err := s.DismissWhy(eng, fd, "no-tbd", "details:Location", "TBD", "fine here", uBob); err != nil {
+		t.Fatal(err)
+	}
+	stopAfterCommit(t, s, func() { s.RenameNames("details row", map[string]string{"Location": "Where"}, alice) })
+	s2, _ := restarted(t, s)
+	if res := recovered(t, s2); len(res.Replayed) != 1 || len(res.Unreplayed) != 0 {
+		t.Fatalf("result %+v", res)
+	}
+	ds, _ := s2.Dismissals(eng, load(t, s2, fd).F.Meta.ID)
+	if d, ok := ds[db.DismissKey("no-tbd", ViolationHash("details:Where", "TBD"))]; !ok || d.By != "bob" || len(ds) != 1 {
+		t.Fatalf("dismissals after the start: %+v", ds)
+	}
+}
+
 // A structure rename stopped after a finding's commit: the next start moves
 // the stored results and their dismissals to the renamed section too, so a
 // row dismissed before the rename stays dismissed.

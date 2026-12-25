@@ -150,13 +150,14 @@ func (s *Store) replay(in db.Intent) int {
 			if err := tx.MoveHash(in.Eng, in.Fid, in.Old, in.New); err != nil {
 				return err
 			}
-			for o, n := range in.Sections {
-				if err := tx.RetargetResults(in.Eng, in.Fid, "section:"+o, "section:"+n); err != nil {
-					return err
-				}
-				if err := tx.RenameChatSection(in.Eng, in.Fid, o, n); err != nil {
-					return err
-				}
+			if err := renamePlaces(tx, in.Eng, in.Fid, "section", in.Sections); err != nil {
+				return err
+			}
+			if err := renamePlaces(tx, in.Eng, in.Fid, "details row", in.Details); err != nil {
+				return err
+			}
+			if err := renameChats(tx, in.Eng, in.Fid, in.Sections); err != nil {
+				return err
 			}
 			after, err := tx.Changed()
 			wrote = after > before

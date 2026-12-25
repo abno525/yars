@@ -106,6 +106,30 @@ func TestCreateEngagementToken(t *testing.T) {
 	}
 }
 
+// create_retest takes the targets and contacts only when asked to.
+func TestCreateRetestCopies(t *testing.T) {
+	f := stateFx(t, "complete")
+	st := f.s.Store
+	if err := st.UpdateTargets("acme", store.TargetsIn, []store.ScopeTarget{{Target: "app.example"}}, "", dora); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateContacts("acme", []db.Contact{{Name: "Zoe"}}, store.ContactsHash(nil), dora); err != nil {
+		t.Fatal(err)
+	}
+	for id, with := range map[string]bool{"r1": false, "r2": true} {
+		a := map[string]any{"engagement": "acme", "id": id, "name": "RT", "findings": "F-001"}
+		if with {
+			a["copy_targets"], a["copy_contacts"] = true, true
+		}
+		f.ok(dora, "create_retest", a)
+		sc, err := st.Scope(id)
+		people, perr := st.Contacts(id, dora)
+		if err != nil || perr != nil || (len(sc.Targets) == 1) != with || (len(people) == 1) != with {
+			t.Errorf("%s: %+v %+v %v %v", id, sc, people, err, perr)
+		}
+	}
+}
+
 // create_retest copies the picked findings into a new engagement, as the
 // website's New retest does: directors only.
 func TestCreateRetestTool(t *testing.T) {

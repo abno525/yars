@@ -824,6 +824,33 @@ func TestWordSparse(t *testing.T) {
 	}
 }
 
+// A severity of 12 letters has narrower ones, so its tag is as wide as the
+// others, on the cover too. A short one keeps its letters.
+func TestWordLongSeverity(t *testing.T) {
+	in := input(t)
+	in.Brand = Brand{ID: "acme", Name: "ACME", Cover: "#102A43", Accent: "#F2C230", Words: Words{severityKey("high"): "schwerwiegen", severityKey("low"): "klein"}}
+	doc := wordParts(t, in)["word/document.xml"]
+	narrow := regexp.MustCompile(`<w:spacing w:val="0"/><w:w w:val="\d\d"/><w:bdr `)
+	long, short := 0, 0
+	for _, r := range regexp.MustCompile(`(?s)<w:r>.*?</w:r>`).FindAllString(doc, -1) {
+		switch {
+		case strings.Contains(r, "SCHWERWIEGEN"):
+			long++
+			if !narrow.MatchString(r) {
+				t.Errorf("the long tag: %s", r)
+			}
+		case strings.Contains(r, "KLEIN"):
+			short++
+			if strings.Contains(r, "<w:w ") {
+				t.Errorf("the short tag: %s", r)
+			}
+		}
+	}
+	if long < 2 || short == 0 {
+		t.Errorf("%d long tags, %d short ones", long, short)
+	}
+}
+
 // The brand is on the cover: its logo, or its name without one, and its
 // classification. The document control has no number and is in the contents.
 func TestWordBrandAndIssue(t *testing.T) {

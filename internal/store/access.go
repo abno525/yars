@@ -230,12 +230,16 @@ func (s *Store) Members(eng string) ([]string, error) {
 	return s.db.Members(eng)
 }
 
-// Archived reports whether eng is archived (read only).
+// Archived reports whether eng is archived (read only), for a page or an early
+// refusal: a write asks writable, which refuses when the state cannot be read.
 func (s *Store) Archived(eng string) bool {
 	if s.db == nil {
 		return false
 	}
 	m, err := s.db.EngMeta(eng)
+	if err != nil {
+		s.Log().Error("whether an engagement is archived is not read", "eng", shownEng(eng), "err", err)
+	}
 	return err == nil && m.Archived
 }
 

@@ -101,7 +101,7 @@ func TestSettingsKeysLikeTheFindingPage(t *testing.T) {
 		`show('[data-keys-group="lists"]', document.querySelector('[data-nav]') && !kenter);`)
 	// Enter on a choice is handled before a field keeps the keys out
 	disp := js[strings.Index(js, "document.addEventListener('keydown', function (evt) {\n  var key = yarsKeyOf(evt);"):]
-	if c, f := strings.Index(disp, "yarsChoiceSave(evt.target)"), strings.Index(disp, "(yarsTyping(evt.target) && !yarsPick(evt.target))"); c < 0 || c > f {
+	if c, f := strings.Index(disp, "yarsChoiceSave(evt.target)"), strings.Index(disp, "(yarsTyping(evt.target) && !yarsPick(evt.target)"); c < 0 || c > f {
 		t.Error("Enter on a choice comes after the field check")
 	}
 	wantAll(t, "the ? list", b,

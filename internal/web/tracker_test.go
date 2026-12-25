@@ -732,7 +732,7 @@ func TestRetestTrackerColumn(t *testing.T) {
 		}
 		noInline(t, "New retest", b)
 	}
-	styleSheet(t).want(t, ".table th.c-trk", "width: 240px")
+	styleSheet(t).want(t, ".table th.c-trk", "width: 248px")
 }
 
 // Without exporting there is no worker.

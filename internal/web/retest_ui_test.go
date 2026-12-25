@@ -2,9 +2,12 @@ package web
 
 import (
 	"image/color"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -29,6 +32,42 @@ func TestNewRetestLayout(t *testing.T) {
 		t.Fatalf("buttons drawn twice:\n%s", b)
 	}
 	noInline(t, "new retest", b)
+}
+
+// New retest offers the targets and contacts of the first test: ticked where
+// there are any, off where there are none, and as chosen after a refusal.
+func TestNewRetestCopy(t *testing.T) {
+	e := setup(t)
+	e.toComplete(t)
+	st := e.srv.Store
+	boxes := func(b string) string { return between(b, `<div class="takewith">`, "</div>") }
+	const form = "/e/acme/retest/new"
+	b := boxes(e.do(t, "dora", "GET", form, nil, nil).Body.String())
+	wantAll(t, "nothing to copy", b, `name="copy" value="targets" disabled>Targets`, `name="copy" value="contacts" disabled>Contacts`)
+	if err := st.UpdateTargets("acme", store.TargetsIn, []store.ScopeTarget{{Target: "app.example"}}, "", wDora); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateContacts("acme", []db.Contact{{Name: "Zoe"}}, store.ContactsHash(nil), wDora); err != nil {
+		t.Fatal(err)
+	}
+	b = boxes(e.do(t, "dora", "GET", form, nil, nil).Body.String())
+	wantAll(t, "both there", b, `value="targets" checked>`, `value="contacts" checked>`)
+	post := url.Values{"id": {"rt"}, "name": {""}, "finding": {fdir}, "copy": {"targets"}}
+	rec := e.do(t, "dora", "POST", form, post, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("without a name: %d", rec.Code)
+	}
+	wantAll(t, "after a refusal", boxes(rec.Body.String()), `value="targets" checked>`, `value="contacts">`)
+	post.Set("name", "RT")
+	if rec := e.do(t, "dora", "POST", form, post, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if sc, err := st.Scope("rt"); err != nil || len(sc.Targets) != 1 || sc.Targets[0].Target != "app.example" {
+		t.Errorf("targets %+v %v", sc, err)
+	}
+	if got, err := st.Contacts("rt", wDora); err != nil || len(got) != 0 {
+		t.Errorf("contacts %+v %v", got, err)
+	}
 }
 
 // The new retest's ID is free: <eng>-retest, else -2, -3 … after it, as a

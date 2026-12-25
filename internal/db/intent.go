@@ -38,6 +38,9 @@ type Intent struct {
 	// Sections is a section rename's old names and what each became (their
 	// chat threads follow).
 	Sections map[string]string `json:"sections,omitempty"`
+	// Details is the same of a details row's rename: what checks stored under
+	// the old name follows.
+	Details map[string]string `json:"details,omitempty"`
 
 	key string // the row's key as stored (Intents)
 }
