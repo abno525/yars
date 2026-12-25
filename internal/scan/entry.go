@@ -121,6 +121,7 @@ func evidence(at string, blocks ...string) string {
 
 var (
 	cveTextRe   = regexp.MustCompile(`(?i)\bCVE-[0-9]{4}-[0-9]{4,19}\b`)
+	cweTextRe   = regexp.MustCompile(`(?i)\bCWE-([0-9]{1,6})\b`)
 	owaspTextRe = regexp.MustCompile(`\bA(?:0[1-9]|10):20[0-9]{2}\b`)
 )
 

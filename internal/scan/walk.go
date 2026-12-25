@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"io"
 )
 
@@ -99,6 +100,29 @@ func walk(ctx context.Context, src *source) (Result, error) {
 		return Result{}, errNoScan
 	}
 	return to.result()
+}
+
+// tokenErr is the error of a token: what stopped the reading, else where the
+// file is broken. The decoder's own words can quote the file.
+func tokenErr(d *xml.Decoder, src *source, err error) error {
+	if src.err != nil {
+		return src.err
+	}
+	line, _ := d.InputPos()
+	var se *xml.SyntaxError
+	if errors.As(err, &se) {
+		line = se.Line
+	}
+	return brokenAt(line)
+}
+
+func attr(t xml.StartElement, name string) string {
+	for _, a := range t.Attr {
+		if a.Name.Local == name && a.Name.Space == "" {
+			return a.Value
+		}
+	}
+	return ""
 }
 
 // toolOf is the reader of a file whose first element is root, nil for a file
