@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "login.html", &page{Bare: true, Next: safeNext(r.URL.Query().Get("next"))})
+	s.render(w, "login.html", &page{Bare: true, loginPart: loginPart{Next: safeNext(r.URL.Query().Get("next"))}})
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +23,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.Auth.LogFailedLogin("login", r.FormValue("username"), r)
 		// the username stays filled in (never the password)
 		form := url.Values{"username": {r.FormValue("username")}}
-		p := &page{Bare: true, Error: "Wrong username or password", Form: form, Next: next}
+		p := &page{Bare: true, Error: "Wrong username or password", Form: form, loginPart: loginPart{Next: next}}
 		s.showLock(p, r.FormValue("username"))
 		s.renderStatus(w, http.StatusUnauthorized, "login.html", p)
 		return
