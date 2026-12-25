@@ -525,28 +525,24 @@ func (ix *Index) apply(c store.Change) {
 	if h, err := ix.store.EngHead(c.Eng); err != nil || h != e.head {
 		return
 	}
+	d := ix.store.DB()
+	if d == nil {
+		return // a clone has no database to write to
+	}
+	msgs, err := d.Messages(c.Eng, c.Fid)
+	if err != nil {
+		return
+	}
 	row := e.rows[i]
 	if c.Kind == store.ChangeChat {
 		// only the open threads and the last line can have changed
-		d := ix.store.DB()
-		if d == nil {
-			return
-		}
-		msgs, err := d.Messages(c.Eng, c.Fid)
-		if err != nil {
-			return
-		}
 		chatFields(&row, msgs)
 	} else {
 		ref, err := ix.store.Finding(c.Eng, row.Dir)
 		if err != nil || ref.F.Meta.ID != c.Fid {
 			return
 		}
-		msgs, err := ix.store.ChatOf(ref)
-		if err != nil {
-			return
-		}
-		row = rowOf(c.Eng, ref, msgs, ix.store.DB() == nil)
+		row = rowOf(c.Eng, ref, msgs, false)
 	}
 	ix.mu.Lock()
 	defer ix.mu.Unlock()

@@ -149,7 +149,7 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 	if s.Store.DB() == nil {
 		return "", store.ErrNoDB // the chat is the server's, not empty
 	}
-	msgs, err := s.Store.ChatOf(ref)
+	msgs, err := s.Store.ChatOf(ref, u)
 	if err != nil {
 		return "", err
 	}

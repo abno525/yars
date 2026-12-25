@@ -378,9 +378,9 @@ func (s *Server) sectionRef(w http.ResponseWriter, r *http.Request) (store.Findi
 	return ref, "", false
 }
 
-// openIn counts the open threads on a section of ref.
-func (s *Server) openIn(ref store.FindingRef, section string) int {
-	msgs, err := s.Store.ChatOf(ref) // ref is read already
+// openIn counts the open threads on a section of ref, for r's user.
+func (s *Server) openIn(r *http.Request, ref store.FindingRef, section string) int {
+	msgs, err := s.Store.ChatOf(ref, auth.UserFrom(r.Context())) // ref is read already
 	if err != nil {
 		return 0
 	}
@@ -403,7 +403,7 @@ func (s *Server) sectionView(w http.ResponseWriter, r *http.Request) {
 		}
 		p := s.panelFor(ref, name)
 		p.ReadOnly = s.Store.Archived(ref.EngID)
-		p.setOpen(s.openIn(ref, name))
+		p.setOpen(s.openIn(r, ref, name))
 		p.Presence = s.presenceFor(r, ref, name)
 		if s.locked(r, ref) {
 			p.EditURL = ""
@@ -465,7 +465,7 @@ func (s *Server) sectionSaved(r *http.Request, ref store.FindingRef, name string
 	}
 	p := s.panelFor(ref, name)
 	p.Presence = s.presenceFor(r, ref, name)
-	p.setOpen(s.openIn(ref, name))
+	p.setOpen(s.openIn(r, ref, name))
 	return p, nil
 }
 
