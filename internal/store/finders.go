@@ -30,6 +30,9 @@ func (s *Store) HandOver(engID, dir, to, from string, stay bool, u config.User) 
 	}
 	to = strings.TrimSpace(to)
 	err := s.mutateContent(engID, dir, u.GitAuthor(), func(f *finding.Finding) (string, error) {
+		if err := s.onTeam(u, engID); err != nil {
+			return "", err
+		}
 		m := f.Meta
 		switch {
 		case m.Status != "draft" && m.Status != "verification":

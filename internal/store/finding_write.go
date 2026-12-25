@@ -354,6 +354,19 @@ func voidedBy(d *db.DB, eng, fid, oldHash string) []string {
 	return out
 }
 
+// mayEdit refuses who an edit of the finding m of eng: ErrNotFound for an
+// account that is not on the team (onTeam), a *workflow.Denied once the finding
+// is locked to it. A git author is asked nothing (Actor).
+func (s *Store) mayEdit(who Actor, eng string, m finding.Meta) error {
+	if err := s.onTeam(who, eng); err != nil {
+		return err
+	}
+	if u, ok := s.actorIn(who, eng); ok && !workflow.CanEdit(u, m) {
+		return &workflow.Denied{Reason: "this finding is " + m.Status + "; only a director or a lead can edit it"}
+	}
+	return nil
+}
+
 // mutateContent is mutate for content edits by u, refused once the finding
 // is locked. Clearances need no reset: they are bound to the content hash,
 // so any change of the text voids them (attachments: dropSignOffs).
@@ -364,8 +377,8 @@ func (s *Store) mutateContent(engID, dir string, who Actor, fn func(f *finding.F
 	status := ""
 	return s.mutateThen(engID, dir, who.GitAuthor(), func(f *finding.Finding) (string, error) {
 		status = f.Meta.Status
-		if u, ok := s.actorIn(who, engID); ok && !workflow.CanEdit(u, f.Meta) {
-			return "", &workflow.Denied{Reason: "this finding is " + f.Meta.Status + "; only a director or a lead can edit it"}
+		if err := s.mayEdit(who, engID, f.Meta); err != nil {
+			return "", err
 		}
 		return fn(f)
 	}, func() *db.Intent {

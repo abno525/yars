@@ -59,6 +59,9 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	if s.db == nil {
 		return ErrNoDB
 	}
+	if err := s.onTeam(u, engID); err != nil {
+		return err
+	}
 	if err := s.writable(engID); err != nil {
 		return err
 	}
@@ -218,6 +221,9 @@ func dismissDetail(rule, level, target string) string {
 func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
+	}
+	if err := s.onTeam(u, engID); err != nil {
+		return err
 	}
 	if err := s.writable(engID); err != nil {
 		return err

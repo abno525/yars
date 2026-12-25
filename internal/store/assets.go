@@ -321,8 +321,8 @@ func (s *Store) changeFilesLocked(engID, dir string, who Actor, fn func(ref Find
 	if err != nil {
 		return ref, err
 	}
-	if u, ok := s.actorIn(who, engID); ok && !workflow.CanEdit(u, ref.F.Meta) {
-		return ref, &workflow.Denied{Reason: "this finding is " + ref.F.Meta.Status + "; only a director or a lead can edit it"}
+	if err := s.mayEdit(who, engID, ref.F.Meta); err != nil {
+		return ref, err
 	}
 	if err := s.notMoving(engID, ref.F.Meta.ID); err != nil { // before fn, which can put evidence in place
 		return ref, err

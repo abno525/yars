@@ -60,6 +60,9 @@ func (s *Store) CancelRun(engID, dir string, u config.User) error {
 	if err != nil {
 		return err
 	}
+	if err := s.onTeam(u, engID); err != nil {
+		return err
+	}
 	fid := ref.F.Meta.ID
 	key := checkKey(engID, fid)
 	s.checks.start.Lock()

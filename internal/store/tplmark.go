@@ -117,6 +117,9 @@ func (s *Store) DismissTemplate(engID, dir, commit string, u config.User) error 
 	if err != nil {
 		return err
 	}
+	if err := s.onTeam(u, engID); err != nil {
+		return err
+	}
 	m := ref.F.Meta
 	u = s.In(u, engID)
 	if (!m.IsAuthor(u.Username) && !workflow.AtLeast(u, "director")) || !workflow.CanEdit(u, m) {

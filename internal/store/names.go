@@ -85,6 +85,9 @@ func (s *Store) checkNew(l NameList, engID string, had, reviewers, list []string
 func (s *Store) setNameList(l NameList, engID, dir, base string, names []string, u config.User) error {
 	// as a git author: CanSetCoAuthors is asked below, with its own words
 	return s.mutateContent(engID, dir, u.GitAuthor(), func(f *finding.Finding) (string, error) {
+		if err := s.onTeam(u, engID); err != nil {
+			return "", err
+		}
 		m, had := f.Meta, l.Of(f.Meta)
 		if !workflow.CanSetCoAuthors(s.In(u, engID), m) {
 			if m.Status != "draft" && m.Status != "verification" {

@@ -667,7 +667,7 @@ var noRoleAsked = map[string]string{
 	"MoveTargets":      "InEach gives it the role of each engagement",
 }
 
-// Every function here that asks what a role may names In (or actorIn, inTx),
+// Every function here that asks what a role may names In (or actorIn, inTx, teamTx),
 // or is in the list with its reason: a new one that forgets it would refuse a
 // lead, and one that takes a role along from a page would let one in.
 func TestNoDirectorCheckWithoutIn(t *testing.T) {
@@ -702,7 +702,7 @@ func TestNoDirectorCheckWithoutIn(t *testing.T) {
 				continue
 			}
 			found++
-			if names["In"] || names["actorIn"] || names["inTx"] || noRoleAsked[fn.Name.Name] != "" {
+			if names["In"] || names["actorIn"] || names["inTx"] || names["teamTx"] || noRoleAsked[fn.Name.Name] != "" {
 				continue
 			}
 			t.Errorf("%s: %s asks for a role without In", name, fn.Name.Name)

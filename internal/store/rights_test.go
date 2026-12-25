@@ -3,10 +3,12 @@ package store
 import (
 	"errors"
 	"image/color"
+	"reflect"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The store itself asks who may change a settings file: rules and the
@@ -43,6 +45,65 @@ func TestSettingsAskTheirRight(t *testing.T) {
 				t.Errorf("%s by %s: %v", c.path, u.Username, err)
 			}
 		}
+	}
+}
+
+// Nor do they change a finding, take part in its chat, move it on, run its
+// checks or write on the team board.
+func TestOutsiderChangesNothing(t *testing.T) {
+	s, dir, fd := ready(t)
+	msg, err := s.PostChat(eng, fd, chatMsg("hi"), uAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.CreateNote(eng, "Lead", "", "open", "text", uAlice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eve := config.User{Username: "eve", Role: "reviewer"}
+	head, before := last(t, dir, "%H"), stateOf(t, s, fd)
+	_, attach := s.AddAttachment(eng, fd, "a.png", pngBytes(t, color.White), eve)
+	_, post := s.PostChat(eng, fd, chatMsg("me too"), eve)
+	_, note := s.CreateNote(eng, "Mine", "", "open", "text", eve)
+	_, finding := s.MakeFinding(eng, n.Num, eve)
+	_, check := s.StartCheck(eng, fd, eve)
+	for name, err := range map[string]error{
+		"a section":           s.UpdateSection(eng, fd, "Impact", "x", "", eve),
+		"the severity":        s.UpdateSeverity(eng, fd, "low", "", eve),
+		"evidence":            attach,
+		"a retest result":     s.SetRetestResult(eng, fd, "fixed", eve),
+		"the finders":         s.SetFinders(eng, fd, "", []string{"eve"}, eve),
+		"another author":      s.HandOver(eng, fd, "bob", "", false, eve),
+		"the reviewers":       s.SetReviewers(eng, fd, []string{"carol"}, eve),
+		"one more reviewer":   s.AddReviewers(eng, fd, []string{"carol"}, eve),
+		"Submit":              s.Transition(eng, fd, workflow.Submit, "", eve),
+		"reported":            s.MarkExported(eng, fd, "jira", "", "", eve),
+		"a message":           post,
+		"another's message":   s.DeleteChat(eng, fd, msg.ID, eve),
+		"a shown thread":      s.HideThread(eng, fd, msg.ID, false, eve),
+		"a check":             check,
+		"a cancel":            s.CancelRun(eng, fd, eve),
+		"a fix":               s.StartFix(eng, fd, eve),
+		"a dismissal":         s.DismissWhy(eng, fd, "r", "", "q", "why", eve),
+		"a dismissal undone":  s.Undismiss(eng, fd, "r", "", "q", eve),
+		"a template version":  s.DismissTemplate(eng, fd, "abc", eve),
+		"a lead":              note,
+		"a lead's message":    s.PostNote(eng, n.Num, "x", eve),
+		"a lead's state":      s.SetNoteState(eng, n.Num, "open", "confirmed", eve),
+		"a lead dismissed":    s.DismissNote(eng, n.Num, "open", "no", eve),
+		"a lead's severity":   s.SetNoteSeverity(eng, n.Num, "low", eve),
+		"a lead's title":      s.EditNote(eng, n.Num, "", "Other", "", eve),
+		"a finding of a lead": finding,
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if now := last(t, dir, "%H"); now != head {
+		t.Errorf("committed: %s", last(t, dir, "%an|%s"))
+	}
+	if now := stateOf(t, s, fd); !reflect.DeepEqual(now, before) {
+		t.Errorf("state %+v, was %+v", now, before)
 	}
 }
 
