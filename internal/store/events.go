@@ -18,9 +18,10 @@ const (
 	EventChat      = "chat.posted"
 	EventExport    = "export.sent"
 	EventCheck     = "check.finished"
-	EventReviewers = "finding.reviewers" // reviewers added or removed (State is the finding's status)
-	EventRetest    = "retest.assigned"   // a retest was made for Assignee (notifications only)
-	EventBoard     = "board.posted"      // a message on a lead of the team board (notifications only; no webhook takes it)
+	EventReviewers = "finding.reviewers"   // reviewers added or removed (State is the finding's status)
+	EventRetest    = "retest.assigned"     // a retest was made for Assignee (notifications only)
+	EventBoard     = "board.posted"        // a message on a lead of the team board (notifications only; no webhook takes it)
+	EventHandOver  = "finding.handed_over" // Assignee is the new author (notifications only: finding.updated says it to webhooks)
 	// for webhooks; no notice is made of them
 	EventRetestResult = "finding.retest_result" // a retest finding's result changed (State is the new one)
 	EventMerged       = "finding.merged"        // a finding was merged into this one (Source is the merged one's ID)
@@ -46,6 +47,9 @@ type Event struct {
 	Dir, Fid, Title, Severity, Author string
 	Reviewers                         []string
 	CoAuthors                         []string // usernames, without the author
+	Finders                           []string // who found it, usernames; none when the author alone did
+	// finding.created, finding.updated: those of Finders who were not before
+	Credited []string
 	// finding.status_changed
 	Action, From, To, Reason string
 	// a withdrawal's type (workflow.WithdrawTypes) and the ID it duplicates
@@ -63,14 +67,14 @@ type Event struct {
 	// finding.updated: the reviewers whose sign-off the change voided (the
 	// finding is in verification and they had signed off what it replaced)
 	Voided []string
-	// retest.assigned: the retester
+	// retest.assigned: the retester; finding.handed_over: the new author
 	Assignee string
 	// board.posted: the lead's id (L-001); Text is the message, Title the
 	// lead's title
 	Note string
 	// finding.updated: the parts that changed ("Title", "Severity", "CVSS",
-	// "Details", "Assets", "Classification", "Retest result", section names,
-	// "Attachments")
+	// "Details", "Assets", "Author", "Co-authors", "Found by",
+	// "Classification", "Retest result", section names, "Attachments")
 	Changed []string
 	// chat.posted: the message; ReplyTo is the author of the thread it
 	// answers ("" for a new thread)
@@ -106,7 +110,14 @@ func (s *Store) Emit(e Event) {
 func findingEvent(kind, actor string, ref FindingRef) Event {
 	m := ref.F.Meta
 	return Event{Kind: kind, Actor: actor, Eng: ref.EngID, Dir: ref.Dir, Fid: m.ID, Title: m.Title,
-		Severity: m.Severity, Author: m.Author, CoAuthors: m.CoAuthorNames(), Reviewers: slices.Clone(m.Reviewers)}
+		Severity: m.Severity, Author: m.Author, CoAuthors: m.CoAuthorNames(), Finders: m.FinderNames(), Reviewers: slices.Clone(m.Reviewers)}
+}
+
+// createdEvent is the finding.created event of ref: it credits every finder.
+func createdEvent(actor string, ref FindingRef) Event {
+	e := findingEvent(EventCreated, actor, ref)
+	e.Credited = e.Finders
+	return e
 }
 
 // userEvent is findingEvent for what u did, with the token u acted through

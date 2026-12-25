@@ -1008,7 +1008,7 @@ func TestCtrlEnterButtons(t *testing.T) {
 		return out
 	}
 	b := e.do(t, "dora", "GET", fpath, nil, nil).Body.String()
-	want := map[string]bool{"Send": false, "Reply": false, "Return": false, "Withdraw": false, "Save": false}
+	want := map[string]bool{"Send": false, "Reply": false, "Return": false, "Withdraw": false, "Save": false, "Hand over": false}
 	for _, g := range got(b) {
 		if _, ok := want[g]; !ok {
 			t.Errorf("Control+Enter on %q", g)
@@ -1021,7 +1021,7 @@ func TestCtrlEnterButtons(t *testing.T) {
 		}
 	}
 	// the picker's Save is its Ctrl+S button too, never Assign all
-	if pick := between(b, `class="picker"`, "</form>"); !strings.Contains(pick, `<button class="btn save sm w96" aria-keyshortcuts="Control+S Control+Enter">Save</button>`) {
+	if pick := between(b, `class="picker wide"`, "</form>"); !strings.Contains(pick, `<button class="btn save sm w96" aria-keyshortcuts="Control+S Control+Enter">Save</button>`) {
 		t.Errorf("picker:\n%s", pick)
 	}
 	for name, u := range map[string]string{"section": fpath + "/s/Impact/edit", "details": fpath + "/details/edit", "assets": fpath + "/assets/edit", "cvss": fpath + "/cvss/edit", "refs": fpath + "/refs/edit"} {
@@ -1032,15 +1032,17 @@ func TestCtrlEnterButtons(t *testing.T) {
 	if g := got(toolbarOf(e.do(t, "bob", "GET", "/e/acme", nil, nil).Body.String())); len(g) != 1 || g[0] != "Return" {
 		t.Errorf("bulk bar: %v", g)
 	}
-	// the Checks strip's and the team board's Dismiss reason forms
-	for f, w := range map[string]string{"checks.html": `<button class="btn save sm w120" aria-keyshortcuts="Control+Enter">{{if eq .Level "error"}}`,
-		"team_board.html": `<button class="btn danger sm w112" aria-keyshortcuts="Control+Enter">Dismiss</button>`} {
+	// the Checks strip's and the team board's Dismiss reason forms, and the
+	// board's Make finding with its writer
+	for f, ws := range map[string][]string{"checks.html": {`<button class="btn save sm w120" aria-keyshortcuts="Control+Enter">{{if eq .Level "error"}}`},
+		"team_board.html": {`<button class="btn danger sm w112" aria-keyshortcuts="Control+Enter">Dismiss</button>`, `<button class="btn primary sm w136" aria-keyshortcuts="Control+Enter">Make finding</button>`}} {
 		src, err := templateFS.ReadFile("templates/" + f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(src), w) || strings.Count(string(src), "Control+Enter") != 1 {
-			t.Errorf("%s: Dismiss lacks Control+Enter, or another button has it", f)
+		wantAll(t, f, string(src), ws...)
+		if strings.Count(string(src), "Control+Enter") != len(ws) {
+			t.Errorf("%s: another button has Control+Enter", f)
 		}
 	}
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()

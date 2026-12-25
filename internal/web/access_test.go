@@ -145,7 +145,7 @@ func TestInboxTeamOnly(t *testing.T) {
 func TestReviewersFromTeam(t *testing.T) {
 	e := setup(t)
 	e.addUser(t, config.User{Username: "rev2", Role: "reviewer"})
-	if b := e.do(t, "alice", "GET", fpath+"/workflow", nil, nil).Body.String(); strings.Contains(b, "rev2") {
+	if b := e.do(t, "alice", "GET", fpath+"/workflow", nil, nil).Body.String(); !strings.Contains(b, `name="reviewer"`) || strings.Contains(b, `name="reviewer" value="rev2"`) {
 		t.Fatal("reviewer list offers someone off the team")
 	}
 	if b := e.denied(t, "alice", fpath+"/reviewers", url.Values{"reviewer": {"rev2"}}); !strings.Contains(b, "unknown or ineligible reviewer rev2") {

@@ -10,8 +10,11 @@
   <div class="errslot">{{if .Error}}<p class="error" title="{{.Error}}">{{.Error}}</p>{{end}}</div>
   <div class="newgrid">
     <div class="newmain">
-      <label class="field">Title<input class="bigin" name="title" value="{{.Form.Get "title"}}" required autofocus maxlength="200"
-        hx-get="/e/{{.Eng.ID}}/findings/new/dups" hx-trigger="input changed delay:400ms, load" hx-target="#dups" hx-swap="outerHTML"></label>
+      <div class="titlefound">
+        <label class="field">Title<input class="bigin" name="title" value="{{.Form.Get "title"}}" required autofocus maxlength="200"
+          hx-get="/e/{{.Eng.ID}}/findings/new/dups" hx-trigger="input changed delay:400ms, load" hx-target="#dups" hx-swap="outerHTML"></label>
+        <label class="field">Found by{{$on := .Form.Get "found_by"}}<select name="found_by"><option value="">—</option>{{range .Finders}}<option value="{{.}}"{{if eq . $on}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+      </div>
       {{template "dups_panel" .Dups}}
       <section class="panel tplpick">
         <div class="tplbar flush">

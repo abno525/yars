@@ -40,8 +40,14 @@ func changedParts(old, cur *finding.Finding) []string {
 	if !reflect.DeepEqual(om.Assets, nm.Assets) {
 		out = append(out, "Assets")
 	}
-	if !SameCoAuthors(om.CoAuthors, nm.CoAuthors) {
+	if om.Author != nm.Author {
+		out = append(out, "Author")
+	}
+	if !SameNames(om.CoAuthors, nm.CoAuthors) {
 		out = append(out, "Co-authors")
+	}
+	if !SameNames(om.FoundBy, nm.FoundBy) {
+		out = append(out, "Found by")
 	}
 	if !om.References.Equal(nm.References) {
 		out = append(out, "Classification")
@@ -68,6 +74,12 @@ func updatedEvent(actor string, ref FindingRef, before *finding.Finding, files b
 	ev := findingEvent(EventUpdated, actor, ref)
 	if before != nil {
 		ev.Changed = changedParts(before, ref.F)
+		was := before.Meta.FinderNames()
+		for _, n := range ev.Finders {
+			if !slices.Contains(was, n) {
+				ev.Credited = append(ev.Credited, n)
+			}
+		}
 	}
 	if files {
 		ev.Changed = append(ev.Changed, partAttachments)
@@ -540,7 +552,7 @@ func (s *Store) pushEvents(eng, actor string, ps []pushedFinding) ([]Event, erro
 		ref := FindingRef{EngID: eng, Dir: pf.dir, F: pf.cur}
 		switch {
 		case pf.old == nil && pf.md != 0:
-			evs = append(evs, findingEvent(EventCreated, actor, ref))
+			evs = append(evs, createdEvent(actor, ref))
 		case pf.old != nil && pf.md != 0 || pf.files:
 			ev := updatedEvent(actor, ref, pf.old, pf.files)
 			ev.Voided = pf.voided

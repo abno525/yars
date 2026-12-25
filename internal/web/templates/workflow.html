@@ -1,16 +1,28 @@
 {{define "plus_icon"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>{{end}}
 
-{{/* coauthor_form is under the reviewers', and alone in the simple workflow */}}
-{{define "coauthor_form"}}
-          <form method="post" action="{{.CoAuthorsURL}}">
-            <input type="hidden" name="base" value="{{.CoAuthorsBase}}">
-            <h3>Co-authors</h3>
+{{/* people_forms (a wfPeople) are beside the reviewers', and alone in the simple workflow */}}
+{{define "people_forms"}}{{range $l := .Lists}}
+          <form method="post" action="{{.URL}}">
+            <input type="hidden" name="base" value="{{.Base}}">
+            <h3>{{.Head}}</h3>
             <div class="picklist">
-              {{range .CoAuthors}}<label><input type="checkbox" name="coauthor" value="{{.Name}}"{{if .Checked}} checked{{end}}><span class="name" title="{{.Name}}">{{.Name}}</span></label>{{else}}<span class="muted">—</span>{{end}}
+              {{range .Boxes}}<label><input type="checkbox" name="{{$l.Field}}" value="{{.Name}}"{{if .Checked}} checked{{end}}><span class="name" title="{{.Name}}">{{.Name}}</span></label>{{else}}<span class="muted">—</span>{{end}}
             </div>
             <div class="pickfoot">
               <span class="slot w96"></span>
               <button class="btn save sm w96" aria-keyshortcuts="Control+S Control+Enter">Save</button>
+            </div>
+          </form>{{end}}
+          <form class="handover" method="post" action="{{.HandURL}}">
+            <input type="hidden" name="from" value="{{.From}}">
+            <h3>Hand over</h3>
+            <div class="handto">
+              <label>Writer<select name="to" required{{if not .HandTo}} disabled{{end}}><option value="">—</option>{{range .HandTo}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
+              <label class="check"><input type="checkbox" name="stay" value="1"{{if not .HandTo}} disabled{{end}}><span class="name" title="{{.From}}">{{.From}}</span> stays co-author</label>
+            </div>
+            <div class="pickfoot">
+              <span class="slot w96"></span>
+              <button class="btn primary sm w96" aria-keyshortcuts="Control+Enter"{{if not .HandTo}} disabled{{end}}>Hand over</button>
             </div>
           </form>{{end}}
 
@@ -27,11 +39,11 @@
       {{- if simple}}
       <span class="rl">Author</span>
       <span class="chips">{{with .Author}}<span class="rev author" title="{{.}}"><span class="name">{{.}}</span></span>{{else}}<span class="none">—</span>{{end}}</span>
-      {{if .CanCoAuthors}}
+      {{with .People}}
       <details class="pop coauth">
-        <summary class="btn plus" aria-label="Change co-authors">{{template "plus_icon"}}</summary>
-        <div class="picker">
-          {{- template "coauthor_form" .}}
+        <summary class="btn plus" aria-label="Change writers and finders">{{template "plus_icon"}}</summary>
+        <div class="picker wide">
+          {{- template "people_forms" .}}
         </div>
       </details>
       {{else}}<span class="slot plus"></span>{{end}}
@@ -48,8 +60,8 @@
       {{end}}
       {{if .CanAssign}}
       <details class="pop assign">
-        <summary class="btn plus" aria-label="{{if .CanCoAuthors}}Change reviewers and co-authors{{else}}Change reviewers{{end}}">{{template "plus_icon"}}</summary>
-        <div class="picker">
+        <summary class="btn plus" aria-label="{{if .People}}Change reviewers, writers and finders{{else}}Change reviewers{{end}}">{{template "plus_icon"}}</summary>
+        <div class="picker{{if .People}} wide{{end}}">
           <form method="post" action="{{.ReviewersURL}}">
             <input type="hidden" name="base" value="{{.ReviewersBase}}">
             <h3>Reviewers</h3>
@@ -61,7 +73,7 @@
               <button class="btn save sm w96" aria-keyshortcuts="Control+S Control+Enter">Save</button>
             </div>
           </form>
-          {{- if .CanCoAuthors}}{{template "coauthor_form" .}}{{end}}
+          {{- with .People}}{{template "people_forms" .}}{{end}}
         </div>
       </details>
       {{end}}

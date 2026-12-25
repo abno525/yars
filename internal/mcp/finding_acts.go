@@ -24,6 +24,12 @@ var findingActs = []tool{
 		required: []param{pEng, {"finding", "the finding merged away: its ID (F-002) or directory name"}, {"into", "the finding it goes into: its ID (F-001) or directory name"}},
 		simple:   &toolText{desc: mergeWhat + confirmNote},
 		run:      mergeFinding},
+	{name: "hand_over", action: "edit", destructive: true, serverOnly: true, desc: handOverWhat + " The new author is an enabled account on the engagement's team and no reviewer of the finding; the reviewers stay, their sign-offs are void. The author, a director or a lead of the engagement hands over, in draft or verification.",
+		required: []param{pEng, pFinding, {"to", "username of the new author"}},
+		optional: []param{{"from", "the author as you read it: refused with conflict when it is another one now"}},
+		boolArgs: []param{{"stay", "the old author stays as a co-author"}},
+		simple:   &toolText{desc: handOverWhat + " The new author is an enabled account. Only a draft is handed over."},
+		run:      handOver},
 	{name: "move_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: moveWhat + " The authors who are not on the other engagement's team are named and the move is refused, unless add_team is true. A draft or a finding in verification moves; reviewers and sign-offs stay behind. Only a director or a lead of both engagements moves one, and a token must be valid for both." + confirmNote,
 		required: []param{pEng, pFinding, {"to", "the ID of the engagement it goes to"}},
 		boolArgs: []param{{"add_team", "put its authors on the other engagement's team when they are not"}},
@@ -114,6 +120,9 @@ const (
 // mergeWhat is what merge_finding does, as both workflows word it.
 const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets, its CWE, OWASP and CVE IDs and its attachments (evidence too) are added to the target's, its authors become co-authors of the target, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details. It is refused while a section of the finding has a placeholder of its template, such as {{host}}."
 
+// handOverWhat is what hand_over does, as both workflows word it.
+const handOverWhat = "Give a finding to somebody else to write: they become its author and are told. The old author is named in found_by."
+
 // mayReview refuses a name that is not a reviewer or director account on
 // the engagement's team, or is an author. A name on the list stays, whatever its
 // account may do now, and so does a director author's own sign-off. In the simple workflow, which has no reviewers, it checks
@@ -164,6 +173,22 @@ func addReviewer(s *Server, ctx context.Context, u config.User, a args) (string,
 	return ok(struct {
 		Reviewers []string `json:"reviewers"`
 	}{append([]string{}, ref.F.Meta.Reviewers...)})
+}
+
+func handOver(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	ref, err := s.ref(a)
+	if err != nil {
+		return "", err
+	}
+	if err := a.need("to"); err != nil {
+		return "", err
+	}
+	to := strings.TrimSpace(a.str("to"))
+	stay, _ := a["stay"].(bool)
+	if err := s.Store.HandOver(ref.EngID, ref.Dir, to, strings.TrimSpace(a.str("from")), stay, u); err != nil {
+		return "", err
+	}
+	return okMsg("handed " + ref.F.Meta.ID + " over to " + to)
 }
 
 func mergeFinding(s *Server, ctx context.Context, u config.User, a args) (string, error) {

@@ -1466,7 +1466,9 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	// the website's rules, for the parts that differ from the server's copy
 	ps := fixable(store.FindingProblems(c.Cfg, nf, of)...)
 	// before the return below: an edit that keeps id and author can change them
-	ps = append(ps, c.coAuthorProblems(u, eng, n, c.coAuthorsWere(old, eng, o, of, existed, n.ID))...)
+	credits := c.creditsWere(old, eng, o, of, existed, n.ID)
+	ps = append(ps, c.coAuthorProblems(u, eng, n, credits)...)
+	ps = append(ps, c.finderProblems(u, n, credits)...)
 	ps = append(ps, fixable(templateKeys(nf, of)...)...)
 	ps = append(ps, c.resultProblems(eng, o, n)...)
 	if !existed {
@@ -1521,11 +1523,11 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 	return ps
 }
 
-// coAuthorsWere is the server's version, with its status, that a pushed list of
-// co-authors is compared with: o when the file was there and parsed (of), nil
-// when it did not parse. For a new path it is the finding with the ID id in
-// another folder: a director renames a folder like this. nil: a new finding.
-func (c *Checker) coAuthorsWere(old, eng string, o finding.Meta, of *finding.Finding, existed bool, id string) *finding.Meta {
+// creditsWere is the server's version, with its status, that a pushed list of
+// co-authors or finders is compared with: o when the file was there and parsed
+// (of), nil when it did not parse. For a new path it is the finding with the ID
+// id in another folder: a director renames a folder like this. nil: a new finding.
+func (c *Checker) creditsWere(old, eng string, o finding.Meta, of *finding.Finding, existed bool, id string) *finding.Meta {
 	if of != nil {
 		return &o
 	}
@@ -1556,19 +1558,11 @@ func (c *Checker) coAuthorProblems(u config.User, eng string, n finding.Meta, wa
 	if was != nil {
 		had = was.CoAuthors
 	}
-	if store.SameCoAuthors(n.CoAuthors, had) {
+	if store.SameNames(n.CoAuthors, had) {
 		return nil
 	}
-	const again = " could not be read; push again in a moment"
-	if was != nil {
-		switch {
-		case u.Username != was.Author && !manager(u): // not IsAuthor: a co-author does not choose
-			return fixable("only the author or a director can change co_authors")
-		case was.Status == unreadable:
-			return fixable("the workflow state of " + was.ID + again)
-		case was.Status != "draft" && was.Status != "verification":
-			return fixable("co_authors can only change in draft or verification")
-		}
+	if ps := namesLocked(u, "co_authors", was); ps != nil {
+		return ps
 	}
 	if c.DB == nil || store.CheckCoAuthors(n.Author, n.CoAuthors) != nil {
 		return nil // no name of a list that is too long is looked up
@@ -1604,6 +1598,55 @@ func (c *Checker) coAuthorProblems(u config.User, eng string, n finding.Meta, wa
 			ps = append(ps, fixable("co_authors: "+name+" is not an enabled account on this engagement's team")...)
 		case reviewers[name]:
 			ps = append(ps, fixable("co_authors: "+name+" reviews this finding; remove them as a reviewer first")...)
+		}
+	}
+	return ps
+}
+
+// again ends the refusal for what the database did not answer.
+const again = " could not be read; push again in a moment"
+
+// namesLocked is why u may not change the list under key (co_authors,
+// found_by) of the server's version was; nil when they may, or for a new
+// finding (nil).
+func namesLocked(u config.User, key string, was *finding.Meta) []problem {
+	if was == nil {
+		return nil
+	}
+	switch {
+	case u.Username != was.Author && !manager(u): // not IsAuthor: a co-author does not choose
+		return fixable("only the author or a director can change " + key)
+	case was.Status == unreadable:
+		return fixable("the workflow state of " + was.ID + again)
+	case was.Status != "draft" && was.Status != "verification":
+		return fixable(key + " can only change in draft or verification")
+	}
+	return nil
+}
+
+// finderProblems is coAuthorProblems for found_by. It gives no rights, so a new
+// name is any enabled account.
+func (c *Checker) finderProblems(u config.User, n finding.Meta, was *finding.Meta) []problem {
+	var had []string
+	if was != nil {
+		had = was.FoundBy
+	}
+	if store.SameNames(n.FoundBy, had) {
+		return nil
+	}
+	if ps := namesLocked(u, "found_by", was); ps != nil {
+		return ps
+	}
+	if c.DB == nil || store.CheckFinders(n.FoundBy) != nil {
+		return nil
+	}
+	var ps []problem
+	for _, name := range n.FoundBy {
+		if slices.Contains(had, name) {
+			continue
+		}
+		if x, ok := c.user(name); !ok || x.Disabled {
+			ps = append(ps, fixable("found_by: "+name+" is not an enabled account")...)
 		}
 	}
 	return ps

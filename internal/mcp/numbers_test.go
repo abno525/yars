@@ -125,7 +125,7 @@ var wantHints = map[string]hint{
 	"lint_finding": {openWorld: true}, "start_check": {openWorld: true},
 	// they replace what is there
 	"update_section": {destructive: true}, "set_field": {destructive: true}, "transition": {destructive: true},
-	"merge_finding": {destructive: true}, "move_finding": {destructive: true}, "update_report_section": {destructive: true}, "update_coverage": {destructive: true}, "update_scope": {destructive: true},
+	"merge_finding": {destructive: true}, "move_finding": {destructive: true}, "hand_over": {destructive: true}, "update_report_section": {destructive: true}, "update_coverage": {destructive: true}, "update_scope": {destructive: true},
 	"set_lead_state": {destructive: true}, "set_lead_severity": {destructive: true}, "edit_lead": {destructive: true},
 	"take_scan_issues": {destructive: true}, // with template: the pick there is
 	"fix_checks":       {destructive: true, openWorld: true},

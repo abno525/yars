@@ -284,16 +284,38 @@ func TestMergeCoAuthors(t *testing.T) {
 	})
 }
 
-// Co-authors are each finding's own: one made from a template that a push gave
-// the key has none.
+// Co-authors and finders are each finding's own: one made from a template that a
+// push gave the keys has none.
 func TestTemplateTakesNoCoAuthors(t *testing.T) {
-	raw := []byte("---\ntitle: HSTS\nco_authors: [eve]\nseverity: low\n---\n\n## Description\n\nText.\n")
+	raw := []byte("---\ntitle: HSTS\nco_authors: [eve]\nfound_by: [eve]\nseverity: low\n---\n\n## Description\n\nText.\n")
 	f, err := FromTemplate(raw, "hsts", "", "F-001", "HSTS", "alice", Engagement{}, TemplateFill{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := f.Meta; len(m.CoAuthors) != 0 || m.Author != "alice" || strings.Contains(string(f.Bytes()), "co_authors") {
+	if m := f.Meta; len(m.CoAuthors) != 0 || m.Author != "alice" || strings.Contains(string(f.Bytes()), "co_authors") || strings.Contains(string(f.Bytes()), "found_by") {
 		t.Errorf("co-authors:\n%s", f.Bytes())
+	}
+}
+
+// The copies of a retest keep who found them. With a retester as the author the
+// first author is named as the finder, when nobody else is.
+func TestRetestFinders(t *testing.T) {
+	for i, c := range []struct {
+		had      []string
+		retester string
+		want     []string
+	}{{nil, "", nil}, {nil, "carol", []string{"alice"}}, {[]string{"eve"}, "", []string{"eve"}}, {[]string{"eve"}, "carol", []string{"eve"}}, {nil, "alice", nil}} {
+		s, fd := completed(t)
+		accounts(t, s, []config.User{uAlice, uCarol})
+		if c.had != nil {
+			withFinders(t, s, fd, c.had...)
+		}
+		if err := s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, eng, []string{fd}, c.retester, uDora); err != nil {
+			t.Fatal(i, err)
+		}
+		if ref, err := s.Finding("rt", fd); err != nil || !slices.Equal(ref.F.Meta.FinderNames(), c.want) {
+			t.Errorf("found by %q, retester %q: %q %v, want %q", c.had, c.retester, ref.F.Meta.FoundBy, err, c.want)
+		}
 	}
 }
 

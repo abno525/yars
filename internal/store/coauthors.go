@@ -2,7 +2,6 @@ package store
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
@@ -11,9 +10,7 @@ import (
 
 // CoAuthorsHash is the base of a finding's co-author list (as ReviewersHash):
 // the same for the same names in any order.
-func CoAuthorsHash(m finding.Meta) string {
-	return BodyHash(strings.Join(slices.Compact(slices.Sorted(slices.Values(m.CoAuthors))), "\x00"))
-}
+func CoAuthorsHash(m finding.Meta) string { return namesHash(m.CoAuthors) }
 
 // SetCoAuthors replaces the co-authors as u, who chose them on a page that
 // showed the list with base (CoAuthorsHash; "": not checked), in one commit.
@@ -34,27 +31,17 @@ func (s *Store) SetCoAuthors(engID, dir, base string, names []string, u config.U
 		if base != "" && base != CoAuthorsHash(m) {
 			return "", &workflow.Denied{Reason: "the co-authors changed since you opened the page; choose again", Err: ErrConflict}
 		}
-		var list []string
-		for _, n := range names {
-			if n = strings.TrimSpace(n); n != "" {
-				list = append(list, n)
-			}
-		}
-		slices.Sort(list)
-		if SameCoAuthors(list, m.CoAuthors) {
+		list := cleanNames(names)
+		if SameNames(list, m.CoAuthors) {
 			return "", errNothingToWrite // the file keeps its order, and the sign-offs count
 		}
 		if err := CheckCoAuthors(m.Author, list); err != nil {
-			return "", &workflow.Denied{Reason: strings.TrimPrefix(err.Error(), ErrInvalidValue.Error()+": "), Err: ErrInvalidValue}
+			return "", deniedValue(err)
 		}
 		if err := s.checkNewCoAuthors(engID, m, list); err != nil {
 			return "", err
 		}
-		var v any // nil takes the key away
-		if len(list) > 0 {
-			v = list
-		}
-		return "co-authors", f.SetMeta("co_authors", v)
+		return "co-authors", setNames(f, "co_authors", list)
 	})
 }
 

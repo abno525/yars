@@ -13,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // The team board: an engagement's notes ("leads") and their analysis
@@ -333,9 +334,29 @@ func (s *Store) LeadOf(eng, fid string) (string, error) {
 // one) and its likely severity, in one commit. The note then links to the
 // finding and is read only. A claim makes sure only one finding is made. A lead
 // of a scan issue gives every asset of the issue, which then is the finding's.
+// Whoever wrote the note found it (found_by), unless a scanner did.
 func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, error) {
+	return s.MakeFindingFor(eng, num, "", u)
+}
+
+// MakeFindingFor is MakeFinding with writer, an enabled account on the team, as
+// the finding's author ("" is u). They are told.
+func (s *Store) MakeFindingFor(eng string, num int, writer string, u config.User) (FindingRef, error) {
 	if err := s.board(eng); err != nil {
 		return FindingRef{}, err
+	}
+	if writer = strings.TrimSpace(writer); writer == "" {
+		writer = u.Username
+	}
+	if writer != u.Username {
+		err := s.checkNewCoAuthors(eng, finding.Meta{}, []string{writer})
+		var d *workflow.Denied
+		if errors.As(err, &d) {
+			return FindingRef{}, fieldErr("writer", d.Reason)
+		}
+		if err != nil {
+			return FindingRef{}, err
+		}
 	}
 	// before the note's state, which cannot be changed there; the claim
 	// checks it again in its transaction
@@ -372,7 +393,7 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 		s.db.UnclaimNote(eng, num)
 		return FindingRef{}, boardErr(err)
 	}
-	ref, err := s.findingOfNote(n, len(scanned) > 0, u)
+	ref, err := s.findingOfNote(n, len(scanned) > 0, writer, u)
 	if err != nil {
 		s.db.UnclaimNote(eng, num)
 		return FindingRef{}, err
@@ -388,6 +409,9 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 	}
 	// without the link too: the lead is claimed, so read only by now
 	s.notify(Change{Eng: eng, Kind: ChangeBoard})
+	if writer != u.Username {
+		s.tellHandedOver(ref, u)
+	}
 	return ref, err
 }
 
@@ -403,8 +427,8 @@ func noteAsset(host string) []finding.Asset {
 }
 
 // findingOfNote makes the finding of a note; scanned: the note is a scan
-// issue's lead.
-func (s *Store) findingOfNote(n Note, scanned bool, u config.User) (FindingRef, error) {
+// issue's lead. writer is its author, u who makes it.
+func (s *Store) findingOfNote(n Note, scanned bool, writer string, u config.User) (FindingRef, error) {
 	msgs, _, err := s.db.NoteMessages(n.Eng, n.Num, 2)
 	if err != nil {
 		return FindingRef{}, err
@@ -430,10 +454,14 @@ func (s *Store) findingOfNote(n Note, scanned bool, u config.User) (FindingRef, 
 	if assets, err = CleanAssets(assets); err != nil {
 		return FindingRef{}, err
 	}
-	a := AuthorOf(u)
 	title := CleanTitle(n.Title)
-	return s.createFinding(n.Eng, title, a, func(id string) (*finding.Finding, error) {
-		f := finding.New(id, title, a.Name, sections)
+	return s.createFinding(n.Eng, title, AuthorOf(u), func(id string) (*finding.Finding, error) {
+		f := finding.New(id, title, writer, sections)
+		if !scanned && n.Author != writer && finding.ValidName(n.Author) {
+			if err := setNames(f, "found_by", []string{n.Author}); err != nil {
+				return nil, err
+			}
+		}
 		if len(sections) > 0 {
 			f.SetSection(sec, text+"\n")
 		}

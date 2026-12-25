@@ -106,6 +106,19 @@ func TestDocCoAuthors(t *testing.T) {
 	}
 }
 
+func TestDocFoundBy(t *testing.T) {
+	const want = `"author":"alice","found_by":["eve","alice"],"reviewers":null`
+	if got := refDoc(t, "found_by: [eve, the team, alice]\n"); !strings.Contains(got, want) {
+		t.Errorf("%s\nwant %s", got, want)
+	}
+	none := refDoc(t, "")
+	for _, key := range []string{"found_by: []\n", "found_by: {a: b}\n", "found_by: alice\n"} {
+		if got := refDoc(t, key); got != none {
+			t.Errorf("%q:\n%s\nwant:\n%s", key, got, none)
+		}
+	}
+}
+
 // Scripts get why a severity differs from the CVSS rating. Without a reason
 // the JSON has no such key: kept script results are found by this JSON, and
 // those of findings without one stay good.

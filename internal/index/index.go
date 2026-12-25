@@ -52,6 +52,9 @@ type Row struct {
 	Sections []string
 	// CoAuthors are usernames, without the author (finding.CoAuthorNames).
 	CoAuthors []string
+	// Finders are usernames; none when the author alone found it
+	// (finding.FinderNames).
+	Finders []string
 	// Meta is the full front matter with workflow state, for workflow
 	// classification. Shared between copies of the row: read only.
 	Meta  *finding.Meta
@@ -113,7 +116,7 @@ func rowOf(engID string, ref store.FindingRef, msgs []chat.Message, clone bool) 
 	m := ref.F.Meta
 	txt, sc := scoreOf(m.CVSS)
 	r := Row{EngID: engID, Dir: ref.Dir, ID: m.ID, Title: m.Title, Status: m.Status, Shown: workflow.Shown(m),
-		Severity: store.SeverityOf(m), Author: m.Author, CoAuthors: m.CoAuthorNames(), Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
+		Severity: store.SeverityOf(m), Author: m.Author, CoAuthors: m.CoAuthorNames(), Finders: m.FinderNames(), Reviewers: m.Reviewers, Hash: ref.Hash, Full: ref.Full, Modified: ref.Modified,
 		Score: txt, score: sc, Meta: &m, tgrams: Trigrams(m.Title), agrams: assetGrams(m.Assets), hay: hayOf(m), body: bodyOf(ref.F)}
 	if r.IsRetest = m.Retest != nil; r.IsRetest || clone {
 		r.RetestResult = m.Result()
@@ -166,11 +169,12 @@ func chatFields(r *Row, msgs []chat.Message) {
 // Shown leave out withdrawn findings) and sorts by
 // id|title|status|severity|author (default id). Status matches the stored
 // status, Shown the state the UI shows (signed off apart from verification),
-// Author the author or a co-author.
+// Author the author or a co-author, Finder who found it (the author when nobody
+// is named).
 type Query struct {
-	EngID, Status, Shown, Severity, Author string
-	Sort                                   string
-	Desc                                   bool
+	EngID, Status, Shown, Severity, Author, Finder string
+	Sort                                           string
+	Desc                                           bool
 	// Visible limits the rows to these engagements (a user's teams); nil
 	// means every engagement.
 	Visible map[string]bool
@@ -706,7 +710,7 @@ func (ix *Index) Rows(q Query) ([]Row, error) {
 		status := r.Status == q.Status || (q.Status == "" && (q.Shown != "" || workflow.Active(r.Status)))
 		status = status && (q.Shown == "" || r.Shown == q.Shown)
 		return (status || q.Keep[r.Dir]) && (q.Severity == "" || r.Severity == q.Severity) &&
-			(q.Author == "" || r.IsAuthor(q.Author)) && (text == "" || strings.Contains(r.hay, text))
+			(q.Author == "" || r.IsAuthor(q.Author)) && (q.Finder == "" || r.Meta.IsFinder(q.Finder)) && (text == "" || strings.Contains(r.hay, text))
 	}
 	var out []Row
 	ix.mu.RLock()

@@ -54,7 +54,20 @@ co_authors: [pen2, pen3]
 
 A co-author has the author's rights and cannot review the finding. The author and directors choose them, while the finding is in draft or verification.
 
-Archiving an engagement commits that copy, `workflow.yaml`. It names the workflow, and who archived the engagement and when. For each finding it has the ID, title, status and author, the co-authors (`co_authors`), who signed it off, and who approved it, withdrew it (as what type, and for a duplicate which finding it repeats) or dismissed a check result (with the rule's ID and level), and when. In a retest it also has the source engagement and finding folder, and the result. A finding that YARS cannot read is there with its folder's name only. The file holds no chat and no reasons. YARS does not read the file, and a push cannot change it.
+`found_by` names who found it, when that is not the author alone. It is a list of up to 8 usernames too:
+
+```yaml
+author: pen2
+found_by: [pen1]
+```
+
+It gives no rights: a finder can review the finding. The same people change it as `co_authors`. A new name is an enabled account, on the team or not. Somebody off the team gets no access and no notice.
+
+**Hand over** in the workflow bar makes somebody else the author, in draft or verification. The old author goes into `found_by`. A push cannot change the author.
+
+A change of the author, `co_authors` or `found_by` voids the finding's sign-offs, as every edit does.
+
+Archiving an engagement commits that copy, `workflow.yaml`. It names the workflow, and who archived the engagement and when. For each finding it has the ID, title, status and author, the co-authors (`co_authors`), who found it (`found_by`), who signed it off, and who approved it, withdrew it (as what type, and for a duplicate which finding it repeats) or dismissed a check result (with the rule's ID and level), and when. In a retest it also has the source engagement and finding folder, and the result. A finding that YARS cannot read is there with its folder's name only. The file holds no chat and no reasons. YARS does not read the file, and a push cannot change it.
 
 Reopening the engagement deletes the file with a commit; the history keeps it, and YARS cannot purge it there. An engagement archived before 1.1 has no file: reopen it and archive it again.
 
@@ -227,6 +240,8 @@ The cover of a report has a Testers line. A director or a lead of the engagement
 | a retest without the key | All authors |
 
 The authors are those of the engagement's findings that are not withdrawn, also of findings the report does not have. A co-author counts as an author, but on the server a name in `co_authors` that no account has or had is left out. The names are those of the accounts.
+
+Without the key the cover also names everybody in the `found_by` of these findings, whatever their role. In a retest, the finders of the findings copied into it are left out: they tested its source.
 
 ### Pictures of the report sections
 
@@ -412,7 +427,7 @@ A 1.0 server answers `this server cannot reserve numbers`.
 
 ## Push rules
 
-Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding (its `co_authors` too), an evidence pointer, a report section, the order of the findings, the targets, the test coverage or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
+Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding (its `co_authors` and `found_by` too), an evidence pointer, a report section, the order of the findings, the targets, the test coverage or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
 
 Some rules hold for every commit, since history keeps each one:
 
@@ -506,6 +521,9 @@ In an engagement's repository a lead of that engagement counts as a director, wh
 | `…/finding.md: co_authors: eve is not an enabled account on this engagement's team` | A name added to the list | correct the name · a director or a lead adds the account to the team |
 | `…/finding.md: co_authors: bob reviews this finding; remove them as a reviewer first` | Nobody reviews their own finding | take the name out · remove the reviewer on the finding's page |
 | `…/finding.md: co_authors names the author` · `co_authors takes at most 8 names` · `co_authors: "…" is not a username` · `co_authors names pen2 twice` | A list the website would not write | correct the list |
+| `…/finding.md: only the author or a director can change found_by` · `found_by can only change in draft or verification` | As for `co_authors` | put the list back, or ask the author |
+| `…/finding.md: found_by: eve is not an enabled account` | A name added to the list | correct the name |
+| `…/finding.md: found_by takes at most 8 names` · `found_by: "…" is not a username` · `found_by names pen2 twice` | A list the website would not write | correct the list |
 | `…/x.md: a template takes no co_authors; remove it` | The author of a finding made from a template is who makes it | delete the `co_authors` key |
 | `…/finding.md: unknown severity …` | Not in `severities` | one of the configured severities |
 | `.yars/…: only a director can change .yars` | Exporters or templates, not a director | ask a director · change a template on the website (**Templates**) |

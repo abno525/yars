@@ -118,7 +118,7 @@ func (s *Store) createFinding(engID, title string, a gitrepo.Author, build func(
 		return ref, err
 	}
 	// told once the engagement lock is released: subscribers may read it
-	ev := findingEvent(EventCreated, a.Name, ref)
+	ev := createdEvent(a.Name, ref)
 	ev.Token = a.Token
 	s.Emit(ev)
 	return ref, nil

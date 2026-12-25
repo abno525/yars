@@ -16,6 +16,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // routesEdit registers write routes. New findings exist only under /e/{eng}/.
@@ -276,12 +277,20 @@ func (s *Server) newFindingForm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	p.Finders = s.othersEnabled(p.Eng.ID, p.User)
 	q := r.URL.Query()
 	if p.Tpl, err = s.pickerView(p.Eng.ID, q.Get("q"), q.Get("t"), q.Get("mode")); err != nil {
 		s.fail(w, err)
 		return
 	}
 	s.render(w, "new_finding.html", p)
+}
+
+// othersEnabled are the enabled accounts but u's: who can have found a finding
+// that u writes.
+func (s *Server) othersEnabled(eng string, u config.User) []string {
+	all, _ := s.enabledNames(eng)
+	return slices.DeleteFunc(all, func(n string) bool { return n == u.Username })
 }
 
 // newFinding creates a blank finding, or one from the picked template.
@@ -297,7 +306,7 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 	title := store.CleanTitle(r.FormValue("title"))
 	mode, tpl := r.FormValue("mode"), r.FormValue("template")
 	refused := func(status int, msg string) {
-		p.Error = msg
+		p.Error, p.Finders = msg, s.othersEnabled(eng, p.User)
 		if p.Tpl, err = s.pickerView(eng, r.FormValue("q"), tpl, mode); err != nil {
 			s.fail(w, err)
 			return
@@ -319,7 +328,7 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	var ref store.FindingRef
 	if mode == "template" && tpl != "" {
-		ref, err = s.Store.CreateFindingFilled(eng, title, tpl, store.TemplateFill{Host: r.FormValue("host"), URL: r.FormValue("url")}, author(p.User))
+		ref, err = s.Store.CreateFindingFound(eng, title, tpl, store.TemplateFill{Host: r.FormValue("host"), URL: r.FormValue("url")}, r.PostForm["found_by"], author(p.User))
 		for _, no := range []error{store.ErrInvalidValue, store.ErrInvalidBody} {
 			if errors.Is(err, no) { // what was typed does not fit
 				bad(strings.TrimPrefix(err.Error(), no.Error()+": "))
@@ -333,7 +342,12 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		ref, err = s.Store.CreateFinding(eng, title, author(p.User))
+		ref, err = s.Store.CreateFindingFound(eng, title, "", store.TemplateFill{}, r.PostForm["found_by"], author(p.User))
+	}
+	var denied *workflow.Denied
+	if errors.As(err, &denied) { // a finder who has no account any more
+		bad(denied.Reason)
+		return
 	}
 	if errors.Is(err, store.ErrArchived) { // while the form was open: what was typed stays on it
 		refused(http.StatusForbidden, store.ErrArchived.Error())

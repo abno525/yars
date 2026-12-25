@@ -58,8 +58,9 @@ func TestTestersCoAuthors(t *testing.T) {
 	in := input(t)
 	in.Findings[0].Meta.CoAuthors = finding.Names{"eve", "the team", "bob"}
 	in.Findings[1].Meta.Author, in.Findings[1].Meta.CoAuthors = "eve", finding.Names{"alice"}
+	in.Findings[1].Meta.FoundBy = finding.Names{"zoe", "the scanner"}
 	for where, x := range map[string]string{"report": Report(in), "preview": Preview(in)} {
-		if got := testersCell(t, x); got != "alice, bob, eve" {
+		if got := testersCell(t, x); got != "alice, bob, eve, zoe" {
 			t.Errorf("%s: %q", where, got)
 		}
 	}
@@ -71,9 +72,12 @@ func TestTestersCoAuthors(t *testing.T) {
 	if _, has := findingIn(t, doc, "F-003")["co_authors"]; has {
 		t.Error("JSON: a key without co-authors")
 	}
+	if got, _ := findingIn(t, doc, in.Findings[1].Meta.ID)["found_by"].([]any); len(got) != 1 || got[0] != "zoe" {
+		t.Errorf("JSON: found by %v", got)
+	}
 	for _, id := range []string{"csv", "sarif"} {
-		if b := string(dataOf(t, id, in).Data); strings.Contains(b, "bob") {
-			t.Errorf("%s names a co-author:\n%s", id, b)
+		if b := string(dataOf(t, id, in).Data); strings.Contains(b, "bob") || strings.Contains(b, "zoe") {
+			t.Errorf("%s names a co-author or a finder:\n%s", id, b)
 		}
 	}
 }

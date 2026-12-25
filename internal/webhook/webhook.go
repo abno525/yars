@@ -296,6 +296,7 @@ type findingJSON struct {
 	Severity  string   `json:"severity,omitempty"`
 	Author    string   `json:"author"`
 	CoAuthors []string `json:"co_authors,omitempty"`
+	FoundBy   []string `json:"found_by,omitempty"`
 }
 
 type messageJSON struct {
@@ -408,7 +409,7 @@ func (s *Service) build(e store.Event) payload {
 	p := payload{ID: newEventID(), Event: e.Kind, At: e.At.UTC().Format(time.RFC3339), Actor: e.Actor, Engagement: e.Eng}
 	p.URL = p.page(base)
 	if e.Fid != "" {
-		p.Finding = &findingJSON{ID: e.Fid, Dir: e.Dir, Title: e.Title, Severity: e.Severity, Author: e.Author, CoAuthors: e.CoAuthors}
+		p.Finding = &findingJSON{ID: e.Fid, Dir: e.Dir, Title: e.Title, Severity: e.Severity, Author: e.Author, CoAuthors: e.CoAuthors, FoundBy: e.Finders}
 		if e.Kind != store.EventDeleted {
 			p.URL = base + "/e/" + e.Eng + "/f/" + store.ShortID(e.Dir)
 		}

@@ -50,6 +50,9 @@ const (
 	Withdrawn  = "withdrawn"  // a finding I wrote or review was withdrawn
 	Reported   = "reported"   // a finding I wrote or review was marked reported
 	Retest     = "retest"     // a retest was made for me
+	// these two came with migration 056 (db.HandOverNoticeKeys)
+	HandedOver = "handed_over" // a finding became mine to write
+	Credited   = "credited"    // a finding says that I found it
 )
 
 // Event is one choosable notification event.
@@ -58,8 +61,8 @@ type Event struct{ Key, Label string }
 // Events in the order the settings list them.
 var Events = []Event{{Returned, "Returned to me"}, {Review, "Review requested"}, {TakenBack, "Taken back"}, {Unassigned, "Unassigned"},
 	{Reply, "Reply in my thread"}, {Thread, "New thread"}, {SignedOff, "Signed off"}, {Approved, "Approved"}, {Reverted, "Reverted"},
-	{Withdrawn, "Withdrawn"}, {Reported, "Reported"}, {Mentioned, "Mentioned"}, {Check, "Check finished"}, {Retest, "Retest assigned"},
-	{Token, "Token expiring"}}
+	{Withdrawn, "Withdrawn"}, {Reported, "Reported"}, {HandedOver, "Handed to me"}, {Credited, "Credited"}, {Mentioned, "Mentioned"},
+	{Check, "Check finished"}, {Retest, "Retest assigned"}, {Token, "Token expiring"}}
 
 // Webhook is the admins' notice that a webhook was switched off after failed
 // deliveries. Nobody chooses it away: it is always in app, never mailed, and
@@ -157,8 +160,8 @@ func (n *Notifier) OwnDirector(name string) {
 // Returned to me, Review requested, Taken back, Unassigned or Signed off;
 // Approved is what Complete tells the author.
 var simpleEvents = []Event{{Reply, "Reply in my thread"}, {Thread, "New thread"}, {Approved, "Completed"}, {Reverted, "Reverted"},
-	{Withdrawn, "Withdrawn"}, {Reported, "Reported"}, {Mentioned, "Mentioned"}, {Check, "Check finished"}, {Retest, "Retest assigned"},
-	{Token, "Token expiring"}}
+	{Withdrawn, "Withdrawn"}, {Reported, "Reported"}, {HandedOver, "Handed to me"}, {Credited, "Credited"}, {Mentioned, "Mentioned"},
+	{Check, "Check finished"}, {Retest, "Retest assigned"}, {Token, "Token expiring"}}
 
 // EventsFor is the events the settings list in the standard workflow
 // (Events) or the simple one.
@@ -585,6 +588,15 @@ func recipients(e store.Event) map[string]string {
 		for _, u := range e.Voided {
 			add(u, Review)
 		}
+		for _, u := range e.Credited {
+			add(u, Credited)
+		}
+	case store.EventCreated:
+		for _, u := range e.Credited {
+			add(u, Credited)
+		}
+	case store.EventHandOver:
+		add(e.Assignee, HandedOver)
 	case store.EventStatus:
 		switch e.Action {
 		case "submit":
@@ -598,6 +610,9 @@ func recipients(e store.Event) map[string]string {
 		case "approve", "complete":
 			// complete is the simple workflow's approval
 			authors(Approved)
+			for _, u := range e.Finders {
+				add(u, Approved)
+			}
 		case "take_back":
 			// it left their queue, and any sign-off they gave is gone
 			for _, u := range e.Reviewers {
@@ -646,7 +661,9 @@ func text(e store.Event) string {
 	case store.EventStatus:
 		return e.Reason
 	case store.EventUpdated:
-		return "sign-off voided"
+		if len(e.Voided) > 0 {
+			return "sign-off voided"
+		}
 	case store.EventChat, store.EventBoard:
 		t := strings.Join(strings.Fields(e.Text), " ")
 		if r := []rune(t); len(r) > 200 {

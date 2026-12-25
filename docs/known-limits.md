@@ -59,6 +59,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A director may sign off their own finding, and a second director may then approve on that sign-off alone | The approver is someone other than the author. No third person is required. The sign-off of one author does not count for another. |
 | Taking the role Reviewer or Lead away leaves the account's sign-offs and its place as a reviewer | An assigned reviewer signs off whatever the role is now, as after `yars role`. Take the reviewer off the finding. |
 | A co-author taken off the list can review | The change is in the finding's history. |
+| An author who handed the finding over can review it | As above. A director still approves. |
 | An Approve can land while an attachment upload is being committed | The approval then stands for a file the director did not see; the upload, in verification, drops sign-offs. |
 | The bulk bars (the inbox's and the findings list's) sign off and approve without a viewed version | Their rows show no finding text to have read. |
 | The Inbox's bulk bar cannot withdraw findings as duplicates | The Inbox holds findings of several engagements, and a duplicate repeats one of its own. The findings list's bulk bar and the finding's page can. |
@@ -160,7 +161,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The preview has no page numbers, and no page break within a finding | A page of it is as long as what it holds. The PDF breaks it and numbers the pages. The fonts differ when the server has no IBM Plex for the PDF. |
 | YARS comes with no language but English | Push a file with the words of another one ([git.md](git.md#languages)). There is no page to write it. |
 | A CSV holds no section text | Use JSON or SARIF for the full text ([exporters.md](exporters.md#data-formats)). |
-| The JSON names the author, the co-authors and the reviewers and holds the notes of the assets | The CSV and the SARIF do not. Read it before it goes to a client. |
+| The JSON names the author, the co-authors, the finders and the reviewers and holds the notes of the assets | The CSV and the SARIF do not. Read it before it goes to a client. |
 | A data file names attached files and does not hold them | The Full ZIP has them ([exporters.md](exporters.md#attached-files)). |
 | Jira, script and data destinations and the website are in English | The language and the date format of a brand are for its reports, the HTML downloads and Confluence. |
 | A date in a report is digits only | No format has the name of a month. |
@@ -195,7 +196,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A notice's mail can come up to a minute late | An account's notices within a minute are joined into one mail. |
 | `smtp.link_only` changes mail only | The Notifications page, the Inbox and MCP's `list_notifications` keep the title and the text. A webhook keeps them unless it is set to Metadata. A link-only mail of a notice taken by email only links to its page, whose address names the engagement ID. |
 | Mail without TLS goes only to a relay on the same machine | `smtp.plain_local_relay` refuses any other host. A relay on another host needs STARTTLS or port 465 ([config.md](config.md)). |
-| A Metadata payload still names accounts, engagement IDs and section names | `actor`, `author`, `co_authors`, `engagement`, `changed` and `message.section` stay. Where an ID would name a client, choose one that does not. |
+| A Metadata payload still names accounts, engagement IDs and section names | `actor`, `author`, `co_authors`, `found_by`, `engagement`, `changed` and `message.section` stay. Where an ID would name a client, choose one that does not. |
 
 ## Redaction
 

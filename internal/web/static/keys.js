@@ -210,7 +210,7 @@ function yarsPress(el) {
   if (el.tagName === 'SUMMARY') {
     el.click();
     var box = el.parentNode;
-    var f = box && box.open ? box.querySelector('input:not([type=hidden]), textarea') : null;
+    var f = box && box.open ? box.querySelector('input:not([type=hidden]), textarea, select') : null;
     if (f) f.focus();
     return;
   }

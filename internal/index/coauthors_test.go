@@ -23,6 +23,9 @@ func TestAuthorFilterCoAuthor(t *testing.T) {
 	if err := f.F.SetMeta("co_authors", []string{"eve", "the team"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.F.SetMeta("found_by", []string{"bob", "the scanner"}); err != nil {
+		t.Fatal(err)
+	}
 	rel := filepath.Join("findings", f.Dir, "finding.md")
 	if err := os.WriteFile(filepath.Join(er.Dir, rel), f.F.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
@@ -37,8 +40,15 @@ func TestAuthorFilterCoAuthor(t *testing.T) {
 			t.Errorf("%s: %q %v, want %q", author, titles(rows), err, want)
 		}
 	}
+	// who found it: the named finder, else the author
+	for finder, want := range map[string]string{"alice": "A,C", "bob": "B", "eve": "", "the scanner": ""} {
+		rows, err := ix.Rows(Query{EngID: "acme", Finder: finder})
+		if err != nil || titles(rows) != want {
+			t.Errorf("found by %s: %q %v, want %q", finder, titles(rows), err, want)
+		}
+	}
 	rows, _ := ix.Rows(Query{EngID: "acme", Author: "eve"})
-	if len(rows) != 1 || rows[0].Author != "alice" || !slices.Equal(rows[0].CoAuthors, []string{"eve"}) {
+	if len(rows) != 1 || rows[0].Author != "alice" || !slices.Equal(rows[0].CoAuthors, []string{"eve"}) || !slices.Equal(rows[0].Finders, []string{"bob"}) {
 		t.Errorf("rows %+v", rows)
 	}
 }

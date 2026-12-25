@@ -243,14 +243,17 @@ type page struct {
 	engsErr       error  // the index did not give Engagements: a page that lists them fails with it
 	inboxErr      error  // Inbox could not be read: a page made of it fails with it
 	Rows          []index.Row
-	Offset        int    // first row shown (board pages after the first)
-	MoreN         int    // how many rows Load more adds
-	MoreURL       string // the next board page ("" = no more)
-	TabTitle      string // the browser tab's title before " · YARS" ("" = the engagement's name)
-	ListURL       string // the board as filtered and sorted now (live refresh)
-	LiveURL       string // the board's event stream ("" = no live refresh)
-	Q             string // the board's search
-	SearchURL     string // the board as filtered and sorted now, without q (the box supplies it)
+	Offset        int      // first row shown (board pages after the first)
+	MoreN         int      // how many rows Load more adds
+	MoreURL       string   // the next board page ("" = no more)
+	TabTitle      string   // the browser tab's title before " · YARS" ("" = the engagement's name)
+	ListURL       string   // the board as filtered and sorted now (live refresh)
+	LiveURL       string   // the board's event stream ("" = no live refresh)
+	Q             string   // the board's search
+	SearchURL     string   // the board as filtered and sorted now, without q (the box supplies it)
+	Finder        string   // the findings list: only what this person found
+	FinderURL     string   // the list without that filter (the select supplies it)
+	Finders       []string // who can be chosen there, and on the New finding form
 	StatusFilters []link
 	Bulk          bulkBar           // the board: bulk state change
 	Summary       index.Summary     // the board: counts by status and severity, progress
@@ -1016,9 +1019,10 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	// the search, trimmed and cut, travels in every link as it is used
 	text := searchText(q.Get("q"))
 	setOrDel(q, "q", text)
+	setOrDel(q, "found_by", q.Get("found_by")) // the select sends an empty one for everybody
 	// the status filter is the shown state: signed off apart from verification
 	query := index.Query{EngID: eng, Shown: q.Get("status"), Severity: q.Get("severity"),
-		Author: q.Get("author"), Sort: q.Get("sort"), Desc: q.Get("desc") == "1", Keep: keep, Text: text}
+		Author: q.Get("author"), Finder: q.Get("found_by"), Sort: q.Get("sort"), Desc: q.Get("desc") == "1", Keep: keep, Text: text}
 	rows, err := s.Index.Rows(query)
 	if err != nil {
 		return nil, err
@@ -1047,6 +1051,10 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 	p.Rows, p.Offset, p.MoreN = rows[off:end], off, min(s.pageSize, len(rows)-end)
 	p.ListURL = mk(func(url.Values) {})
 	p.Q, p.SearchURL = text, mk(func(v url.Values) { v.Del("q") })
+	p.Finder, p.FinderURL = query.Finder, mk(func(v url.Values) { v.Del("found_by") })
+	if p.Finders, err = s.findersOf(eng, query.Finder); err != nil {
+		return nil, err
+	}
 	p.LiveURL = "/events?" + url.Values{"eng": {eng}}.Encode()
 	// the Retest column is decided from the whole engagement, not the rows
 	// here, so that a filter and the live refresh have it too
@@ -1123,6 +1131,28 @@ func (s *Server) engPage(r *http.Request, eng string, keep map[string]bool) (*pa
 		p.Bulk = s.bulkBarFor(p.User, eng, v.Encode(), p.Rows)
 	}
 	return p, nil
+}
+
+// findersOf are the people who found eng's findings, withdrawn ones too, and
+// chosen, the one the list is filtered by, who may have found nothing.
+func (s *Server) findersOf(eng, chosen string) ([]string, error) {
+	var out []string
+	for _, status := range []string{"", workflow.Withdrawn} {
+		rows, err := s.Index.Rows(index.Query{EngID: eng, Status: status})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if len(r.Finders) > 0 {
+				out = append(out, r.Finders...)
+			} else {
+				out = append(out, r.Author)
+			}
+		}
+	}
+	out = append(out, chosen)
+	slices.Sort(out)
+	return slices.DeleteFunc(slices.Compact(out), func(n string) bool { return n == "" }), nil
 }
 
 // maxSearch is the longest search the findings list and the Search page take,

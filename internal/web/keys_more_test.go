@@ -7,7 +7,7 @@ import (
 
 // The team board on the keyboard: ↓ ↑ j k move through the leads (Enter
 // opens one; the link keeps its id through the board's swap), n opens New
-// lead there (New finding loses it), m makes the finding and d opens Dismiss
+// lead there (New finding loses it), m opens Make finding and d opens Dismiss
 // for the open lead. A reply or new lead being typed is guarded: a request
 // that swaps the board asks first, a key that leaves the page too.
 func TestTeamBoardKeys(t *testing.T) {
@@ -17,7 +17,7 @@ func TestTeamBoardKeys(t *testing.T) {
 	for _, w := range []string{`<table class="table tbtable" data-arrows>`,
 		`<td class="lid"><a href="/e/acme/board?n=L-001" id="lead-L-001" data-nav hx-get=`,
 		`hx-push-url="true" aria-keyshortcuts="N">New lead</a>`,
-		`<button class="btn primary sm w136" aria-keyshortcuts="M">Make finding</button>`,
+		`<summary class="btn primary sm w136" aria-keyshortcuts="M">Make finding</summary>`,
 		`<summary class="btn ghost sm w96" aria-keyshortcuts="D">Dismiss</summary>`,
 		`<form class="tbcomposer" data-guard hx-post=`} {
 		if !strings.Contains(b, w) {
@@ -38,7 +38,8 @@ func TestTeamBoardKeys(t *testing.T) {
 	}
 	js := e.do(t, "bob", "GET", "/static/keys.js", nil, nil).Body.String()
 	for _, w := range []string{"yarsConfirm('Discard changes?', 'Discard', function () { yarsLeaving = true; el.click(); });",
-		"if (el.tagName === 'SUMMARY')", "function yarsPress(el)"} {
+		"if (el.tagName === 'SUMMARY')", "function yarsPress(el)",
+		"box.querySelector('input:not([type=hidden]), textarea, select')"} { // Make finding opens on its writer
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)
 		}

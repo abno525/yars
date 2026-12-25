@@ -52,12 +52,13 @@ func (e Engagement) TypedTesters() string {
 
 // Testers is the line a report's cover prints for engagement e: the typed one,
 // else worked out from the team: its pentesters, and those who left it with a
-// finding here. authors and coAuthors are those of its findings that are not
-// withdrawn. They are the testers of a retest, whose team is its source's, and
-// in a clone, which has no team; elsewhere only when the team names nobody. A
-// co-author no account has or had is left out where there are accounts: 1.0
-// took any word there.
-func (s *Store) Testers(e Engagement, authors []string, coAuthors ...string) (string, error) {
+// finding here. authors, finders and coAuthors are those of its findings that
+// are not withdrawn. They are the testers of a retest, whose team is its
+// source's, and in a clone, which has no team; elsewhere the authors only when
+// nobody else is named, and the finders always, whatever their role: it is their
+// credit. A finder or co-author no account has or had is left out where there
+// are accounts: an older version took any word there.
+func (s *Store) Testers(e Engagement, authors, finders []string, coAuthors ...string) (string, error) {
 	if l := e.TypedTesters(); l != "" {
 		return l, nil
 	}
@@ -66,7 +67,7 @@ func (s *Store) Testers(e Engagement, authors []string, coAuthors ...string) (st
 		return strings.Join(slices.Compact(names), ", ")
 	}
 	if s.db == nil {
-		return line(slices.Concat(authors, coAuthors)), nil
+		return line(slices.Concat(authors, coAuthors, finders)), nil
 	}
 	users, err := s.db.Users()
 	if err != nil {
@@ -76,29 +77,39 @@ func (s *Store) Testers(e Engagement, authors []string, coAuthors ...string) (st
 	for _, u := range users {
 		roles[u.Username] = u.Role
 	}
-	authors = slices.Clone(authors)
-	for _, a := range slices.Compact(slices.Sorted(slices.Values(coAuthors))) {
-		_, is := roles[a]
-		if !is {
-			if is, err = s.db.WasUser(a); err != nil {
-				return "", err
+	known := func(names []string) (out []string, err error) {
+		for _, n := range slices.Compact(slices.Sorted(slices.Values(names))) {
+			_, is := roles[n]
+			if !is {
+				if is, err = s.db.WasUser(n); err != nil {
+					return nil, err
+				}
+			}
+			if is {
+				out = append(out, n)
 			}
 		}
-		if is {
-			authors = append(authors, a)
-		}
+		return out, nil
+	}
+	co, err := known(coAuthors)
+	if err != nil {
+		return "", err
+	}
+	authors = slices.Concat(authors, co)
+	if finders, err = known(finders); err != nil {
+		return "", err
 	}
 	if e.Type == "retest" {
-		return line(authors), nil
+		return line(slices.Concat(authors, finders)), nil
 	}
 	team, err := s.Members(e.ID)
 	if err != nil {
 		return "", err
 	}
 	if s.Flow().Simple { // no account is a pentester
-		return line(slices.Concat(team, authors)), nil
+		return line(slices.Concat(team, authors, finders)), nil
 	}
-	var names []string
+	names := slices.Clone(finders)
 	for _, u := range team {
 		if roles[u] == "pentester" {
 			names = append(names, u)

@@ -162,6 +162,7 @@ Deleting the rule on **Admin › Rules**, or giving it another script, removes t
 | `sections` | []{name, body} | in file order, bodies trimmed of blank lines |
 | `author` | string | `"pen1"` |
 | `co_authors` | []string | `["pen2"]`; no key without one |
+| `found_by` | []string | `["pen3"]`: who found it; no key when the author alone did |
 | `reviewers` | []string | `["rev1"]` |
 | `retest_result` | string | `fixed`, `partially_fixed`, `not_fixed`, `risk_accepted`, `not_retested` or `""` |
 | `attachments` | []string | files of `attachments/` the sections use |

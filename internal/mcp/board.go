@@ -40,8 +40,9 @@ var boardTools = []tool{
 		required: []param{pEng, pLead, {"base", "the lead's base from read_lead"}, {"title", "the title, new or as it is: one line, at most 200 characters"}},
 		optional: []param{{"host", "the host or URL; left out it stays as it is, empty clears it"}},
 		run:      editLead},
-	{name: "make_finding", action: "create", serverOnly: true, desc: "Make a draft finding of a confirmed or info lead, with you as its author: the lead's title, its host as the asset (a scan issue's lead: every host of the issue), its first message as the description and its likely severity. The lead then links to the finding and is read only.",
+	{name: "make_finding", action: "create", serverOnly: true, desc: "Make a draft finding of a confirmed or info lead, with you or writer as its author: the lead's title, its host as the asset (a scan issue's lead: every host of the issue), its first message as the description and its likely severity. When somebody else wrote the lead, the finding's found_by names them (not for a scan issue's lead). The lead then links to the finding and is read only.",
 		required: []param{pEng, pLead},
+		optional: []param{{"writer", "username of who writes the finding when that is not you: an enabled account on the engagement's team; they are told"}},
 		run:      makeFinding},
 }
 
@@ -305,7 +306,7 @@ func makeFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 		return "", err
 	}
 	defer longWait(ctx)() // a scan issue's lead can wait for another's drafts
-	ref, err := s.Store.MakeFinding(eng, num, u)
+	ref, err := s.Store.MakeFindingFor(eng, num, a.str("writer"), u)
 	if err != nil {
 		if ref.F == nil {
 			return "", err

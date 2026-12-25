@@ -7,6 +7,9 @@
     {{end}}
     </nav>
     {{if .SearchURL}}
+    <form class="fsearch ffound" action="{{.FinderURL}}" hx-get="{{.FinderURL}}" hx-target="#findings" hx-swap="outerHTML" hx-push-url="true" hx-trigger="yars:choose">
+      <select name="found_by" id="ffound" class="w160" aria-label="Found by" data-choose autocomplete="off"><option value="">Found by</option>{{range .Finders}}<option value="{{.}}"{{if eq . $.Finder}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </form>
     <form class="fsearch" action="{{.SearchURL}}" hx-get="{{.SearchURL}}" hx-target="#findings" hx-swap="outerHTML" hx-push-url="true" hx-sync="this:replace" hx-trigger="input changed delay:200ms from:#fq, search from:#fq, submit">
       <input type="search" id="fq" class="w360" name="q" value="{{.Q}}" placeholder="Search" aria-label="Search findings" maxlength="200" autocomplete="off" spellcheck="false">
     </form>

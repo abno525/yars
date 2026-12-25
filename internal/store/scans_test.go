@@ -717,6 +717,8 @@ func TestMakeFindingOfScanLead(t *testing.T) {
 	}
 	if m := ref.F.Meta; len(m.Assets) != 303 || m.Assets[0] != (finding.Asset{Host: "host-0.internal.example.test", Port: "445", Note: "192.0.2.0"}) || m.Severity != "high" || m.Author != "bob" {
 		t.Errorf("%d assets, %+v", len(m.Assets), m.Assets[0])
+	} else if len(m.FoundBy) != 0 { // the scanner found it, not who took it to the board
+		t.Errorf("found by %v", m.FoundBy)
 	}
 	if is := scanList(t, s)[0]; is.State != "finding" || is.Ref != ref.Dir || is.Fresh != 0 {
 		t.Errorf("the issue %+v", is)
