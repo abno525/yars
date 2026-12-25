@@ -240,7 +240,7 @@ func TestOlderBackupBringsItBack(t *testing.T) {
 	if err != nil || len(refs) != 1 {
 		t.Fatal(err)
 	}
-	if f, _, err := st2.OpenEvidence("acme", refs[0].Dir, "cap.pcap"); err != nil {
+	if f, _, err := st2.OpenEvidence("acme", refs[0].Dir, "cap.pcap", dora); err != nil {
 		t.Errorf("the evidence: %v", err)
 	} else {
 		f.Close()

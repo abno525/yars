@@ -26,7 +26,7 @@ func retestFirst(t *testing.T, s *Store, id, source string) {
 // evidenceOf reads the bytes of an evidence attachment.
 func evidenceOf(t *testing.T, s *Store, e, fd, name string) []byte {
 	t.Helper()
-	f, _, err := s.OpenEvidence(e, fd, name)
+	f, _, err := s.OpenEvidence(e, fd, name, uDora)
 	if err != nil {
 		t.Fatal(err)
 	}

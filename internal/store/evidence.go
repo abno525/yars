@@ -396,8 +396,12 @@ func (s *Store) OpenPointer(engID string, p Pointer) (*os.File, error) {
 }
 
 // OpenEvidence opens an evidence attachment's bytes; the caller closes them.
-// Purged: ErrNotFound. A git file: ErrNotEvidence.
-func (s *Store) OpenEvidence(engID, dir, name string) (*os.File, Attachment, error) {
+// Purged, or u may not see the engagement: ErrNotFound. A git file:
+// ErrNotEvidence.
+func (s *Store) OpenEvidence(engID, dir, name string, u config.User) (*os.File, Attachment, error) {
+	if ok, err := s.Sees(u, engID); err != nil || !ok {
+		return nil, Attachment{}, cmpErr(err, ErrNotFound)
+	}
 	ref, a, err := s.evidence(engID, dir, name)
 	if err != nil {
 		return nil, a, err
