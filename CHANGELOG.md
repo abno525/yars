@@ -26,6 +26,8 @@ What changed for people who run or use YARS. Newest first.
 - Ctrl-C ends `yars export` and `yars lint` together with the script or the pandoc they run.
 - A change, a login or a download whose line cannot be written to the audit log leaves an error in the service log; a command prints it (before: only some did). Revoking a token no longer answers "not found" then ([docs/deploy.md](docs/deploy.md#logs)).
 - A webhook delivery whose webhook could not be read from the database says `webhook unreadable` and is tried again (before: `webhook removed`, though the webhook was there).
+- All of a finding's text reaches Jira as text. Before, only braces were escaped: `[~name]`, `!address!`, `-word-` or a line that starts with `h1.` became a mention, a picture, struck text or a heading. Only links to `http`, `https` and `mailto` are links in the issue; of any other the text and the address stay. Text in code blocks is sent as it is ([docs/exporters.md](docs/exporters.md#jira-text)).
+- Italic and struck text, a rule (`---`) and a Markdown escape such as `\*` in a finding read in Jira as on the website. The text of an issue changes with the next send.
 
 ## 1.1.1 (2026-12-25)
 

@@ -20,18 +20,18 @@ var linkCases = map[string]struct{ md, html, jira string }{
 		"{{a.txt}} and b ({{b.zip}})"},
 	"to a picture": {"[shot.png](attachments/shot.png)", "<code>shot.png</code>", "{{shot.png}}"},
 	"a picture as text": {"[![s](attachments/shot.png)](attachments/shot.png)", "<em>[image removed: s]</em> (<code>shot.png</code>)",
-		"[image: s] ({{shot.png}})"},
+		`\[image: s\] ({{shot.png}})`},
 	"an outside URL": {"[r.pdf](https://x.test/attachments/r.pdf)", `<a href="https://x.test/attachments/r.pdf">r.pdf</a>`,
 		"[r.pdf|https://x.test/attachments/r.pdf]"},
-	"out of the folder": {"[x](attachments/../x)", `<a href="attachments/../x">x</a>`, "[x|attachments/../x]"},
-	"in a folder":       {"[x](attachments/a/x.txt)", `<a href="attachments/a/x.txt">x</a>`, "[x|attachments/a/x.txt]"},
+	"out of the folder": {"[x](attachments/../x)", `<a href="attachments/../x">x</a>`, "x (attachments/../x)"},
+	"in a folder":       {"[x](attachments/a/x.txt)", `<a href="attachments/a/x.txt">x</a>`, "x (attachments/a/x.txt)"},
 	// a link shown as text is no link
 	"in inline code": {"`[x](attachments/evil.svg)` and `[r.pdf](attachments/r.pdf)`",
 		"<code>[x](attachments/evil.svg)</code> and <code>[r.pdf](attachments/r.pdf)</code>",
-		"{{[x](attachments/evil.svg)}} and {{[r.pdf](attachments/r.pdf)}}"},
+		`{{\[x\](attachments/evil.svg)}} and {{\[r.pdf\](attachments/r.pdf)}}`},
 	"beside inline code": {"`[a](attachments/a.txt)` is [a](attachments/a.txt)", "<code>[a](attachments/a.txt)</code> is a (<code>a.txt</code>)",
-		"{{[a](attachments/a.txt)}} is a ({{a.txt}})"},
-	"its end in inline code": {"[x `](attachments/r.pdf)`", "[x <code>](attachments/r.pdf)</code>", "[x {{](attachments/r.pdf)}}"},
+		`{{\[a\](attachments/a.txt)}} is a ({{a.txt}})`},
+	"its end in inline code": {"[x `](attachments/r.pdf)`", "[x <code>](attachments/r.pdf)</code>", `\[x {{\](attachments/r.pdf)}}`},
 }
 
 // A link to a file of the finding leads nowhere in a document: it reads as

@@ -184,9 +184,9 @@ func TestJiraRef(t *testing.T) {
 		"":             link,
 		"a|b":          link + ` a\|b`,
 		"{color} x":    link + ` \{color\} x`,
-		`ends in \`:    link + " ends in \\\u200b",
-		`\\UNC\share`:  link + " \\\u200b\\\u200bUNC\\\u200bshare",
-		`\{html} \|`:   link + " \\\u200b\\{html\\} \\\u200b\\|",
+		`ends in \`:    link + " ends in &#92;",
+		`\\UNC\share`:  link + ` &#92;&#92;UNC\share`,
+		`\{html} \|`:   link + ` &#92;\{html\} &#92;\|`,
 		"two\n lines ": link + " two  lines",
 	} {
 		got := jiraRef(refs.Ref{Kind: refs.CWE, ID: "CWE-1", Name: name, URL: "https://x.example/"})

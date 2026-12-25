@@ -259,11 +259,11 @@ func TestJiraUploadFails(t *testing.T) {
 func TestJiraFailedUploadStopsNoOther(t *testing.T) {
 	s := newJiraSend(t)
 	s.files["attachments/old.txt"] = []byte("old\n")
-	s.text = "[old](attachments/old.txt) [log](attachments/log.txt) ![shot](attachments/shot.png)"
+	s.text = "![shot](attachments/shot.png) [old](attachments/old.txt) [log](attachments/log.txt)"
 	s.ok("first", jList+", "+jUpload+", "+jUpload+", "+jUpload)
 	s.files["attachments/log.txt"] = []byte("another log\n")
 	s.files["attachments/shot.png"] = append(pngBytes(), 0)
-	s.text = "[log](attachments/log.txt) ![shot](attachments/shot.png)"
+	s.text = "![shot](attachments/shot.png) [log](attachments/log.txt)"
 	s.j.failUpload = "F-001-shot.png"      // the first to go up
 	for _, code := range []int{413, 403} { // the log is replaced, then nothing is left to do
 		s.j.upCode = code
@@ -450,7 +450,7 @@ func TestJiraSendsNoPointer(t *testing.T) {
 	s.files = map[string][]byte{"attachments/cap.pcap": pointer, "attachments/big.png": pointer, "attachments/half.txt": pointer[:60], "attachments/svg.png": []byte("<svg/>")}
 	s.text = "[cap.pcap](attachments/cap.pcap) ![big](attachments/big.png) [half](attachments/half.txt) ![svg](attachments/svg.png) ![no](attachments/gone.png)"
 	s.ok("pointers", "")
-	if d := s.description(); !strings.Contains(d, "{{cap.pcap}} [image: big] half ({{half.txt}}) [image: svg] [image: no]") {
+	if d := s.description(); !strings.Contains(d, `{{cap.pcap}} \[image: big\] half ({{half.txt}}) \[image: svg\] \[image: no\]`) {
 		t.Errorf("description:\n%s", d)
 	}
 }
@@ -487,7 +487,7 @@ func TestJiraWithoutFiles(t *testing.T) {
 	s.e.Jira.Attachments = false
 	s.ok("off", "")
 	off := s.description()
-	if !strings.Contains(off, "[image: shot]\n\nSee log ({{log.txt}}).") {
+	if !strings.Contains(off, "\\[image: shot\\]\n\nSee log ({{log.txt}}).") {
 		t.Errorf("description:\n%s", off)
 	}
 	in := s.input()
@@ -518,7 +518,7 @@ func TestJiraPictureTypes(t *testing.T) {
 	if _, err := png.Decode(bytes.NewReader(a[0].Data)); err != nil || a[0].Type != "image/png" || a[1].Type != "image/webp" || !bytes.Equal(a[1].Data, webp) {
 		t.Errorf("sent as %s and %s: %v", a[0].Type, a[1].Type, err)
 	}
-	if d := s.description(); !strings.Contains(d, "!F-001-b.webp.png! [raw|^F-001-b.webp] [image: other] !F-001-b.webp.png!") {
+	if d := s.description(); !strings.Contains(d, `!F-001-b.webp.png! [raw|^F-001-b.webp] \[image: other\] !F-001-b.webp.png!`) {
 		t.Errorf("description:\n%s", d)
 	}
 }

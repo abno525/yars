@@ -132,12 +132,17 @@ jira:
 
 | In the finding | In the issue |
 |---|---|
-| `{` and `}` outside a code block | escaped: shown as text, never a Jira macro |
-| inline code | `{{…}}` · a link, a picture or bold text in it stays as written |
+| text that is markup in Jira, such as `[~name]`, `{color}`, `!picture!`, `-word-` or a line that starts with `h1.` | escaped: shown as text, never a mention, macro, picture or heading |
+| bold, italic and struck text, a rule | the same in Jira |
+| inline code | `{{…}}` · escaped as text is, so it reads as written |
+| a link to `http`, `https` or `mailto` | a link |
+| any other link, but for one to an attached file | its text, and the address in brackets |
+| a web address in the text | stays a link · one with a character of Jira's in it, such as `{` or `\|`, is written as a link that shows it unchanged |
 | a code block with a language Jira knows | `{code:<language>}` · `js` is `javascript`, `sh` is `bash`, `py` is `python`, `yml` is `yaml` |
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
 | a table | a Jira table · the line of dashes is left out |
+| a code block's text | as written |
 | raw HTML, a comment too | its text, as written · the reports leave it out |
 | a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text · [with attachments on](#jira-attachments) a link to the file |
 | a picture | `[image: <text>]` · [with attachments on](#jira-attachments) the picture |

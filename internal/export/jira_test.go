@@ -39,20 +39,20 @@ func TestJiraMarkupAttachments(t *testing.T) {
 		"a link by its name":     {"[log.txt](attachments/log.txt)", "[^F-001-log.txt]", 1},
 		"its name as code":       {"[`log.txt`](attachments/log.txt)", "[^F-001-log.txt]", 1},
 		"bold and code in it":    {"[**the** `x{y}` log](attachments/log.txt)", `[*the* {{x\{y\}}} log|^F-001-log.txt]`, 1},
-		"a bar in it":            {"[a|b](attachments/log.txt)", "a|b ([^F-001-log.txt])", 1},
-		"a bar in its code":      {"[`a|b`](attachments/log.txt)", "{{a|b}} ([^F-001-log.txt])", 1},
-		"brackets in it":         {"[a [b] c](attachments/log.txt)", "a [b] c ([^F-001-log.txt])", 1},
+		"a bar in it":            {"[a|b](attachments/log.txt)", `a\|b ([^F-001-log.txt])`, 1},
+		"a bar in its code":      {"[`a|b`](attachments/log.txt)", `{{a\|b}} ([^F-001-log.txt])`, 1},
+		"brackets in it":         {"[a [b] c](attachments/log.txt)", `a \[b\] c ([^F-001-log.txt])`, 1},
 		"a picture in it":        {"[![shot](attachments/shot.png)](attachments/shot.png)", "[!F-001-shot.png!|^F-001-shot.png]", 2},
-		"a lost picture in it":   {"[![s](attachments/no.png)](attachments/shot.png)", "[image: s] ([^F-001-shot.png])", 2},
+		"a lost picture in it":   {"[![s](attachments/no.png)](attachments/shot.png)", `\[image: s\] ([^F-001-shot.png])`, 2},
 		"in a table":             {"| A | B |\n|---|---|\n| ![s](attachments/shot.png) | [the log](attachments/log.txt) |", "||A||B||\n|!F-001-shot.png!|[the log|^F-001-log.txt]|", 2},
 		"in a list":              {"- [the log](attachments/log.txt)", "* [the log|^F-001-log.txt]", 1},
-		"in inline code":         {"`![s](attachments/shot.png)` `[l](attachments/log.txt)`", "{{![s](attachments/shot.png)}} {{[l](attachments/log.txt)}}", 0},
+		"in inline code":         {"`![s](attachments/shot.png)` `[l](attachments/log.txt)`", `{{\!\[s\](attachments/shot.png)}} {{\[l\](attachments/log.txt)}}`, 0},
 		"in a code block":        {"```\n![s](attachments/shot.png)\n```", "{code}\n![s](attachments/shot.png)\n{code}", 0},
-		"a server file":          {"![x](/etc/passwd)", "[image: x]", 0},
-		"a remote picture":       {"![x](https://h.test/attachments/a.png)", "[image: x]", 0},
-		"out of the folder":      {"![x](attachments/../a.png)", "[image: x]", 0},
-		"an empty address":       {"![x]()", "[image: x]", 0},
-		"a picture not sent":     {"![x](attachments/no.png)", "[image: x]", 1},
+		"a server file":          {"![x](/etc/passwd)", `\[image: x\]`, 0},
+		"a remote picture":       {"![x](https://h.test/attachments/a.png)", `\[image: x\]`, 0},
+		"out of the folder":      {"![x](attachments/../a.png)", `\[image: x\]`, 0},
+		"an empty address":       {"![x]()", `\[image: x\]`, 0},
+		"a picture not sent":     {"![x](attachments/no.png)", `\[image: x\]`, 1},
 		"a file not sent":        {"[x](attachments/no.txt) and [no.txt](attachments/no.txt)", "x ({{no.txt}}) and {{no.txt}}", 2},
 		"beside another link":    {"[l](attachments/log.txt) [t](https://x.test/a)", "[l|^F-001-log.txt] [t|https://x.test/a]", 1},
 		"a macro in a link":      {"[{html}](attachments/log.txt)", `[\{html\}|^F-001-log.txt]`, 1},
@@ -81,12 +81,12 @@ func TestMdToJira(t *testing.T) {
 		"braces in inline code":     {"use `a{b}` here", `use {{a\{b\}}} here`},
 		"braces in a heading":       {"## Sub {x}", `h3. Sub \{x\}`},
 		"braces in a list":          {"- one {html}\n  - two", "* one \\{html\\}\n** two"},
-		"a backslash before":        {`a \{b}`, "a \\\u200b\\{b\\}"},
+		"a backslash before":        {`a \{b}`, `a \{b\}`}, // Markdown's own escape
 		"bold and a link":           {"**b** [t](https://x.test/a)", "*b* [t|https://x.test/a]"},
-		"a link in inline code":     {"`[t](https://x.test/a)`", "{{[t](https://x.test/a)}}"},
-		"a picture, bold in code":   {"`![s](attachments/s.png) **b**`", "{{![s](attachments/s.png) **b**}}"},
-		"code in a link, in bold":   {"[`a{b}` c](https://x.test/a) **`x*y`**", `[{{a\{b\}}} c|https://x.test/a] *{{x*y}}*`},
-		"code in a lost address":    {"![s](`a`) `b`", "[image: s] {{b}}"},
+		"a link in inline code":     {"`[t](https://x.test/a)`", `{{\[t\](https://x.test/a)}}`},
+		"a picture, bold in code":   {"`![s](attachments/s.png) **b**`", `{{\!\[s\](attachments/s.png) \*\*b\*\*}}`},
+		"code in a link, in bold":   {"[`a{b}` c](https://x.test/a) **`x*y`**", `[{{a\{b\}}} c|https://x.test/a] *{{x\*y}}*`},
+		"code in a lost address":    {"![s](`a`) `b`", `\[image: s\] {{b}}`},
 		"a zero byte":               {"\x000\x00 `a` \x007\x00", strings.ReplaceAll("?0? {{a}} ?7?", "?", string(unicode.ReplacementChar))},
 		"unknown language":          {"```http\nGET / HTTP/1.1\n```", "{code}\nGET / HTTP/1.1\n{code}"},
 		"mapped language":           {"```js\nx({a: 1})\n```", "{code:javascript}\nx({a: 1})\n{code}"},
@@ -101,14 +101,81 @@ func TestMdToJira(t *testing.T) {
 		"an unclosed block":         {"```\n{x}", "{code}\n{x}\n{code}"},
 		"a table": {"before\n\n| A | B {x} |\n|---|:--:|\n| 1 | x\\|y |\n| `{z}` |  |\n\nafter",
 			"before\n\n||A||B \\{x\\}||\n|1|x\\|y|\n|{{\\{z\\}}}| |\n\nafter"},
-		"a link in a cell's code":     {"| A |\n|---|\n| `[x](attachments/evil.svg)` |", "||A||\n|{{[x](attachments/evil.svg)}}|"},
+		"a link in a cell's code":     {"| A |\n|---|\n| `[x](attachments/evil.svg)` |", "||A||\n|{{\\[x\\](attachments/evil.svg)}}|"},
 		"a table without outer pipes": {"A | B\n-- | --\n1 | 2", "||A||B||\n|1|2|"},
 		"a table without rows":        {"| A | B |\n|---|---|\ntext", "||A||B||\n|text| |"},
 		"a table in a code block":     {"```\n|a|b|\n|---|---|\n```", "{code}\n|a|b|\n|---|---|\n{code}"},
-		"no table":                    {"a | b\nc | d", "a | b\nc | d"},
+		"no table":                    {"a | b\nc | d", "a \\| b\nc \\| d"},
 	} {
 		if got := mdToJira(c.md); got != c.want {
 			t.Errorf("%s:\n%q\ngot\n%q\nwant\n%q", name, c.md, got, c.want)
+		}
+	}
+}
+
+// What the wiki notation reads as markup is text when a finding says it: only
+// what Markdown means by it becomes markup of Jira's. A code block stays as it
+// is.
+func TestJiraTextIsNoMarkup(t *testing.T) {
+	for name, c := range map[string]struct{ md, want string }{
+		"a mention":               {"ask [~admin] now", `ask \[\~admin\] now`},
+		"a mention in code":       {"`[~admin]`", `{{\[\~admin\]}}`},
+		"a mention as a link":     {"[me](~admin)", `me (\~admin)`},
+		"a remote picture":        {"!http://h.test/x.png!", `\!http://h.test/x.png\!`},
+		"a picture by its name":   {"!x.png|width=9!", `\!x.png\|width=9\!`},
+		"a link of Jira's":        {"[t|https://x.test/a]", `\[t\|https://x.test/a\]`},
+		"a link to a file":        {"[^x.pdf] and [#top]", `\[\^x.pdf\] and \[#top\]`},
+		"a heading":               {"h1. Big", zwsp + "h1. Big"},
+		"a heading, indented":     {"  h2. Big", "  " + zwsp + "h2. Big"},
+		"a heading in a list":     {"- h1. Big", "* " + zwsp + "h1. Big"},
+		"a quotation":             {"bq. said", zwsp + "bq. said"},
+		"no heading":              {"see h1. there", "see h1. there"},
+		"a numbered list":         {"#1 first\n####### x", "\\#1 first\n\\####### x"},
+		"a table row":             {"||a||b||", `\|\|a\|\|b\|\|`},
+		"a colour":                {"{color:red}x{color}", `\{color:red\}x\{color\}`},
+		"deleted and inserted":    {"-gone- +new+", `\-gone\- \+new\+`},
+		"a citation":              {"??who?? why?", `\?\?who\?\? why?`},
+		"raised and lowered":      {"x^2^ ~ 2 ~", `x\^2\^ \~ 2 \~`},
+		"one star":                {`5 * 3, a*b`, `5 \* 3, a\*b`},
+		"inside words":            {"snake_case_name, well-known, a+b", "snake_case_name, well-known, a+b"},
+		"a dash between words":    {"this - that -- so", `this - that \-\- so`},
+		"an option":               {"--insecure -k", `\-\-insecure \-k`},
+		"a path":                  {"`C:\\Windows\\_x\\`", `{{C:\Windows&#92;\_x&#92;}}`},
+		"two backslashes":         {"`\\\\srv\\share`", `{{&#92;&#92;srv\share}}`},
+		"escaped in Markdown":     {`\*x\* a\_b \[t\]`, `\*x\* a_b \[t\]`},
+		"an entity":               {"&lt;b&gt; &#123;html&#125; &copy;", `<b> \{html\} ©`},
+		"a line break as entity":  {"a&#10;h1. b&NewLine;c", "a h1. b c"},
+		"emphasis of Markdown":    {"*a* _b_ **c** __d__ ***e*** ~~f~~", "_a_ _b_ *c* *d* _*e*_ -f-"},
+		"a rule of Markdown":      {"a\n\n---\n***\n- - -", "a\n\n----\n----\n----"},
+		"an address":              {"see https://x.test/a_b-c?d=~e#f.", "see https://x.test/a_b-c?d=~e#f."},
+		"an address with markup":  {"https://x.test/?q={a}|[~b]!", `[https://x.test/?q=\{a\}\|\[\~b\]|https://x.test/?q=%7Ba%7D%7C%5B~b%5D]\!`},
+		"an address in brackets":  {"(https://x.test/a) <https://x.test/b>", "(https://x.test/a) https://x.test/b"},
+		"a bar in a link":         {"[t](https://x.test/a|b)", "[t|https://x.test/a%7Cb]"},
+		"brackets in a link":      {"[a [b]](https://x.test/a)", `a \[b\] ([https://x.test/a])`},
+		"a mail link":             {"[t](mailto:a@x.test)", "[t|mailto:a@x.test]"},
+		"a script as a link":      {"[t](javascript:alert)", "t (javascript:alert)"},
+		"a file as a link":        {"[t](file:///etc/passwd)", "t (file:///etc/passwd)"},
+		"a picture's text":        {"![[~admin]](https://x.test/a.png)", `\[image: \[\~admin\]\]`},
+		"in a cell":               {"| A |\n|---|\n| h1. !x! \\| [~y] |", "||A||\n|" + zwsp + `h1. \!x\! \| \[\~y\]|`},
+		"a list in a cell":        {"| A |\n|---|\n| # x |", "||A||\n|\\# x|"},
+		"a code block as written": {"```\n[~admin] !x.png! h1. *b* \\\\ -d-\n```", "{code}\n[~admin] !x.png! h1. *b* \\\\ -d-\n{code}"},
+	} {
+		if got := mdToJira(c.md); got != c.want {
+			t.Errorf("%s:\n%q\ngot\n%q\nwant\n%q", name, c.md, got, c.want)
+		}
+	}
+	// the cells YARS writes itself
+	for in, want := range map[string]string{
+		"[~admin] !x!":              `\[\~admin\] \!x\!`,
+		"# x":                       `\# x`,
+		"h1. x":                     zwsp + "h1. x",
+		"db:443 (https://x.test/a)": "db:443 (https://x.test/a)",
+		"-":                         `\-`,
+		"h1.example":                "h1.example",
+		"2026-12-24":                "2026-12-24",
+	} {
+		if got := jiraCell(in); got != want {
+			t.Errorf("a cell %q: %q, want %q", in, got, want)
 		}
 	}
 }

@@ -138,7 +138,7 @@ func TestJiraSendWithoutAttachmentsKeepsText(t *testing.T) {
 	e.exporters(t, fakePandoc)
 	j := e.jira(t, false)
 	e.sendJira(t, "dora", fdir)
-	if len(j.uploads) != 0 || len(e.sentFiles(t, "acme", "F-001")) != 0 || len(j.texts) != 1 || !strings.Contains(j.texts[0], "[image: shot]") {
+	if len(j.uploads) != 0 || len(e.sentFiles(t, "acme", "F-001")) != 0 || len(j.texts) != 1 || !strings.Contains(j.texts[0], `\[image: shot\]`) {
 		t.Fatalf("uploads %v, text %v", j.uploads, j.texts)
 	}
 }
