@@ -146,7 +146,7 @@ func readChat(s *Server, ctx context.Context, u config.User, a args) (string, er
 	if err != nil {
 		return "", err
 	}
-	msgs, err := s.Store.ChatOf(ref)
+	msgs, err := s.Store.ChatOf(ref, u)
 	if err != nil {
 		return "", err
 	}

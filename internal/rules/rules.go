@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -85,27 +86,29 @@ const maxQuote = 80
 // with … where it shows one line.
 const maxMessage = 4000
 
+// Rule is one rule of a rule file. The yaml tags are the keys a file may have,
+// in the order they are written; one without a value is not written.
 type Rule struct {
 	ID              string `yaml:"id"`
-	Level           string `yaml:"level"`
-	Message         string `yaml:"message"`
-	Target          string `yaml:"target"`
-	RegexForbid     string `yaml:"regex_forbid"`
-	RegexRequire    string `yaml:"regex_require"`
-	Check           string `yaml:"check"`
-	Script          string `yaml:"script"`
-	AI              string `yaml:"ai"`
-	RequireNonempty bool   `yaml:"require_nonempty"`
+	Level           string `yaml:"level,omitempty"`
+	Message         string `yaml:"message,omitempty"`
+	Target          string `yaml:"target,omitempty"`
+	RegexForbid     string `yaml:"regex_forbid,omitempty"`
+	RegexRequire    string `yaml:"regex_require,omitempty"`
+	Check           string `yaml:"check,omitempty"`
+	Script          string `yaml:"script,omitempty"`
+	AI              string `yaml:"ai,omitempty"`
+	RequireNonempty bool   `yaml:"require_nonempty,omitempty"`
 	// Exclude is "code" on a pattern rule that does not read the code of a
 	// section (fenced and indented blocks, code spans), else "". It is left
 	// out of the rule's JSON when empty, so the key of a kept script result
 	// is what it was.
-	Exclude string `yaml:"exclude" json:",omitempty"`
+	Exclude string `yaml:"exclude,omitempty" json:",omitempty"`
 	// Engagements limits the rule to the engagements with these IDs; empty
 	// means every engagement. Left out of the rule's JSON when empty, as
-	// Exclude.
-	Engagements []string `yaml:"engagements" json:",omitempty"`
-	Enabled     *bool    `yaml:"enabled"`
+	// Exclude. In a file it is one line (flow), as the docs write it.
+	Engagements []string `yaml:"engagements,omitempty,flow" json:",omitempty"`
+	Enabled     *bool    `yaml:"enabled,omitempty"`
 	File        string   `yaml:"-"`
 	re          *regexp.Regexp
 }
@@ -362,8 +365,16 @@ func (s *Set) add(file string, b []byte, seen map[string]bool) {
 	}
 }
 
-var ruleKeys = map[string]bool{"id": true, "level": true, "message": true, "target": true, "regex_forbid": true,
-	"regex_require": true, "check": true, "script": true, "ai": true, "require_nonempty": true, "exclude": true, "engagements": true, "enabled": true}
+// ruleKeys are the keys a rule may have: those of Rule's yaml tags.
+var ruleKeys = func() map[string]bool {
+	keys := map[string]bool{}
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[Rule]()) {
+		if k, _, _ := strings.Cut(f.Tag.Get("yaml"), ","); k != "" && k != "-" {
+			keys[k] = true
+		}
+	}
+	return keys
+}()
 
 // engagementID is the form of an engagement's ID (the store's ValidID).
 var engagementID = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)

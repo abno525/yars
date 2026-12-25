@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -182,15 +183,22 @@ func TestOnChange(t *testing.T) {
 	}
 }
 
-// ChatOf reads a loaded finding's chat.
+// ChatOf reads a loaded finding's chat, for who may see the engagement: a
+// finding in hand is no proof of that.
 func TestChatOf(t *testing.T) {
 	s, _ := withEngagement(t)
+	if err := s.AddMembers(eng, []string{"bob"}, uDora); err != nil {
+		t.Fatal(err)
+	}
 	f, _ := s.CreateFinding(eng, "SQLi", alice)
 	s.PostChat(eng, f.Dir, chat.Message{Text: "hi"}, uBob)
 	ref, _ := s.Finding(eng, f.Dir)
-	msgs, err := s.ChatOf(ref)
+	msgs, err := s.ChatOf(ref, uBob)
 	if err != nil || len(msgs) != 1 || msgs[0].Text != "hi" {
 		t.Fatalf("msgs %+v %v", msgs, err)
+	}
+	if msgs, err := s.ChatOf(ref, config.User{Username: "zoe", Role: "pentester"}); !errors.Is(err, ErrNotFound) || msgs != nil {
+		t.Fatalf("off the team: %+v %v", msgs, err)
 	}
 }
 
@@ -246,7 +254,7 @@ func TestConcurrentWrites(t *testing.T) {
 		if body, _ := ref.F.Section("Impact"); strings.TrimSpace(body) != fmt.Sprint("v", i, 2) {
 			t.Fatalf("%s/%s impact %q", d[0], d[1], body)
 		}
-		if msgs, _ := s.ChatOf(ref); len(msgs) != 3 {
+		if msgs, _ := s.ChatOf(ref, uDora); len(msgs) != 3 {
 			t.Fatalf("%d messages", len(msgs))
 		}
 	}

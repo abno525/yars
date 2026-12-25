@@ -150,10 +150,10 @@ func (s *Server) chatStamp(ref store.FindingRef) string {
 	return st
 }
 
-// loadChat reads the finding's whole chat.
-func (s *Server) loadChat(ref store.FindingRef) ([]chat.Message, error) {
+// loadChat reads the finding's whole chat for r's user.
+func (s *Server) loadChat(r *http.Request, ref store.FindingRef) ([]chat.Message, error) {
 	s.chatLoads.Add(1)
-	return s.Store.ChatOf(ref)
+	return s.Store.ChatOf(ref, auth.UserFrom(r.Context()))
 }
 
 func (s *Server) chatMsg(m chat.Message) chatMsg {
@@ -295,7 +295,7 @@ func (s *Server) chatList(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	msgs, err := s.loadChat(ref)
+	msgs, err := s.loadChat(r, ref)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -317,7 +317,7 @@ func (s *Server) chatAnswer(w http.ResponseWriter, r *http.Request, ref store.Fi
 		return
 	}
 	stamp := s.chatStamp(ref)
-	msgs, err := s.loadChat(ref)
+	msgs, err := s.loadChat(r, ref)
 	if err != nil {
 		s.fail(w, err)
 		return

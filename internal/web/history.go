@@ -180,7 +180,7 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 	if err != nil {
 		return v, err
 	}
-	msgs, err := s.Store.ChatOf(ref)
+	msgs, err := s.Store.ChatOf(ref, u)
 	if err != nil {
 		return v, err
 	}

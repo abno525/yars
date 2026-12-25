@@ -1258,7 +1258,7 @@ func (s *Server) unchanged(w http.ResponseWriter, r *http.Request, ref store.Fin
 	if h := q.Get("h"); h == "" || h != s.liveKey(ref) {
 		return false
 	}
-	if o := q.Get("o"); o != "" && o != strconv.Itoa(s.openIn(ref, r.PathValue("section"))) {
+	if o := q.Get("o"); o != "" && o != strconv.Itoa(s.openIn(r, ref, r.PathValue("section"))) {
 		return false
 	}
 	if t := q.Get("t"); t != "" {
@@ -1516,7 +1516,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 	p.Error = errMsg
 	p.Tpl.CanEdit = canEditTemplates(p.User)
 	stamp := s.chatStamp(p.Finding)
-	msgs, err := s.loadChat(p.Finding)
+	msgs, err := s.loadChat(r, p.Finding)
 	if err != nil {
 		s.fail(w, err)
 		return

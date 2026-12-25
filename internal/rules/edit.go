@@ -42,33 +42,26 @@ func (r Rule) On() bool { return r.Enabled == nil || *r.Enabled }
 // regex, a known check and target).
 func (r Rule) Validate() error { return r.prepare() }
 
-// fileRule is a rule as written to a file: empty fields left out.
-type fileRule struct {
-	ID              string `yaml:"id"`
-	Level           string `yaml:"level,omitempty"`
-	Message         string `yaml:"message,omitempty"`
-	Target          string `yaml:"target,omitempty"`
-	RegexForbid     string `yaml:"regex_forbid,omitempty"`
-	RegexRequire    string `yaml:"regex_require,omitempty"`
-	Check           string `yaml:"check,omitempty"`
-	Script          string `yaml:"script,omitempty"`
-	AI              string `yaml:"ai,omitempty"`
-	RequireNonempty bool   `yaml:"require_nonempty,omitempty"`
-	Exclude         string `yaml:"exclude,omitempty"`
-	// flow style: one line, as the rule files and the docs write it
-	Engagements []string `yaml:"engagements,omitempty,flow"`
-	Enabled     *bool    `yaml:"enabled,omitempty"`
+// fileOf is r as written to a file: enabled only when it is off.
+func fileOf(r Rule) Rule {
+	if r.On() {
+		r.Enabled = nil
+	}
+	return r
 }
 
-func fileOf(r Rule) fileRule {
-	f := fileRule{ID: r.ID, Level: r.Level, Message: r.Message, Target: r.Target, RegexForbid: r.RegexForbid,
-		RegexRequire: r.RegexRequire, Check: r.Check, Script: r.Script, AI: r.AI, RequireNonempty: r.RequireNonempty, Exclude: r.Exclude,
-		Engagements: r.Engagements}
-	if !r.On() {
-		off := false
-		f.Enabled = &off
+// encode writes v as the rule files are written, with an indent of 2.
+func encode(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
 	}
-	return f
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // SetRule edits the content b of a rule file: the rule with id is replaced
@@ -122,16 +115,7 @@ func SetRule(b []byte, id string, r *Rule) ([]byte, error) {
 	if len(seq.Content) == 0 {
 		return nil, nil
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return encode(&doc)
 }
 
 // Retarget edits the content b of a rule file: every rule whose target is a
@@ -171,16 +155,10 @@ func Retarget(b []byte, to map[string]string) (out []byte, n int, err error) {
 	if n == 0 {
 		return b, 0, nil
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
+	if out, err = encode(&doc); err != nil {
 		return nil, 0, err
 	}
-	if err := enc.Close(); err != nil {
-		return nil, 0, err
-	}
-	return buf.Bytes(), n, nil
+	return out, n, nil
 }
 
 // Rule finds a loaded rule by id.

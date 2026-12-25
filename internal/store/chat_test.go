@@ -62,6 +62,9 @@ func TestPostChat(t *testing.T) {
 // the resolve check, and a thread someone hid shows again.
 func TestReplyReopensResolvedThread(t *testing.T) {
 	s, _, fd := newFinding(t)
+	if err := s.AddMembers(eng, []string{"alice", "bob"}, uDora); err != nil {
+		t.Fatal(err)
+	}
 	root, err := s.PostChat(eng, fd, chat.Message{Text: "Is this right?", Section: "Impact"}, uBob)
 	if err != nil {
 		t.Fatal(err)
@@ -95,6 +98,9 @@ func TestReplyReopensResolvedThread(t *testing.T) {
 // Hiding a resolved thread is personal: other users still see it.
 func TestHideThreadPerUser(t *testing.T) {
 	s, _, fd := newFinding(t)
+	if err := s.AddMembers(eng, []string{"alice"}, uDora); err != nil {
+		t.Fatal(err)
+	}
 	root, _ := s.PostChat(eng, fd, chat.Message{Text: "x"}, uBob)
 	open, _ := s.PostChat(eng, fd, chat.Message{Text: "y"}, uBob)
 	if err := s.HideThread(eng, fd, root.ID, true, uAlice); !errors.Is(err, ErrInvalidChat) {
