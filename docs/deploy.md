@@ -710,6 +710,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `a stored retest result is none that YARS knows; it is left in the database` | the finding shows no result: the engagement and the finding (`warn`, at every start). Set a result on the finding's page |
 | `the retest results of an engagement are not written into its files`, `start: the stored retest results are not written into the findings' files` | the engagement, or the list of them, could not be read: the reason (`error`). The next start tries again |
 | `the engagement is reopened, but its retest results are not written into its files` | the engagement and the reason (`error`). It is open and shows its results; the next start tries again |
+| `a change is not in the audit log` | a change, a login or a download went through, but Admin › Activity does not have it: the action, the user and the reason (`error`). A command prints it instead |
 | `the retest results written into the files are not in the audit log` | the results are in the files, but Admin › Activity does not have it: the engagement and the reason (`error`) |
 | `git: the version does not read; the start goes on (YARS needs git 2.30 or later)` | `git version` printed no version YARS reads, so the start could not check it (`warn`) |
 | `git: a request body stalled and was cut off` | a push or a fetch sent nothing for two minutes and got `408`: the engagement (none for the main repository), the user and the bytes read (`warn`) |

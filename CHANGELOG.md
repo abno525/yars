@@ -35,6 +35,7 @@ What changed for people who run or use YARS. Newest first.
 - An engagement that could not be read once comes back to the lists and Search by itself, within about 30 seconds (before: only after its next change).
 - A server that stopped while a details row was being renamed counted that row's dismissed check results again.
 - A check whose end cannot be saved no longer stays "running", and errors that left no line in the log now leave one.
+- A change, a login or a download whose line cannot be written to the audit log leaves an error in the service log; a command prints it (before: only some did). Revoking a token no longer answers "not found" then ([docs/deploy.md](docs/deploy.md#logs)).
 - `?` opens the shortcut list also while a radio button or a tick box has the focus.
 - New retest shows no "…" in an empty Tracker cell.
 - A severity of up to 12 letters fits its tag in the Word report, on the cover too.

@@ -261,7 +261,7 @@ type sysOp struct {
 func (s *Server) systemOp(op string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v := s.runOp(op)
-		s.Store.DB().Audit(auth.UserFrom(r.Context()).Username, "system."+op, "", v.Result)
+		s.audit(auth.UserFrom(r.Context()).Username, "system."+op, "", v.Result)
 		if js, err := json.Marshal(v); err == nil {
 			s.flash.put(r, "sysop", string(js))
 		}
@@ -396,7 +396,7 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	if withKey {
 		detail = "with key"
 	}
-	s.Store.DB().Audit(by, "backup", "", detail+" · "+size(n)+" · "+how)
+	s.audit(by, "backup", "", detail+" · "+size(n)+" · "+how)
 	s.log().Info("backup downloaded", "user", by, "bytes", n, "with_key", withKey, "encrypted", encrypted, "ms", time.Since(start).Milliseconds())
 }
 

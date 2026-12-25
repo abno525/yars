@@ -186,12 +186,9 @@ func (s *Store) RuleRenamed(from, to, actor string) error {
 	return nil
 }
 
-// audit writes a line on a change that is made already: when it cannot be
-// written, the change stays and the service log says so.
+// audit writes a line on a change that is made already.
 func (s *Store) audit(actor, action, target, detail string) {
-	if err := s.db.Audit(actor, action, target, detail); err != nil {
-		s.Log().Error("a change is not in the audit log", "action", action, "user", actor, "err", err)
-	}
+	s.db.AuditLogged(s.Log(), actor, action, target, detail)
 }
 
 // dismissDetail names a result row in the audit log: its rule, level and

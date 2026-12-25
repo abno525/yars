@@ -4,11 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/logs"
 )
 
 // Tokens are per-user API tokens for the MCP endpoint (Bearer) and git over
@@ -17,6 +19,10 @@ import (
 // stored; the database is shared with the CLI, so a revoke takes effect at
 // once.
 type Tokens struct {
+	// Logger takes the line about an audit row that could not be written; nil
+	// writes none.
+	Logger *slog.Logger
+
 	db  *db.DB
 	now func() time.Time
 }
@@ -39,7 +45,7 @@ func (t *Tokens) Create(actor, user string, spec db.TokenSpec) (string, db.Token
 	if err != nil {
 		return "", db.TokenInfo{}, err
 	}
-	t.db.Audit(actor, "token.create", user, fmt.Sprintf("#%d · %s · %s · %s", info.ID, info.Kind, strings.Join(info.Scopes, ", "), info.Name))
+	t.db.AuditLogged(logs.Or(t.Logger), actor, "token.create", user, fmt.Sprintf("#%d · %s · %s · %s", info.ID, info.Kind, strings.Join(info.Scopes, ", "), info.Name))
 	return tok, info, nil
 }
 
@@ -87,7 +93,8 @@ func (t *Tokens) Revoke(actor, user string) error {
 	if err := t.db.RevokeTokens(user); err != nil {
 		return err
 	}
-	return t.db.Audit(actor, "token.revoke", user, "all")
+	t.db.AuditLogged(logs.Or(t.Logger), actor, "token.revoke", user, "all")
+	return nil
 }
 
 // RevokeID removes token id; owner "" revokes anyone's (admins), otherwise
@@ -96,7 +103,8 @@ func (t *Tokens) RevokeID(actor string, id int64, owner string) error {
 	if err := t.db.RevokeToken(id, owner); err != nil {
 		return err
 	}
-	return t.db.Audit(actor, "token.revoke", owner, fmt.Sprintf("#%d", id))
+	t.db.AuditLogged(logs.Or(t.Logger), actor, "token.revoke", owner, fmt.Sprintf("#%d", id))
+	return nil
 }
 
 // List returns every token.

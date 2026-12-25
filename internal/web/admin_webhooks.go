@@ -252,7 +252,7 @@ func (s *Server) hookCreate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "webhook.add", url, hookDetail(ev, sc))
+	s.audit(u.Username, "webhook.add", url, hookDetail(ev, sc))
 	s.startHooks()
 	// POST-redirect-GET: a reload doesn't add a second webhook; the page
 	// after the redirect shows the secret once
@@ -283,7 +283,7 @@ func (s *Server) hookUpdate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "webhook.edit", url, hookDetail(ev, sc))
+	s.audit(u.Username, "webhook.edit", url, hookDetail(ev, sc))
 	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
@@ -303,7 +303,7 @@ func (s *Server) hookToggle(w http.ResponseWriter, r *http.Request) {
 	if h.Enabled {
 		act = "webhook.disable"
 	}
-	s.Store.DB().Audit(u.Username, act, h.URL, "")
+	s.audit(u.Username, act, h.URL, "")
 	http.Redirect(w, r, "/admin/webhooks", http.StatusSeeOther)
 }
 
@@ -319,7 +319,7 @@ func (s *Server) hookDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "webhook.delete", h.URL, "")
+	s.audit(u.Username, "webhook.delete", h.URL, "")
 	http.Redirect(w, r, "/admin/webhooks", http.StatusSeeOther)
 }
 
@@ -339,7 +339,7 @@ func (s *Server) hookRotate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(u.Username, "webhook.rotate", h.URL, "")
+	s.audit(u.Username, "webhook.rotate", h.URL, "")
 	s.flash.put(r, "webhook", sec)
 	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
@@ -361,7 +361,7 @@ func (s *Server) hookTest(w http.ResponseWriter, r *http.Request) {
 	}
 	if sent {
 		s.startHooks()
-		s.Store.DB().Audit(u.Username, "webhook.test", h.URL, "")
+		s.audit(u.Username, "webhook.test", h.URL, "")
 	}
 	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
@@ -383,6 +383,6 @@ func (s *Server) hookRedeliver(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.startHooks()
-	s.Store.DB().Audit(u.Username, "webhook.redeliver", strconv.FormatInt(x.HookID, 10), x.Event)
+	s.audit(u.Username, "webhook.redeliver", strconv.FormatInt(x.HookID, 10), x.Event)
 	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(x.HookID, 10), http.StatusSeeOther)
 }

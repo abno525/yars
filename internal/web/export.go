@@ -1396,7 +1396,7 @@ func (s *Server) record(u config.User, eng, dest string, refs []store.FindingRef
 	if listed > 0 {
 		detail += fmt.Sprintf(", %d withdrawn", listed)
 	}
-	d.Audit(u.Username, "export", eng, detail)
+	s.audit(u.Username, "export", eng, detail)
 	if !strings.HasPrefix(dest, "download:") { // sent to a destination
 		ev := store.Event{Kind: store.EventExport, Actor: u.Username, Token: u.Token, Eng: eng, Destination: dest, OK: rec.OK, Error: rec.Error, URL: rec.URL}
 		for _, it := range items {

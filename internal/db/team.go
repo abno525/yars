@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -320,6 +321,14 @@ type AuditEntry struct {
 func (d *DB) Audit(actor, action, target, detail string) error {
 	_, err := d.Exec("INSERT INTO audit(ts, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)", d.stamp(), actor, action, target, detail)
 	return err
+}
+
+// AuditLogged is Audit for a change that is made already: when the line cannot
+// be written, the change stays and lg, the service log, says so.
+func (d *DB) AuditLogged(lg *slog.Logger, actor, action, target, detail string) {
+	if err := d.Audit(actor, action, target, detail); err != nil {
+		lg.Error("a change is not in the audit log", "action", action, "user", actor, "err", err)
+	}
 }
 
 // Audit is Audit inside a transaction: the line stands or falls with what it

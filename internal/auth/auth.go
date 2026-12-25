@@ -189,7 +189,7 @@ func (a *Auth) verify(username, pw string) (config.User, bool) {
 // that starts the lockout goes to the audit log and the service log.
 func (a *Auth) failed(username string) {
 	if locked, until, err := a.db.LoginDone(username, false); err == nil && locked {
-		a.db.Audit(username, "login.lockout", username, until.Format(time.RFC3339))
+		a.db.AuditLogged(a.log(), username, "login.lockout", username, until.Format(time.RFC3339))
 		// the caller logs the failure with its address (LogFailedLogin)
 		a.log().Warn("login locked", "user", logCut(username, 64), "until", until.Format(time.RFC3339))
 	}

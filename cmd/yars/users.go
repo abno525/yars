@@ -104,7 +104,7 @@ func cmdDisabled(on bool, args []string, out io.Writer) error {
 	if err := d.SetDisabled(name, on); err != nil {
 		return lastAdmin(err, name, "the account stays enabled")
 	}
-	d.Audit("cli", action, name, "")
+	d.AuditLogged(termLogger(), "cli", action, name, "")
 	fmt.Fprintln(out, done, word(name))
 	return nil
 }

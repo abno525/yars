@@ -74,7 +74,7 @@ func (s *Server) userFactorReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if was {
-		s.Store.DB().Audit(actor, "user.2fa", u.Username, "reset")
+		s.audit(actor, "user.2fa", u.Username, "reset")
 	}
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
@@ -89,7 +89,7 @@ func (s *Server) userUnlock(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(auth.UserFrom(r.Context()).Username, "login.unlock", u.Username, "")
+	s.audit(auth.UserFrom(r.Context()).Username, "login.unlock", u.Username, "")
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
@@ -203,7 +203,7 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 	if u.IsAdmin {
 		detail = append(detail, "admin")
 	}
-	s.Store.DB().Audit(actor.Username, "user.add", name, strings.Join(detail, ", "))
+	s.audit(actor.Username, "user.add", name, strings.Join(detail, ", "))
 	w.Header().Set("Cache-Control", "no-store")
 	s.usersPage(w, r, http.StatusOK, usersAdmin{Temp: &tempPassword{User: name, Password: pw}})
 }
@@ -243,7 +243,7 @@ func (s *Server) userRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor := auth.UserFrom(r.Context()).Username
-	s.Store.DB().Audit(actor, "user.role", u.Username, role)
+	s.audit(actor, "user.role", u.Username, role)
 	if u.Username == actor && role == "director" && u.Role != role && s.Notifier != nil {
 		s.Notifier.OwnDirector(actor)
 	}
@@ -302,7 +302,7 @@ func (s *Server) userFlag(flag string) http.HandlerFunc {
 				detail = "on"
 			}
 		}
-		d.Audit(actor.Username, action, u.Username, detail)
+		s.audit(actor.Username, action, u.Username, detail)
 		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 	}
 }
@@ -324,7 +324,7 @@ func (s *Server) userReset(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.Store.DB().Audit(auth.UserFrom(r.Context()).Username, "user.password", u.Username, "reset")
+	s.audit(auth.UserFrom(r.Context()).Username, "user.password", u.Username, "reset")
 	w.Header().Set("Cache-Control", "no-store")
 	s.usersPage(w, r, http.StatusOK, usersAdmin{Temp: &tempPassword{User: u.Username, Password: pw}})
 }
