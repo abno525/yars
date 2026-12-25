@@ -1,0 +1,189 @@
+{{define "admin_rules"}}
+<section class="panel" id="rules">
+  <div class="panelhead">
+    <div class="panelname"><h2>Rules</h2></div>
+    <div class="actions">
+      <div class="seg small" role="group" aria-label="Level">{{range .Filters}}<a class="{{if .Active}}on{{end}}"{{with .Keys}} aria-keyshortcuts="{{.}}"{{end}} href="{{.URL}}">{{.Label}} · {{.Count}}</a>{{end}}</div>
+      <a class="btn primary sm w128" href="/admin/rules?new=1" aria-keyshortcuts="N">New rule</a>
+    </div>
+  </div>
+  {{range .Problems}}<p class="checkerr flush" title="{{.}}">{{.}}</p>{{end}}
+  <table class="table ruletable" data-arrows="focus">
+    <thead><tr><th>Rule</th><th class="c-kind">Kind</th><th class="c-target">Applies to</th><th class="c-level">Level</th><th class="c-on">On</th><th class="c-act">Action</th></tr></thead>
+    <tbody>
+      {{range .Rows}}
+      {{/* Edit is the row the keys move to (Enter or e edits); d turns that row on or off; its id keeps it focused through the reload */}}
+      <tr{{with .Class}} class="{{.}}"{{end}} data-rowkeys>
+        <td class="rulecell"><span class="ruleid" title="{{.File}}">{{.ID}}</span><span class="rulemsg" title="{{.Message}}">{{.Message}}</span></td>
+        <td><span class="tag kind-{{.Kind}}">{{.KindLabel}}</span></td>
+        <td class="clip" title="{{.Target}}">{{.Target}}</td>
+        <td><span class="tag lvl-{{.Level}}">{{.Level}}</span></td>
+        <td>
+          <form class="flag" method="post" action="/admin/rules/toggle">
+            <input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="edit" value="{{$.Edit}}"><input type="hidden" name="on" value="{{if .On}}0{{else}}1{{end}}">
+            <button class="toggle{{if .On}} on{{end}}" role="switch" aria-checked="{{if .On}}true{{else}}false{{end}}" aria-label="Enabled" aria-keyshortcuts="D"><span></span></button>
+          </form>
+        </td>
+        <td>{{if .Editing}}<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-rule-{{.ID}}">Editing</span>{{else}}<a class="btn ghost sm w96" href="/admin/rules?edit={{.ID}}" data-nav id="row-rule-{{.ID}}" aria-keyshortcuts="E">Edit</a>{{end}}</td>
+      </tr>
+      {{else}}
+      {{template "empty_row" 6}}
+      {{end}}
+    </tbody>
+  </table>
+  <table class="table ruletable settingtable">
+    <thead><tr><th>Setting</th><th class="c-on">On</th><th class="c-act"><span class="sr">Action</span></th></tr></thead>
+    <tbody>
+      <tr>
+        {{- $rc := "Require Check before Sign off and Approve"}}{{if simple}}{{$rc = "Require Check before Complete"}}{{end}}
+        <td class="setname">{{$rc}}</td>
+        <td>
+          <form class="flag" method="post" action="/admin/rules/require-check">
+            <input type="hidden" name="on" value="{{if .RequireCheck}}0{{else}}1{{end}}">
+            <button class="toggle{{if .RequireCheck}} on{{end}}" role="switch" aria-checked="{{if .RequireCheck}}true{{else}}false{{end}}" aria-label="{{$rc}}"><span></span></button>
+          </form>
+        </td>
+        <td><span class="slot w96"></span></td>
+      </tr>
+      <tr>
+        <td class="setname"><div class="setline"><span>Check runs at once</span><span class="pstate error" title="{{.MaxRunError}}">{{.MaxRunError}}</span></div><form id="maxrun" method="post" action="/admin/rules/max-running" hidden></form></td>
+        <td><input class="numin" type="number" name="max_running" form="maxrun" min="1" max="32" value="{{.MaxRunning}}" aria-label="Check runs at once" required></td>
+        <td><button class="btn save sm w96" form="maxrun">Save</button></td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+<form class="panel sys" id="rulepack" method="post" action="/admin/rules/import" enctype="multipart/form-data">
+  <div class="panelhead">
+    <h2>Rule pack</h2>
+    <div class="actions"><span class="pstate{{if .PackBad}} error{{end}}" title="{{.PackMsg}}">{{.PackMsg}}</span><input class="restorefile" type="file" name="pack" accept=".yaml,.yml" required aria-label="Rule pack"><button class="btn primary sm w152">Import</button><a class="btn ghost sm w152" href="/admin/rules/export" download>Export</a><button class="btn secondary sm w152" formaction="/admin/rules/starter" formnovalidate{{if not .StarterLeft}} disabled{{end}}>Add starter rules</button></div>
+  </div>
+</form>
+<div class="rulesgrid">
+  {{template "rule_form" .Form}}
+  {{template "bench" .Bench}}
+</div>
+{{end}}
+
+{{define "rule_form"}}
+<form class="panel compact ruleform" method="post" action="/admin/rules/save" enctype="multipart/form-data">
+  <div class="panelhead"><h2>{{if .New}}New rule{{else}}Edit rule{{end}}</h2><span class="mono fname" title="{{.File}}">{{.File}}</span></div>
+  <input type="hidden" name="old" value="{{.Old}}">
+  <div class="rfields">
+    <label class="rf">ID<input class="monoin" name="id" value="{{.ID}}" required{{with index .Errs "id"}} aria-invalid="true"{{end}}><span class="ferr" title="{{index .Errs "id"}}">{{index .Errs "id"}}</span></label>
+    <fieldset class="rf"><legend>Kind</legend>
+      <div class="seg fill n4">
+        <label><input type="radio" name="kind" value="pattern"{{if eq .Kind "pattern"}} checked{{end}}><span>Pattern</span></label>
+        <label><input type="radio" name="kind" value="builtin"{{if eq .Kind "builtin"}} checked{{end}}><span>Built-in</span></label>
+        <label><input type="radio" name="kind" value="script"{{if eq .Kind "script"}} checked{{end}}><span>Script</span></label>
+        <label><input type="radio" name="kind" value="ai"{{if eq .Kind "ai"}} checked{{end}}><span>AI</span></label>
+      </div>
+    </fieldset>
+    <div class="rgrid">
+      <label class="rf">Applies to<select name="target">{{range .Targets}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <fieldset class="rf"><legend>Level</legend>
+        <div class="seg fill n2">
+          <label><input type="radio" name="level" value="error"{{if eq .Level "error"}} checked{{end}}><span>Error</span></label>
+          <label><input type="radio" name="level" value="warning"{{if eq .Level "warning"}} checked{{end}}><span>Warning</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <div class="k k-pattern">
+      <fieldset class="rf"><legend>Text must</legend>
+        <div class="seg fill n2">
+          <label><input type="radio" name="mode" value="forbid"{{if ne .Mode "require"}} checked{{end}}><span>Not match</span></label>
+          <label><input type="radio" name="mode" value="require"{{if eq .Mode "require"}} checked{{end}}><span>Match</span></label>
+        </div>
+      </fieldset>
+      <div class="rf"><span>Pattern</span>
+        <div class="regex"><span class="delim">/</span><input class="monoin" name="pattern" value="{{.Pattern}}" aria-label="Pattern"{{with index .Errs "pattern"}} aria-invalid="true"{{end}}><span class="delim">/</span><label class="aa"><input type="checkbox" name="icase" value="1"{{if .ICase}} checked{{end}}>Aa</label></div>
+        <div class="regexopts">
+          <label><input type="checkbox" name="multiline" value="1"{{if .Multiline}} checked{{end}}>Multiline</label>
+          <label><input type="checkbox" name="nocode" value="1"{{if .NoCode}} checked{{end}}>Skip code</label>
+          <label class="matchonly"><input type="checkbox" name="nonempty" value="1"{{if .NonEmpty}} checked{{end}}>Check empty parts</label>
+        </div>
+        <span class="ferr" title="{{index .Errs "pattern"}}">{{index .Errs "pattern"}}</span>
+      </div>
+    </div>
+    <fieldset class="rf k k-builtin"><legend>Check</legend>
+      <div class="opts">
+        {{range .Builtins}}<label class="opt"><input type="radio" name="check" value="{{.ID}}"{{if eq .ID $.Check}} checked{{end}}><span class="optname">{{.Name}}</span><span class="mono">{{.ID}}</span></label>{{end}}
+      </div>
+      <span class="ferr" title="{{index .Errs "check"}}">{{index .Errs "check"}}</span>
+    </fieldset>
+    <div class="rf k k-script"><span>Script</span>
+      <div class="scriptrow"><span class="mono scriptname" title="{{.Script}}">{{.Script}}</span><input type="file" name="script" aria-label="Script"{{with index .Errs "script"}} aria-invalid="true"{{end}}></div>
+      <span class="ferr" title="{{index .Errs "script"}}">{{index .Errs "script"}}</span>
+    </div>
+    <label class="rf k k-ai">Rule for the AI<textarea name="ai"{{with index .Errs "ai"}} aria-invalid="true"{{end}}>{{.AI}}</textarea><span class="ferr" title="{{index .Errs "ai"}}">{{index .Errs "ai"}}</span></label>
+    <label class="rf">Message<input name="message" value="{{.Message}}"></label>
+  </div>
+  <div class="pfoot flush">
+    {{if .New}}<span class="slot w112"></span>{{else}}<button class="btn danger sm w112" form="rule-delete" data-confirm="Delete the rule {{.Old}}?">Delete</button>{{end}}
+    <span class="pstate error" title="{{index .Errs "form"}}">{{index .Errs "form"}}</span>
+    <button class="btn secondary sm w128" type="button" hx-post="/admin/rules/try" hx-encoding="multipart/form-data" hx-target="#bench-out" hx-swap="outerHTML" hx-include="#bench [name='eng'], #bench-fid">Try unsaved</button>
+    <button class="btn primary sm w128">Save</button>
+  </div>
+</form>
+{{if not .New}}<form id="rule-delete" method="post" action="/admin/rules/delete" hidden><input type="hidden" name="id" value="{{.Old}}"></form>{{end}}
+{{end}}
+
+{{define "bench"}}
+<section class="panel compact bench" id="bench">
+  <div class="panelhead"><h2>Test bench</h2></div>
+  <form class="benchform" method="post" action="/admin/rules/bench" hx-post="/admin/rules/bench" hx-target="#bench-out" hx-swap="outerHTML">
+    <label class="rf flush">Rule<select name="rule">{{range .Rules}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+    <div class="rgrid flush">
+      <label class="rf">Engagement<select name="eng" hx-get="/admin/rules/bench/findings" hx-trigger="change" hx-target="#bench-fid" hx-swap="outerHTML">{{range .Engs}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+      <label class="rf">Finding{{template "bench_findings" .}}</label>
+    </div>
+    <div class="benchrun flush"><button class="btn secondary sm w176">Try</button><button class="btn primary sm w176" name="all" value="1">Run on engagement</button></div>
+  </form>
+  {{template "bench_out" .}}
+</section>
+{{end}}
+
+{{define "bench_findings"}}<select id="bench-fid" name="fid">{{range .Findings}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>{{end}}
+
+{{define "bench_out"}}
+{{if .All}}
+<div class="benchout flush" id="bench-out">
+  <div class="benchhead"><span class="benchsum mono" title="{{.Summary}}">{{.Summary}} · <span data-fp-count>0 false positives</span> · {{.At}}</span></div>
+  <table class="table benchtable benchall">
+    <thead><tr><th class="c-id">ID</th><th>Finding</th><th class="c-hits">Hits</th><th class="c-quote">Quote</th><th class="c-fp">False pos.</th></tr></thead>
+    <tbody>
+      {{range .FRows}}
+      <tr>
+        <td class="mono">{{.ID}}</td>
+        <td title="{{.Title}}"><a class="strong" href="{{.URL}}">{{.Title}}</a></td>
+        <td class="mono c-hits">{{.Hits}}</td>
+        <td title="{{.Quote}}">{{if .Quote}}<code>{{.Quote}}</code>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="c-fp">{{if .Hits}}<input type="checkbox" data-fp aria-label="False positive · {{.ID}}">{{end}}</td>
+      </tr>
+      {{else}}
+      {{template "empty_row" 5}}
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<div class="benchout flush" id="bench-out">
+  <div class="benchhead"><span class="cnt">Hits <span class="hits">{{if .Ran}}{{template "count" .Hits}}{{end}}</span></span></div>
+  <table class="table benchtable">
+    <thead><tr><th class="c-level">Level</th><th>Message</th><th class="c-quote">Quote</th><th class="c-where">Section</th></tr></thead>
+    <tbody>
+      {{range .Rows}}
+      <tr>
+        <td><span class="tag lvl-{{.Level}}">{{.Level}}</span></td>
+        <td title="{{.Message}}">{{.Message}}</td>
+        <td title="{{.Quote}}">{{if .Quote}}<code>{{.Quote}}</code>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td title="{{.Where}}">{{with .Where}}{{.}}{{else}}<span class="muted">—</span>{{end}}</td>
+      </tr>
+      {{else}}
+      {{template "empty_row" 4}}
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+{{end}}

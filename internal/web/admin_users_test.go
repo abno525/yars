@@ -24,10 +24,12 @@ func TestFlagsAreSwitches(t *testing.T) {
 		// Disabled is the same switch: turning it on asks first, your own is locked
 		`<button class="toggle" role="switch" aria-checked="false" aria-label="Disabled alice" data-confirm="Disable alice?" aria-keyshortcuts="D"><span></span></button>`,
 		`<button class="toggle" role="switch" aria-checked="false" aria-label="Disabled dora" data-confirm="Disable dora?" aria-keyshortcuts="D" disabled><span></span></button>`)
-	src := templateText(t, "admin.html")
-	for _, bad := range []string{`<form class="toggle"`, `<button class="cbx`, `aria-pressed`} {
-		if strings.Contains(src, bad) {
-			t.Errorf("admin.html still has %s", bad)
+	for _, f := range []string{"admin_users.html", "admin_rules.html", "admin_webhooks.html", "admin_system.html"} {
+		src := templateText(t, f)
+		for _, bad := range []string{`<form class="toggle"`, `<button class="cbx`, `aria-pressed`} {
+			if strings.Contains(src, bad) {
+				t.Errorf("%s still has %s", f, bad)
+			}
 		}
 	}
 	css := styleSheet(t)

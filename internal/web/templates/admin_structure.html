@@ -1,0 +1,60 @@
+{{define "admin_structure"}}
+{{if .Saved}}
+<div class="savedbar" role="status">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>
+  <strong>Saved</strong><span class="hashchip">{{.Saved}}</span><span class="mono clip">.yars/config.yaml</span>
+</div>
+{{end}}
+<form class="structform" method="post" action="/admin/structure">
+  <input type="hidden" name="base" value="{{.Base}}">
+  <div class="structhead">
+    <span class="pstate error" title="{{.Error}}">{{.Error}}</span>
+    <span class="mono chgslot" id="struct-changes">{{.Changes}}</span>
+    <a class="btn secondary w128" href="/admin/structure">Discard</a>
+    <button class="btn save w128" name="op" value="save" aria-keyshortcuts="Control+S">Save</button>
+  </div>
+  <div class="structgrid">
+    {{range .Lists}}{{$l := .}}
+    <section class="panel compact slist">
+      <div class="panelhead"><h2>{{.Title}} <span class="qcnt{{if not .Items}} zero{{end}}">{{len .Items}}</span></h2></div>
+      <div class="sitems flush">
+      {{range $i, $it := .Items}}
+        <div class="sitem">
+          {{if .Sev}}<span class="sw seg-{{.Value}}"></span>{{end}}
+          <input name="{{$l.Field}}" value="{{.Value}}"{{if .Locked}} readonly{{end}} aria-label="{{$l.Title}} {{.Value}}"><input type="hidden" name="was_{{$l.Field}}" value="{{.Was}}">
+          {{if eq $l.Key "report"}}<label class="sapp"><input type="checkbox" name="appendix" value="{{$i}}"{{if .Appendix}} checked{{end}} aria-label="Appendix {{.Value}}">Appendix</label>{{else}}<span class="mono sused">{{.Used}}</span>{{end}}
+          <button class="btn ghost sm icon" name="op" value="up:{{$l.Key}}:{{$i}}" aria-label="Up"{{if eq $i 0}} disabled{{end}}>↑</button>
+          <button class="btn ghost sm icon" name="op" value="down:{{$l.Key}}:{{$i}}" aria-label="Down"{{if .Last}} disabled{{end}}>↓</button>
+          {{if .Locked}}{{template "lock"}}{{else}}<button class="btn ghost sm icon rm" name="op" value="del:{{$l.Key}}:{{$i}}" aria-label="Remove">×</button>{{end}}
+        </div>
+      {{end}}
+      </div>
+      <div class="sadd flush">
+        <input class="grow" name="new_{{.Key}}" value="{{.New}}" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
+        <button class="btn secondary sm w152" name="op" value="add:{{.Key}}">Add</button>
+      </div>
+    </section>
+    {{end}}
+  </div>
+  {{/* a version picked draws this panel again, and the count at the top; the other panels keep what is typed */}}
+  <section class="panel" id="struct-cvss">
+    <div class="panelhead"><h2>CVSS</h2>
+      <input type="hidden" name="drawn" value="{{.Version}}">
+      <label class="verpick">Version<select name="version" id="cvss-version" data-choose hx-post="/admin/structure" hx-trigger="yars:choose" hx-include="closest form" hx-target="#struct-cvss" hx-select="#struct-cvss" hx-select-oob="#struct-changes" hx-swap="outerHTML">{{range .Versions}}<option value="{{.}}"{{if eq . $.Version}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+    </div>
+    <table class="table stable cvsstd flush">
+      <thead><tr><th class="c-metric">Metric</th><th class="c-key">Key</th><th>Standard value</th><th class="c-num">Non-standard</th></tr></thead>
+      <tbody>
+      {{range .Metrics}}{{$m := .}}
+        <tr{{if ne .Std .Was}} class="editing"{{end}}>
+          <td class="strong clip">{{.Name}}</td>
+          <td class="mono">{{.Key}}</td>
+          <td><div class="seg stdseg">{{range .Values}}<label><input type="radio" name="std_{{$m.Key}}" value="{{.Code}}"{{if eq .Code $m.Std}} checked{{end}}><span title="{{.Name}}">{{.Code}}</span></label>{{end}}<label><input type="radio" name="std_{{$m.Key}}" value="-"{{if not $m.Std}} checked{{end}}><span>—</span></label></div></td>
+          <td class="num">{{template "count" .NonStd}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </section>
+</form>
+{{end}}

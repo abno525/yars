@@ -86,7 +86,7 @@ func TestRuleTablesEmptyValues(t *testing.T) {
 	}
 	quote := `{{if .Quote}}<code>{{.Quote}}</code>{{else}}<span class="muted">—</span>{{end}}`
 	where := `<td title="{{.Where}}">{{with .Where}}{{.}}{{else}}<span class="muted">—</span>{{end}}</td>`
-	for file, n := range map[string]int{"admin.html": 2, "checks.html": 1} {
+	for file, n := range map[string]int{"admin_rules.html": 2, "checks.html": 1} {
 		src, err := templateFS.ReadFile("templates/" + file)
 		if err != nil {
 			t.Fatal(err)

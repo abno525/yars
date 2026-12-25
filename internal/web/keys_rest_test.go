@@ -71,14 +71,14 @@ func TestAdminRulesWebhooksKeys(t *testing.T) {
 		`<table class="table ruletable" data-arrows="focus">`, `<tr data-rowkeys>`,
 		`<a class="btn ghost sm w96" href="/admin/rules?edit=none" data-nav id="row-rule-none" aria-keyshortcuts="E">Edit</a>`,
 		`<button class="toggle on" role="switch" aria-checked="true" aria-label="Enabled" aria-keyshortcuts="D"><span></span></button>`)
-	tplHas(t, "admin.html", `<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-rule-{{.ID}}">Editing</span>`,
-		`<table class="table stable hooktable" data-arrows="focus">`,
+	tplHas(t, "admin_rules.html", `<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-rule-{{.ID}}">Editing</span>`,
+		`aria-label="Enabled" aria-keyshortcuts="D"><span></span></button>`)
+	tplHas(t, "admin_webhooks.html", `<table class="table stable hooktable" data-arrows="focus">`,
 		`<a href="/admin/webhooks?hook={{.ID}}" title="{{.URL}}" data-nav id="row-hook-{{.ID}}">{{.URL}}</a>`,
-		`aria-label="Enabled" aria-keyshortcuts="D"><span></span></button>`,
 		`<a class="btn secondary sm w96" href="/admin/webhooks?edit={{.ID}}&amp;hook={{.ID}}" aria-keyshortcuts="E">Edit</a>`,
 		`<button class="btn danger sm w96" data-confirm="Delete the webhook to {{.URL}}?">Delete</button>`,
-		`<input name="url" type="url" value="{{.Form.URL}}" placeholder="https://" required{{if not .Form.ID}} aria-keyshortcuts="N"{{end}}>`,
-		`<button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s session?">Revoke</button>`,
+		`<input name="url" type="url" value="{{.Form.URL}}" placeholder="https://" required{{if not .Form.ID}} aria-keyshortcuts="N"{{end}}>`)
+	tplHas(t, "admin_activity.html", `<button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s session?">Revoke</button>`,
 		`data-confirm="Revoke {{.User}}'s token {{.Name}}?" aria-keyshortcuts="R">Revoke</button>`)
 	js := script(t, "keys.js")
 	wantAll(t, "keys.js", js, "if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }")
@@ -113,8 +113,9 @@ func TestRestKeysReview(t *testing.T) {
 		t.Error("x's row shows where x ticks nothing")
 	}
 	tplHas(t, "settings.html", `<table class="table stable tokentable" data-arrows="focus">`)
-	tplHas(t, "admin.html", `<table class="table stable usertable" data-arrows="focus">`, `<table class="table ruletable" data-arrows="focus">`,
-		`<table class="table stable hooktable" data-arrows="focus">`,
+	tplHas(t, "admin_users.html", `<table class="table stable usertable" data-arrows="focus">`)
+	tplHas(t, "admin_rules.html", `<table class="table ruletable" data-arrows="focus">`)
+	tplHas(t, "admin_webhooks.html", `<table class="table stable hooktable" data-arrows="focus">`,
 		`placeholder="https://" required{{if not .Form.ID}} aria-keyshortcuts="N"{{end}}>`)
 }
 

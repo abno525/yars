@@ -1,0 +1,257 @@
+{{define "admin_system"}}
+{{with .Health}}
+<section class="panel sys">
+  <div class="panelhead">
+    <h2>Health{{if .Errors}}<span class="tag bad">{{.Errors}} error{{if ne .Errors 1}}s{{end}}</span>{{end}}{{if .Warnings}}<span class="tag warn">{{.Warnings}} warning{{if ne .Warnings 1}}s{{end}}</span>{{end}}</h2>
+    <div class="actions"><span class="checked">Checked <span class="mono">{{.Checked}}</span></span><form method="post" action="/admin/system/check"><button class="btn save sm w128">Run integrity</button></form></div>
+  </div>
+  <div class="pbody flush">
+    <table class="table stable healthtable">
+      <thead><tr><th class="c-check">Check</th><th class="c-state">Status</th><th class="c-result">Result</th><th>Detail</th></tr></thead>
+      <tbody>
+        {{range .Rows}}
+        <tr><td class="clip">{{if .URL}}<a class="lk" href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td><td><span class="tag {{.State}}">{{.Label}}</span></td><td class="clip" title="{{.Result}}">{{.Result}}</td><td class="dt clip" title="{{.Detail}}">{{.Detail}}</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+<form class="panel sys" id="backup" method="post" action="/admin/system/backup" data-file>
+  <div class="panelhead">
+    <h2>Backup</h2>
+    <div class="actions"><button class="btn primary sm w152">Download backup</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="stats">
+      <div class="st"><span class="sl">Last backup</span><span class="sv">{{.LastBackup}}</span></div>
+      <div class="st"><span class="sl">Size</span><span class="sv">{{.BackupSize}}</span></div>
+      <div class="st"><span class="sl">By</span><span class="sv">{{.BackupBy}}</span></div>
+      <div class="st"><span class="sl">Keys</span><span class="sv">{{.BackupKey}}</span></div>
+      <div class="st"><span class="sl">Encrypted</span><span class="sv">{{.BackupSealed}}</span></div>
+    </div>
+    <div class="sfields">
+      <div class="sfield"><span class="sl">Contents</span>
+        <div class="sfc">
+          <label class="chk"><input type="checkbox" checked disabled>Database</label>
+          <label class="chk"><input type="checkbox" checked disabled>Repos</label>
+          <label class="chk"><input type="checkbox" checked disabled>Settings</label>
+          <label class="chk"><input type="checkbox" name="key" value="1">Keys</label>
+          <label class="chk"><input type="checkbox" checked disabled>Evidence</label>
+        </div>
+      </div>
+    </div>
+  </div>
+</form>
+{{with .BackupKeys}}
+{{/* no data-guard: the browser would keep what is typed as a draft, and it may be a secret key */}}
+<form class="panel sys" id="backupenc" method="post" action="/admin/system/backup/keys">
+  <div class="panelhead">
+    <h2>Backup encryption</h2>
+    <div class="actions"><span class="pstate error" title="{{.Error}}">{{.Error}}</span><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="stats">
+      <div class="st"><span class="sl">Recipients</span><span class="sv">{{.Count}}</span></div>
+      <div class="st"><span class="sl">Changed</span><span class="sv">{{.Changed}}</span></div>
+      <div class="st wide"><span class="sl">By</span><span class="sv">{{.By}}</span></div>
+    </div>
+    <div>
+      {{$bad := .Bad}}{{range .Fields}}
+      <label class="frow"><span class="flabel">Recipient {{.N}}</span><input class="monoin" name="key{{.N}}" value="{{.Value}}" maxlength="4096" autocomplete="off" spellcheck="false"{{if eq .N $bad}} autofocus{{end}}></label>
+      {{end}}
+    </div>
+  </div>
+</form>
+{{end}}
+<form class="panel sys" id="retention" method="post" action="/admin/system/retention">
+  <div class="panelhead">
+    <h2>Retention</h2>
+    <div class="actions"><span class="pstate error" title="{{.RetentionError}}">{{.RetentionError}}</span><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="stats">
+      <div class="st"><span class="sl">Due in 7 days</span><span class="sv">{{.DueSoon}}</span></div>
+      <div class="st wide"><span class="sl">Last prune</span><span class="sv" title="{{.LastPruneDetail}}">{{.LastPrune}}{{with .LastPruneDetail}} · {{.}}{{end}}</span></div>
+    </div>
+    <div class="sfields">
+      <label class="sfield"><span class="sl">Audit log</span><span class="sfc"><input class="w96" type="number" name="audit_days" min="0" max="3650" value="{{.Retention.audit_days}}"{{if eq .RetentionBad "audit_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
+      <label class="sfield"><span class="sl">Check runs</span><span class="sfc"><input class="w96" type="number" name="check_run_days" min="0" max="3650" value="{{.Retention.check_run_days}}"{{if eq .RetentionBad "check_run_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
+      <label class="sfield"><span class="sl">Sessions</span><span class="sfc"><input class="w96" type="number" name="session_days" min="0" max="3650" value="{{.Retention.session_days}}"{{if eq .RetentionBad "session_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
+      <label class="sfield"><span class="sl">Archived engagements</span><span class="sfc"><input class="w96" type="number" name="archive_days" min="0" max="3650" value="{{.Retention.archive_days}}"{{if eq .RetentionBad "archive_days"}} autofocus{{end}}><span class="muted">days</span></span></label>
+    </div>
+  </div>
+</form>
+{{with .AIUsage}}
+<section class="panel sys" id="aiusage">
+  <div class="panelhead"><h2>AI usage</h2></div>
+  <div class="pbody flush">
+    {{range .Periods}}
+    <div class="stats">
+      <div class="st"><span class="sl">Period</span><span class="sv">{{.Label}}</span></div>
+      <div class="st"><span class="sl">Calls</span><span class="sv">{{.Calls}}</span></div>
+      <div class="st"><span class="sl">Tokens in</span><span class="sv">{{.In}}</span></div>
+      <div class="st"><span class="sl">Tokens out</span><span class="sv">{{.Out}}</span></div>
+      <div class="st"><span class="sl">Cost</span><span class="sv">{{.Cost}}</span></div>
+    </div>
+    {{end}}
+    <table class="table stable usagetable">
+      <thead><tr><th>User</th><th class="c-num">Calls</th><th class="c-num">Tokens in</th><th class="c-num">Tokens out</th><th class="c-num">Cost</th></tr></thead>
+      <tbody>
+        {{range .Users}}<tr><td class="clip" title="{{.User}}">{{.User}}</td><td class="num" title="{{.Calls}}">{{.Calls}}</td><td class="num" title="{{.In}}">{{.In}}</td><td class="num" title="{{.Out}}">{{.Out}}</td><td class="num" title="{{.Cost}}">{{.Cost}}</td></tr>
+        {{else}}{{template "empty_row" 5}}{{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+<form class="panel sys" id="restore" method="post" action="/admin/system/restore" enctype="multipart/form-data">
+  <div class="panelhead">
+    <h2>Restore</h2>
+    <div class="actions"><span class="pstate error" title="{{.RestoreError}}">{{.RestoreError}}</span><button class="btn primary sm w128">Restore</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="sfields">
+      <label class="sfield"><span class="sl">Backup key</span><input class="restorefile" type="file" name="backupkey"{{if eq .RestoreBad "backupkey"}} autofocus{{end}}></label>
+      <label class="sfield"><span class="sl">Backup</span><input class="restorefile" type="file" name="backup" accept=".zip,.age" required{{if eq .RestoreBad "backup"}} autofocus{{end}}></label>
+    </div>
+    {{with .Restored}}
+    <div class="stats">
+      <div class="st"><span class="sl">Schema</span><span class="sv">v{{.Schema}}{{if ne .Schema .Now}}, migrated to v{{.Now}}{{end}}</span></div>
+      <div class="st"><span class="sl">Engagements</span><span class="sv">{{.Engagements}}</span></div>
+      <div class="st"><span class="sl">Findings</span><span class="sv">{{.Find}}</span></div>
+      <div class="st"><span class="sl">Keys</span><span class="sv">{{if .HasKey}}with key{{else}}without key{{end}}</span></div>
+      <div class="st"><span class="sl">Point in time</span><span class="sv">{{if .PointInTime}}Yes{{else}}No{{end}}</span></div>
+    </div>
+    <div class="stats">
+      <div class="st"><span class="sl">Two-factor login</span><span class="sv">{{.TwoFactor}} account{{if ne .TwoFactor 1}}s{{end}}</span></div>
+      <div class="st"><span class="sl">Deliveries given up</span><span class="sv">{{.Deliveries}}</span></div>
+    </div>
+    <div class="copyrow flush"><code id="restore-cmd" title="yars serve --data {{.Target}}">yars serve --data {{.Target}}</code><button type="button" class="btn save sm w96" data-copy="restore-cmd">Copy</button></div>
+    {{end}}
+    <div class="stats">
+      <div class="st"><span class="sl">Last restore</span><span class="sv">{{.LastRestore}}</span></div>
+      <div class="st"><span class="sl">By</span><span class="sv">{{.RestoreBy}}</span></div>
+      <div class="st wide"><span class="sl">Folder</span><span class="sv" title="{{.RestoreDir}}">{{.RestoreDir}}</span></div>
+    </div>
+  </div>
+</form>
+{{if not simple}}
+<form class="panel sys" id="clones" method="post" action="/admin/system/clones">
+  <div class="panelhead">
+    <h2>Git</h2>
+    <div class="actions"><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="sfields">
+      <div class="sfield"><span class="sl">Other engagements in clones</span><span class="sfc"><span class="seg n2" role="radiogroup" aria-label="Other engagements in clones">{{range .Clones}}<label><input type="radio" name="clones" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</span></span></div>
+    </div>
+  </div>
+</form>
+{{end}}
+<section class="panel sys">
+  <div class="panelhead">
+    <h2>Operations</h2>
+    <div class="actions">
+      <form method="post" action="/admin/system/sync"><button class="btn secondary sm w136">Sync pointers</button></form>
+      <form method="post" action="/admin/system/reindex"><button class="btn secondary sm w136">Rebuild index</button></form>
+      <form method="post" action="/admin/system/migrate"><button class="btn secondary sm w136">Migrate status</button></form>
+    </div>
+  </div>
+  <div class="pbody flush">
+    <div class="stats">
+      <div class="st"><span class="sl">Index build</span><span class="sv">{{.IndexBuild}}</span></div>
+      <div class="st"><span class="sl">Schema</span><span class="sv">v{{.Schema}}</span></div>
+      <div class="st wide"><span class="sl">Last operation</span><span class="sv{{if and .Op (not .OpOK)}} error{{end}}" title="{{.OpResult}}">{{if .OpResult}}{{.OpResult}}{{else}}—{{end}}</span></div>
+    </div>
+    {{if .OpItems}}
+    <table class="table stable">
+      <thead><tr><th>To migrate</th></tr></thead>
+      <tbody>{{range .OpItems}}<tr><td class="dt clip" title="{{.}}">{{.}}</td></tr>{{end}}</tbody>
+    </table>
+    {{end}}
+  </div>
+</section>
+<section class="panel sys">
+  <div class="panelhead"><h2>Server</h2></div>
+  <div class="pbody flush">
+    <div class="stats">
+      <div class="st"><span class="sl">Version</span><span class="sv" title="{{.Version}}">{{.Version}}</span></div>
+      <div class="st"><span class="sl">Running since</span><span class="sv">{{.Started}}</span></div>
+      <div class="st"><span class="sl">Up for</span><span class="sv">{{.Uptime}}</span></div>
+      <div class="st"><span class="sl">Database</span><span class="sv">{{.DBSize}}</span></div>
+      <div class="st"><span class="sl">Git clone</span><span class="sv mono">{{.GitClone}}</span></div>
+    </div>
+    <div class="stats">
+      <div class="st"><span class="sl">Users</span><span class="sv">{{.Users}}</span></div>
+      <div class="st"><span class="sl">Engagements</span><span class="sv">{{.Engagements}}</span></div>
+      <div class="st"><span class="sl">Archived</span><span class="sv">{{.Archived}}</span></div>
+      <div class="st"><span class="sl">Findings</span><span class="sv">{{.Findings}}</span></div>
+      <div class="st"><span class="sl">Chat messages</span><span class="sv">{{.Messages}}</span></div>
+    </div>
+    <div class="stats">
+      <div class="st wide"><span class="sl">Data folder</span><span class="sv" title="{{.DataDir}}">{{.DataDir}}</span></div>
+    </div>
+    {{- if simple}}
+    <div class="stats">
+      <div class="st wide"><span class="sl">Workflow</span><span class="sv" title="Simple (set by yars init)">Simple (set by yars init)</span></div>
+    </div>
+    {{- end}}
+  </div>
+</section>
+{{with .State}}
+<section class="panel sys" id="state">
+  <div class="panelhead"><h2>Current state</h2></div>
+  <div class="pbody flush">
+    <div class="stats">
+      <div class="st"><span class="sl">Checks running</span><span class="sv">{{.ChecksRunning}}</span></div>
+      <div class="st"><span class="sl">Checks queued</span><span class="sv">{{.ChecksQueued}}</span></div>
+      <div class="st"><span class="sl">Fixes running</span><span class="sv">{{.Fixes}}</span></div>
+      <div class="st"><span class="sl">Deliveries waiting</span><span class="sv">{{.Deliveries}}</span></div>
+      <div class="st"><span class="sl">Mails waiting</span><span class="sv">{{.Mails}}</span></div>
+    </div>
+    <table class="table stable usagetable">
+      <thead><tr><th>Account</th><th class="c-num">Event streams</th></tr></thead>
+      <tbody>
+        {{range .Streams}}<tr><td class="clip" title="{{.User}}">{{.User}}</td><td class="num">{{.Open}}</td></tr>
+        {{else}}{{template "empty_row" 2}}{{end}}
+      </tbody>
+    </table>
+    <table class="table stable usagetable">
+      <thead><tr><th>Repository lock</th><th class="c-num">Held for</th><th class="c-num">Waiting</th></tr></thead>
+      <tbody>
+        {{range .Locks}}<tr><td class="clip" title="{{.Repo}}">{{.Repo}}</td><td class="num">{{.Held}}</td><td class="num">{{.Waiting}}</td></tr>
+        {{else}}{{template "empty_row" 3}}{{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="panel sys" id="syslog">
+  <div class="panelhead"><h2>Log <span class="{{if .Lines}}qcnt{{else}}qcnt zero{{end}}">{{len .Lines}}</span></h2></div>
+  <div class="pbody flush">
+    <table class="table ruletable settingtable">
+      <thead><tr><th>Setting</th><th class="c-on">On</th><th class="c-act">Until</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="setname">Debug level for 15 minutes</td>
+          <td>
+            <form class="flag" method="post" action="/admin/system/debug">
+              <input type="hidden" name="on" value="{{if .DebugOn}}0{{else}}1{{end}}">
+              <button class="toggle{{if .DebugOn}} on{{end}}" role="switch" aria-checked="{{if .DebugOn}}true{{else}}false{{end}}" aria-label="Debug level for 15 minutes"{{if not .CanDebug}} disabled{{end}}><span></span></button>
+            </form>
+          </td>
+          <td><span class="slot w96 mono">{{.DebugUntil}}</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <table class="table stable healthtable">
+      <thead><tr><th class="c-time">Time</th><th class="c-state">Level</th><th>Line</th></tr></thead>
+      <tbody>
+        {{range .Lines}}<tr><td class="mono">{{.Time}}</td><td><span class="tag {{.State}}">{{.Level}}</span></td><td class="dt clip" title="{{.Text}}">{{.Text}}</td></tr>
+        {{else}}{{template "empty_row" 3}}{{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
+{{end}}

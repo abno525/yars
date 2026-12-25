@@ -223,12 +223,17 @@ func (s *Server) init() {
 	shared := []string{"templates/layout.html", "templates/partials.html", "templates/cvss.html", "templates/details.html", "templates/workflow.html", "templates/chat.html", "templates/checks.html", "templates/retest.html", "templates/progress.html", "templates/assets.html", "templates/refs.html"}
 	names, _ := fs.Glob(templateFS, "templates/*.html")
 	own := template.FuncMap{"simple": func() bool { return s.flow().Simple }}
+	const adminParts = "templates/admin_" // a file per tab of admin.html, no pages of their own
 	for _, n := range names {
-		if slices.Contains(shared, n) {
+		if slices.Contains(shared, n) || strings.HasPrefix(n, adminParts) {
 			continue
 		}
+		files := append(slices.Clone(shared), n)
 		base := strings.TrimPrefix(n, "templates/")
-		s.pages[base] = template.Must(template.New(base).Funcs(funcs).Funcs(own).ParseFS(templateFS, append(slices.Clone(shared), n)...))
+		if base == "admin.html" {
+			files = append(files, adminParts+"*.html")
+		}
+		s.pages[base] = template.Must(template.New(base).Funcs(funcs).Funcs(own).ParseFS(templateFS, files...))
 	}
 }
 
