@@ -120,7 +120,7 @@ func updateReportSection(s *Server, ctx context.Context, u config.User, a args) 
 	if valid := s.conf().ReportSections; !slices.Contains(valid, name) {
 		return "", invalid("unknown report section %q; valid sections: %s", name, strings.Join(valid, ", "))
 	}
-	err := s.Store.UpdateReportSection(a.str("engagement"), name, body, a.str("base"), u.GitAuthor())
+	err := s.Store.UpdateReportSection(a.str("engagement"), name, body, a.str("base"), u)
 	if errors.Is(err, store.ErrConflict) {
 		return "", refuse("conflict", "the section changed since you read it; read_report again and retry")
 	}

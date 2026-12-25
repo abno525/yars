@@ -45,6 +45,20 @@ func (s *Store) mayRead(eng string, u config.User) error {
 	return nil
 }
 
+// onTeam refuses a write to eng by an account that does not see it: for them
+// there is no such engagement (ErrNotFound). A git author is asked nothing
+// (Actor).
+func (s *Store) onTeam(who Actor, eng string) error {
+	u, ok := who.(config.User)
+	if !ok {
+		return nil
+	}
+	if sees, err := s.Sees(u, eng); err != nil || !sees {
+		return cmpErr(err, ErrNotFound)
+	}
+	return nil
+}
+
 // Team are those of users who can open engagement eng, as Sees says, without the
 // disabled ones and each with the role it has there, as In gives it. It is for a
 // list of accounts: the team is read once. Who of them may be a reviewer of a

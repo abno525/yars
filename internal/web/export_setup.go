@@ -9,7 +9,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/store"
 )
@@ -247,7 +246,7 @@ func (s *Server) destSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		file := exportersRel + f.ID + ".yaml"
-		err = s.Store.EditSettings("exporters: save "+f.ID, author(p.User), func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+		err = s.Store.EditSettings("exporters: save "+f.ID, p.User, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
 			if _, err := read(file); f.New && err == nil {
 				return nil, &destErr{"id already used"}
 			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -295,7 +294,7 @@ func (s *Server) destDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	err := s.Store.EditSettings("exporters: delete "+id, author(auth.UserFrom(r.Context())), func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+	err := s.Store.EditSettings("exporters: delete "+id, p.User, func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
 		return []store.SettingsFile{{Path: exportersRel + id + ".yaml"}}, nil
 	}, nil)
 	if err != nil {

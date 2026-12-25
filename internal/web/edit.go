@@ -327,7 +327,7 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	var ref store.FindingRef
 	if mode == "template" && tpl != "" {
-		ref, err = s.Store.CreateFindingFound(eng, title, tpl, store.TemplateFill{Host: r.FormValue("host"), URL: r.FormValue("url")}, r.PostForm["found_by"], author(p.User))
+		ref, err = s.Store.CreateFindingFound(eng, title, tpl, store.TemplateFill{Host: r.FormValue("host"), URL: r.FormValue("url")}, r.PostForm["found_by"], p.User)
 		for _, no := range []error{store.ErrInvalidValue, store.ErrInvalidBody} {
 			if errors.Is(err, no) { // what was typed does not fit
 				bad(strings.TrimPrefix(err.Error(), no.Error()+": "))
@@ -341,7 +341,7 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		ref, err = s.Store.CreateFindingFound(eng, title, "", store.TemplateFill{}, r.PostForm["found_by"], author(p.User))
+		ref, err = s.Store.CreateFindingFound(eng, title, "", store.TemplateFill{}, r.PostForm["found_by"], p.User)
 	}
 	var denied *workflow.Denied
 	if errors.As(err, &denied) { // a finder who has no account any more

@@ -895,7 +895,7 @@ var coreTools = []tool{
 			var err error
 			fill, finders := store.TemplateFill{Host: a.str("host"), URL: a.str("url")}, usernames(a.str("found_by"))
 			if slug := a.str("template"); slug != "" {
-				ref, err = s.Store.CreateFindingFound(a.str("engagement"), a.str("title"), slug, fill, finders, u.GitAuthor())
+				ref, err = s.Store.CreateFindingFound(a.str("engagement"), a.str("title"), slug, fill, finders, u)
 				var sec *store.SectionError
 				if errors.As(err, &sec) && !s.ownSection(sec.Name) { // a pushed template's heading
 					return "", refusal{"invalid", store.ErrInvalidBody.Error() + ": " + sec.Err.Error(), sec.Name}
@@ -908,7 +908,7 @@ var coreTools = []tool{
 			} else if fill != (store.TemplateFill{}) {
 				return "", refuse("invalid", "host and url need template")
 			} else {
-				ref, err = s.Store.CreateFindingFound(a.str("engagement"), a.str("title"), "", fill, finders, u.GitAuthor())
+				ref, err = s.Store.CreateFindingFound(a.str("engagement"), a.str("title"), "", fill, finders, u)
 			}
 			if err != nil {
 				return "", err

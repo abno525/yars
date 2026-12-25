@@ -267,7 +267,7 @@ func (s *Server) saveBrand(p *page, f *brandForm, logo []byte) error {
 		return err
 	}
 	file, logoFile := brandsRel+f.ID+".yaml", brandsRel+f.ID+".png"
-	return s.Store.EditSettings("brands: save "+f.ID, author(p.User), func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+	return s.Store.EditSettings("brands: save "+f.ID, p.User, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
 		was, err := read(file)
 		gone := errors.Is(err, fs.ErrNotExist)
 		if err != nil && !gone {
@@ -324,7 +324,7 @@ func (s *Server) brandDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	err := s.Store.EditSettings("brands: delete "+id, author(p.User), func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+	err := s.Store.EditSettings("brands: delete "+id, p.User, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
 		file := brandsRel + id + ".yaml"
 		if _, err := read(file); errors.Is(err, fs.ErrNotExist) { // deleted meanwhile
 			return nil, store.ErrNotFound

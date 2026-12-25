@@ -492,7 +492,7 @@ const rulesRel = ".yars/rules/"
 func (s *Server) editRules(msg string, u config.User, fn func(cur *rules.Set, read func(string) ([]byte, error)) ([]store.SettingsFile, error)) error {
 	dir := rules.DirFor(s.Store.Repo().Dir)
 	var before *rules.Set
-	return s.Store.EditSettings(msg, author(u), func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+	return s.Store.EditSettings(msg, u, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
 		before = rules.Load(dir)
 		return fn(before, read)
 	}, func() error {
@@ -700,7 +700,7 @@ func (s *Server) maxRunningSave(w http.ResponseWriter, r *http.Request) {
 	dir := s.Store.Repo().Dir
 	was := s.conf().Checks.MaxRunning
 	changed := false
-	err = s.Store.EditSettings("config: checks.max_running", author(u), func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+	err = s.Store.EditSettings("config: checks.max_running", u, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
 		raw, err := read(configRel)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
