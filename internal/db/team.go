@@ -277,6 +277,20 @@ func (tx *Tx) Audit(actor, action, target, detail string) error {
 	return err
 }
 
+// Line is a line for the audit log that a change takes along. It is written in
+// the transaction of the change: without the line there is no change, and none
+// that is told as failed stands.
+type Line struct{ Actor, Action, Target, Detail string }
+
+func (tx *Tx) lines(ls []Line) error {
+	for _, l := range ls {
+		if err := tx.Audit(l.Actor, l.Action, l.Target, l.Detail); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // FailedLoginActor is the audit actor of failed logins: the typed name is
 // anyone's choice, so it goes in the target, never in the actor list.
 const FailedLoginActor = "(anonymous)"

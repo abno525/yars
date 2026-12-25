@@ -312,14 +312,13 @@ func (s *Server) settingsAccount(w http.ResponseWriter, r *http.Request) {
 		s.settingsError(w, r, func(v *settingsView) { v.AccountErr, v.Email = msg, email })
 		return
 	}
-	if err := s.Store.DB().SetEmail(u.Username, email); errors.Is(err, db.ErrEmailTaken) {
+	if err := s.Store.SetOwnEmail(email, u); errors.Is(err, db.ErrEmailTaken) {
 		s.settingsError(w, r, func(v *settingsView) { v.AccountErr, v.Email = "Email used by another account", email })
 		return
 	} else if err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "user.email", u.Username, email)
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -341,11 +340,10 @@ func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// every session of the account ends; this browser signs in again
-	if err := s.Store.DB().ChangePassword(u.Username, hash); err != nil {
+	if err := s.Store.SetOwnPassword(hash, u); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "user.password", u.Username, "")
 	s.signInAgain(w, u, hash)
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }

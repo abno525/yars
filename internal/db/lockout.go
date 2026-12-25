@@ -137,7 +137,11 @@ func (d *DB) Lockouts() (map[string]time.Time, error) {
 }
 
 // ClearLockout ends username's lockout and count (an admin's doing).
-func (d *DB) ClearLockout(username string) error {
-	_, err := d.Exec("DELETE FROM login_attempts WHERE username = ?", username)
-	return err
+func (d *DB) ClearLockout(username string, line ...Line) error {
+	return d.Tx(func(tx *Tx) error {
+		if _, err := tx.Exec("DELETE FROM login_attempts WHERE username = ?", username); err != nil {
+			return err
+		}
+		return tx.lines(line)
+	})
 }

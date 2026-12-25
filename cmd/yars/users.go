@@ -81,6 +81,12 @@ func cmdUsers(args []string, out io.Writer) error {
 	return nil
 }
 
+// cliLine is the line in the audit log of a command that changes an account:
+// it is stored with the change or neither is.
+func cliLine(action, name, detail string) db.Line {
+	return db.Line{Actor: "cli", Action: action, Target: name, Detail: detail}
+}
+
 // cmdDisabled disables an account (on) or enables it again:
 //
 //	yars disable --data <dir> <user>
@@ -101,10 +107,9 @@ func cmdDisabled(on bool, args []string, out io.Writer) error {
 	}
 	defer d.Close()
 	name := fs.Arg(0)
-	if err := d.SetDisabled(name, on); err != nil {
+	if err := d.SetDisabled(name, on, cliLine(action, name, "")); err != nil {
 		return lastAdmin(err, name, "the account stays enabled")
 	}
-	d.AuditLogged(termLogger(), "cli", action, name, "")
 	fmt.Fprintln(out, done, word(name))
 	return nil
 }

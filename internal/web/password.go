@@ -73,11 +73,10 @@ func (s *Server) passwordSet(w http.ResponseWriter, r *http.Request) {
 	}
 	// every session of the account ends (the temporary one too); this
 	// browser signs in again with the new password
-	if err := s.Store.DB().ChangePassword(u.Username, hash); err != nil {
+	if err := s.Store.SetOwnPassword(hash, u); err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "user.password", u.Username, "first login")
 	s.signInAgain(w, u, hash)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

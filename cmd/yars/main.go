@@ -1646,10 +1646,6 @@ func cmdUseradd(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// a piped password is a temporary one, the first admin's too
-	if err := d.AddUser(config.User{Username: name, Email: *email, Role: *role, PasswordHash: hash, IsAdmin: *admin, MustChange: !typed}); err != nil {
-		return err
-	}
 	detail := "role " + *role
 	if *admin {
 		detail += ", admin"
@@ -1660,7 +1656,11 @@ func cmdUseradd(args []string, in io.Reader, out io.Writer) error {
 			detail = "admin"
 		}
 	}
-	d.AuditLogged(termLogger(), "cli", "user.add", name, detail)
+	// a piped password is a temporary one, the first admin's too
+	u := config.User{Username: name, Email: *email, Role: *role, PasswordHash: hash, IsAdmin: *admin, MustChange: !typed}
+	if err := d.AddUser(u, cliLine("user.add", name, detail)); err != nil {
+		return err
+	}
 	switch {
 	case simple && *admin:
 		fmt.Fprintln(out, "\nadded", name, "(admin)")
@@ -1688,10 +1688,9 @@ func cmdAdmin(args []string, out io.Writer) error {
 	if !on && fs.Arg(1) != "off" {
 		return fmt.Errorf("usage: yars admin --data <dir> <user> on|off")
 	}
-	if err := d.SetAdmin(fs.Arg(0), on); err != nil {
+	if err := d.SetAdmin(fs.Arg(0), on, cliLine("user.admin", fs.Arg(0), fs.Arg(1))); err != nil {
 		return lastAdmin(err, fs.Arg(0), "the admin flag stays")
 	}
-	d.AuditLogged(termLogger(), "cli", "user.admin", fs.Arg(0), fs.Arg(1))
 	fmt.Fprintln(out, fs.Arg(0), "admin", fs.Arg(1))
 	return nil
 }
@@ -1717,10 +1716,9 @@ func cmdPasswd(args []string, in io.Reader, out io.Writer) error {
 	if typed {
 		set = d.SetPassword
 	}
-	if err := set(fs.Arg(0), hash); err != nil {
+	if err := set(fs.Arg(0), hash, cliLine("user.password", fs.Arg(0), "")); err != nil {
 		return err
 	}
-	d.AuditLogged(termLogger(), "cli", "user.password", fs.Arg(0), "")
 	fmt.Fprintln(out, "\npassword changed for", fs.Arg(0))
 	if !typed {
 		fmt.Fprintln(out, "the next login asks for a new password")
@@ -1739,10 +1737,9 @@ func cmdRole(args []string, out io.Writer) error {
 	} else if simple {
 		return errNoRoles
 	}
-	if err := d.SetRole(fs.Arg(0), fs.Arg(1)); err != nil {
+	if err := d.SetRole(fs.Arg(0), fs.Arg(1), cliLine("user.role", fs.Arg(0), fs.Arg(1))); err != nil {
 		return err
 	}
-	d.AuditLogged(termLogger(), "cli", "user.role", fs.Arg(0), fs.Arg(1))
 	fmt.Fprintln(out, fs.Arg(0), "is now", fs.Arg(1))
 	return nil
 }
@@ -1753,18 +1750,13 @@ func cmdUserdel(args []string, out io.Writer) error {
 		return err
 	}
 	defer d.Close()
-	gone, err := d.DeleteUserReport(fs.Arg(0))
+	gone, err := d.DeleteUserReport(fs.Arg(0), cliLine("user.delete", fs.Arg(0), ""))
 	if err != nil {
 		return lastAdmin(err, fs.Arg(0), "the account stays")
 	}
-	// the reviews the account was still to do went with it (db.Deleted)
-	detail := ""
-	if gone.Assignments > 0 {
-		detail = fmt.Sprintf("review assignments removed: %d", gone.Assignments)
-	}
-	d.AuditLogged(termLogger(), "cli", "user.delete", fs.Arg(0), detail)
 	fmt.Fprintln(out, "deleted", fs.Arg(0), "(their sessions and API tokens too)")
-	if detail != "" {
+	// the reviews the account was still to do went with it
+	if detail := gone.Detail(); detail != "" {
 		fmt.Fprintln(out, detail)
 	}
 	if len(gone.Unreviewed) > 0 {

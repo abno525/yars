@@ -182,7 +182,7 @@ func (s *Server) factorSetUp(w http.ResponseWriter, r *http.Request) {
 		s.factorSetUpForm(w, r, sec, setup, "Password is wrong")
 		return
 	}
-	codes, err := s.Auth.TurnOn(u, sec, step, sessionOf(r))
+	codes, err := s.Auth.TurnOn(u, sec, step, sessionOf(r), ownFactor(u, "on"))
 	if errors.Is(err, db.ErrTwoFactorOn) { // by another request meanwhile
 		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 		return
@@ -195,8 +195,13 @@ func (s *Server) factorSetUp(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "user.2fa", u.Username, "on")
 	s.showCodes(w, r, codes)
+}
+
+// ownFactor is the line in the audit log of a change u makes to their own
+// second factor.
+func ownFactor(u config.User, detail string) db.Line {
+	return db.Line{Actor: u.Username, Action: "user.2fa", Target: u.Username, Detail: detail}
 }
 
 // sessionOf is the token of this browser's session.
@@ -253,23 +258,18 @@ func (s *Server) factorChange(form factorView, do func(http.ResponseWriter, *htt
 }
 
 func (s *Server) factorNewCodes(w http.ResponseWriter, r *http.Request, u config.User) {
-	codes, err := s.Auth.NewCodes(u.Username)
+	codes, err := s.Auth.NewCodes(u.Username, ownFactor(u, "new recovery codes"))
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	s.audit(u.Username, "user.2fa", u.Username, "new recovery codes")
 	s.showCodes(w, r, codes)
 }
 
 func (s *Server) factorTurnOff(w http.ResponseWriter, r *http.Request, u config.User) {
-	off, err := s.Auth.TurnOff(u.Username, sessionOf(r))
-	if err != nil {
+	if _, err := s.Auth.TurnOff(u.Username, sessionOf(r), ownFactor(u, "off")); err != nil {
 		s.fail(w, err)
 		return
-	}
-	if off {
-		s.audit(u.Username, "user.2fa", u.Username, "off")
 	}
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }

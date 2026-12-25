@@ -120,8 +120,13 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	d := s.Store.DB()
-	err = d.AddFirstUser(config.User{Username: name, Email: email, Role: "director", PasswordHash: hash, IsAdmin: true})
+	// the simple workflow names the admin flag only, as Admin › Users does
+	detail := "first run: director, admin"
+	if s.flow().Simple {
+		detail = "first run: admin"
+	}
+	err = s.Store.DB().AddFirstUser(config.User{Username: name, Email: email, Role: "director", PasswordHash: hash, IsAdmin: true},
+		db.Line{Actor: name, Action: "user.add", Target: name, Detail: detail})
 	if errors.Is(err, db.ErrNotFirst) {
 		http.NotFound(w, r)
 		return
@@ -136,12 +141,6 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hasUsers.Store(true)
-	// the simple workflow names the admin flag only, as Admin › Users does
-	detail := "first run: director, admin"
-	if s.flow().Simple {
-		detail = "first run: admin"
-	}
-	s.audit(name, "user.add", name, detail)
 	tok, ok := s.Auth.Login(name, r.FormValue("password"))
 	if !ok {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
