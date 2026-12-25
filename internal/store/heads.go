@@ -219,8 +219,11 @@ func (s *Store) SyncPointers() error {
 	s.locks.main.Lock()
 	defer s.locks.main.Unlock()
 	ents, err := s.readDir("engagements")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // no engagement yet
+	}
 	if err != nil {
-		return nil
+		return err
 	}
 	mainHead, err := s.head("")
 	if err != nil {

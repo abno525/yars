@@ -689,14 +689,40 @@ func (s *Server) inboxBar(u config.User, rows []index.Row) bulkBar {
 		b.addRow(f, u, r, opts, false)
 	}
 	if b.Assign {
-		// across engagements: anyone who may review; each row checks its own team
+		// across engagements: anyone who may review, by the account or by a role
+		// in an engagement of the rows; each row checks its own team
+		there := s.reviewersIn(rows)
 		for _, c := range s.Auth.Users() {
-			if workflow.AtLeast(c, "reviewer") && !c.Disabled {
+			if (workflow.AtLeast(c, "reviewer") || there[c.Username]) && !c.Disabled {
 				b.Users = append(b.Users, c.Username)
 			}
 		}
 	}
 	return b
+}
+
+// reviewersIn are the accounts whose role in an engagement of rows lets them
+// review there. When the roles cannot be read there are none: the accounts'
+// own roles still count.
+func (s *Server) reviewersIn(rows []index.Row) map[string]bool {
+	out := map[string]bool{}
+	d := s.Store.DB()
+	if d == nil || len(rows) == 0 {
+		return out
+	}
+	for _, role := range []string{store.MemberReviewer, store.MemberLead} {
+		by, err := d.MembersWithRole(role)
+		if err != nil {
+			s.log().Error("inbox: the roles on the teams are not read; the accounts' count", "err", err)
+			return out
+		}
+		for _, r := range rows {
+			for _, c := range by[r.EngID] {
+				out[c.Username] = true
+			}
+		}
+	}
+	return out
 }
 
 func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {

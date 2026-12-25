@@ -140,7 +140,7 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	if err != nil {
 		return err
 	}
-	s.db.Audit(u.Username, "check.dismiss", engID+"/"+fid, dismissDetail(rule, level, target)+" · "+reason)
+	s.audit(u.Username, "check.dismiss", engID+"/"+fid, dismissDetail(rule, level, target)+" · "+reason)
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeState, Seq: seq})
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeCheck})
 	if len(resolved) > 0 { // the section panels' counts and the chat list follow
@@ -181,9 +181,17 @@ func (s *Store) RuleRenamed(from, to, actor string) error {
 	if n == 1 {
 		moved = "1 dismissal moved"
 	}
-	s.db.Audit(actor, "rules.rename", to, from+" → "+to+" · "+moved)
+	s.audit(actor, "rules.rename", to, from+" → "+to+" · "+moved)
 	s.Invalidate("") // stored results moved too, counted or not
 	return nil
+}
+
+// audit writes a line on a change that is made already: when it cannot be
+// written, the change stays and the service log says so.
+func (s *Store) audit(actor, action, target, detail string) {
+	if err := s.db.Audit(actor, action, target, detail); err != nil {
+		s.Log().Error("a change is not in the audit log", "action", action, "user", actor, "err", err)
+	}
 }
 
 // dismissDetail names a result row in the audit log: its rule, level and
@@ -263,7 +271,7 @@ func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User)
 	if d.Reason != "" {
 		was += ": " + d.Reason
 	}
-	s.db.Audit(u.Username, "check.restore", engID+"/"+fid, dismissDetail(rule, d.Level, target)+" · "+was)
+	s.audit(u.Username, "check.restore", engID+"/"+fid, dismissDetail(rule, d.Level, target)+" · "+was)
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeState, Seq: seq})
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeCheck})
 	return nil

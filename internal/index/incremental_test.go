@@ -2,12 +2,16 @@ package index
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -85,6 +89,60 @@ func TestOnlyStaleEngagementReloads(t *testing.T) {
 	}
 	if got := ix.rebuilds.Load() - r0; got != 2 {
 		t.Fatalf("%d reloads", got)
+	}
+}
+
+// An engagement that cannot be read is tried again after retryAfter, without a
+// change of the data, and its trouble is said once.
+func TestUnreadableEngagementIsTriedAgain(t *testing.T) {
+	ix, s := fixture(t)
+	lg, out := logs.NewRecorder()
+	s.Logger = lg
+	now := time.Now()
+	ix.now = func() time.Time { return now }
+	er, err := s.EngRepo("other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(er.Dir, "engagement.yaml")
+	good, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(b []byte) {
+		t.Helper()
+		if err := os.WriteFile(file, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	has := func(want bool) {
+		t.Helper()
+		rows, err := ix.Rows(Query{EngID: "other"})
+		if err != nil || (len(rows) == 1) != want {
+			t.Fatalf("rows %v %v, want them: %v", rows, err, want)
+		}
+	}
+	write([]byte("name: [\n"))
+	has(false)
+	r0 := ix.rebuilds.Load()
+	has(false)
+	if ix.rebuilds.Load() != r0 {
+		t.Error("read again at once")
+	}
+	now = now.Add(retryAfter + time.Second)
+	has(false)
+	if ix.rebuilds.Load() != r0+1 {
+		t.Errorf("%d reads after the wait", ix.rebuilds.Load()-r0)
+	}
+	if recs := out.With("index: skip engagement"); len(recs) != 1 {
+		t.Errorf("said %d times:\n%s", len(recs), out.Text())
+	}
+	write(good)
+	has(false)
+	now = now.Add(retryAfter + time.Second)
+	has(true)
+	if !ix.retry.IsZero() {
+		t.Error("still tried again")
 	}
 }
 

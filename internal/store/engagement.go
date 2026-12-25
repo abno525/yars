@@ -197,6 +197,18 @@ func (s *Store) purge(engID string) error {
 // assignee becomes the author of every copy (the retester); "" keeps each
 // finding's original author.
 func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assignee string, u config.User) error {
+	return s.CreateRetestWith(e, source, dirs, assignee, RetestCopy{}, u)
+}
+
+// RetestCopy is what a retest takes from its source beside the findings.
+type RetestCopy struct {
+	Targets  bool // report/scope.yaml, both lists
+	Contacts bool
+}
+
+// CreateRetestWith is CreateRetest with a copy of what with names. Targets that
+// do not load are refused (ErrScopeFile).
+func (s *Store) CreateRetestWith(e Engagement, source string, dirs []string, assignee string, with RetestCopy, u config.User) error {
 	dirs = slices.Compact(slices.Sorted(slices.Values(dirs)))
 	u.EngRole = "" // it makes an engagement: a lead of the source may not
 	if !workflow.AtLeast(u, "director") {
@@ -349,6 +361,15 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	if err != nil {
 		return err
 	}
+	var scope []byte
+	if with.Targets {
+		if scope, err = s.readFile(scopePath(source)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if _, err := ParseScope(scope); err != nil {
+			return err
+		}
+	}
 	// The links and the team first, the repository after, the links taken
 	// back if it fails: a retest is whole or not there, never copies that
 	// look like plain drafts.
@@ -356,7 +377,7 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 	for i, c := range copies {
 		links[i] = [2]string{c.f.Meta.ID, c.dir}
 	}
-	if team, err = s.retestLinks(e.ID, source, assignee, links); err != nil {
+	if team, err = s.retestLinks(e.ID, source, assignee, links, with.Contacts, u); err != nil {
 		return err
 	}
 	fail := func(err error) error {
@@ -397,6 +418,11 @@ func (s *Store) CreateRetest(e Engagement, source string, dirs []string, assigne
 			if err := write(path.Join("findings", c.dir, "attachments", name), data); err != nil {
 				return fail(err)
 			}
+		}
+	}
+	if len(scope) > 0 {
+		if err := write(path.Join("report", "scope.yaml"), scope); err != nil {
+			return fail(err)
 		}
 	}
 	// last: without it the folder is no engagement, so a retest a stop cut off
@@ -559,8 +585,9 @@ func (s *Store) retestCopies(engID, fid string) ([]FindingRef, error) {
 
 // retestLinks writes a retest's team (the source's with its roles, and the
 // retester) and each copy's state (its finding ID and source folder): a fresh
-// draft that links to its original. It returns the team, each name once.
-func (s *Store) retestLinks(id, source, assignee string, copies [][2]string) ([]string, error) {
+// draft that links to its original; with contacts the source's contacts too, as
+// u. It returns the team, each name once.
+func (s *Store) retestLinks(id, source, assignee string, copies [][2]string, contacts bool, u config.User) ([]string, error) {
 	var team []string
 	err := s.db.TxFor(id, func(tx *db.Tx) error {
 		if err := tx.Purge(id); err != nil {
@@ -591,7 +618,17 @@ func (s *Store) retestLinks(id, source, assignee string, copies [][2]string) ([]
 				return err
 			}
 		}
-		return nil
+		if !contacts {
+			return nil
+		}
+		people, err := tx.Contacts(source)
+		if err != nil || len(people) == 0 {
+			return err
+		}
+		if err := tx.SetContacts(id, people); err != nil {
+			return err
+		}
+		return tx.Audit(u.Username, "eng.contacts", id, fmt.Sprintf("contacts 0 → %d", len(people)))
 	})
 	return team, err
 }

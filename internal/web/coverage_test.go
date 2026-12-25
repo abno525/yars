@@ -76,7 +76,7 @@ func TestCoverageTab(t *testing.T) {
 	b := e.do(t, "alice", "GET", coveragePath, nil, nil).Body.String()
 	noInline(t, "the tab", b)
 	tabs := tabsOf(t, b)
-	wantAll(t, "the tabs", tabs, `<a class="etab on" href="`+coveragePath+`" aria-current="page">Coverage</a>`)
+	wantAll(t, "the tabs", tabs, `<a aria-keyshortcuts="V" class="etab on" href="`+coveragePath+`" aria-current="page">Coverage</a>`)
 	if i := strings.Index(tabs, coveragePath); i < strings.Index(tabs, reportPath) || i > strings.Index(tabs, "/e/acme/settings") {
 		t.Errorf("Coverage is not between Report and Settings:\n%s", tabs)
 	}

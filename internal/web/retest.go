@@ -201,7 +201,32 @@ func (s *Server) retestPage(r *http.Request) (*page, bool, error) {
 	if p.Trackers, err = s.trackedIn(p.Eng.ID); err != nil {
 		return nil, false, err
 	}
+	if p.Copy, err = s.copyBoxes(p.Eng.ID, p.User); err != nil {
+		return nil, false, err
+	}
 	return p, true, nil
+}
+
+// copyBox is something a retest can take from its source beside the findings;
+// Off when the source has none.
+type copyBox struct {
+	Value, Label string
+	On, Off      bool
+}
+
+// copyBoxes are the boxes of New retest for eng, ticked where there is
+// something to copy. Targets that do not load are none.
+func (s *Server) copyBoxes(eng string, u config.User) ([]copyBox, error) {
+	sc, err := s.Store.Scope(eng)
+	if err != nil && !errors.Is(err, store.ErrScopeFile) {
+		return nil, err
+	}
+	people, err := s.Store.Contacts(eng, u)
+	if err != nil {
+		return nil, err
+	}
+	targets := len(sc.Targets)+len(sc.OutOfScope) > 0
+	return []copyBox{{"targets", "Targets", targets, !targets}, {"contacts", "Contacts", len(people) > 0, len(people) == 0}}, nil
 }
 
 func (s *Server) retestForm(w http.ResponseWriter, r *http.Request) {
@@ -268,7 +293,8 @@ func (s *Server) retestCreate(w http.ResponseWriter, r *http.Request) {
 	if assignee != "" && !slices.ContainsFunc(s.Auth.Users(), func(x config.User) bool { return x.Username == assignee }) {
 		err = fmt.Errorf("%w: unknown retester %s", store.ErrInvalidValue, assignee)
 	} else {
-		err = s.Store.CreateRetest(e, p.Eng.ID, r.PostForm["finding"], assignee, p.User)
+		with := store.RetestCopy{Targets: checkedIn(r.PostForm, "copy", "targets"), Contacts: checkedIn(r.PostForm, "copy", "contacts")}
+		err = s.Store.CreateRetestWith(e, p.Eng.ID, r.PostForm["finding"], assignee, with, p.User)
 	}
 	if err != nil {
 		// the form again, with what was typed and why it did not go through
@@ -294,6 +320,9 @@ func (s *Server) retestCreate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		p.Form["finding"] = picks
+		for i, c := range p.Copy {
+			p.Copy[i].On = !c.Off && checkedIn(p.Form, "copy", c.Value)
+		}
 		s.renderStatus(w, status, "new_retest.html", p)
 		return
 	}

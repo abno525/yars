@@ -60,20 +60,7 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 		return nil, err
 	}
 	sort.Strings(ids)
-	// what the check runs stored under the old name, and its dismissals: a
-	// row dismissed before stays dismissed
-	prefix, place := resultPlace[list]
-	retarget := func(tx *db.Tx, id, fid string) error {
-		for _, o := range olds {
-			if !place {
-				break
-			}
-			if err := tx.RetargetResults(id, fid, prefix+o, prefix+renames[o]); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
+	_, place := resultPlace[list]
 	for _, id := range ids {
 		if _, err := s.Engagement(id); err != nil {
 			continue // not an engagement repository (as RenameReportSections)
@@ -96,29 +83,24 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 					if err := tx.MoveHash(id, fid, oldHash, newHash); err != nil {
 						return err
 					}
-					if err := retarget(tx, id, fid); err != nil {
+					if err := renamePlaces(tx, id, fid, list, renames); err != nil {
 						return err
 					}
 					if list != "section" {
 						return nil
 					}
-					for _, o := range olds {
-						if err := tx.RenameChatSection(id, fid, o, renames[o]); err != nil {
-							return err
-						}
-					}
-					return nil
+					return renameChats(tx, id, fid, renames)
 				})
 			}
 			// journaled before the commit: a stop before then leaves the
 			// renamed text without its approval, sign-offs and threads
 			intent := func() *db.Intent {
 				in := &db.Intent{Kind: db.IntentRename}
-				if list == "section" {
-					in.Sections = map[string]string{}
-					for _, o := range olds {
-						in.Sections[o] = renames[o]
-					}
+				switch list {
+				case "section":
+					in.Sections = renames
+				case "details row":
+					in.Details = renames
 				}
 				return in
 			}
@@ -137,7 +119,7 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 			// so there is nothing to journal.
 			if ev.Kind == "" && place && s.db != nil {
 				unlock := s.LockEngagement(id)
-				err := s.db.TxFor(id, func(tx *db.Tx) error { return retarget(tx, id, fid) })
+				err := s.db.TxFor(id, func(tx *db.Tx) error { return renamePlaces(tx, id, fid, list, renames) })
 				unlock()
 				if err != nil {
 					return changed, &PlaceError{id, fid, err}
@@ -159,6 +141,32 @@ func (s *Store) RenameNames(list string, renames map[string]string, a gitrepo.Au
 // resultPlace is how a check result names a place of each list RenameNames
 // renames ("section:Impact", "details:Location"); a severity is no place.
 var resultPlace = map[string]string{"section": "section:", "details row": "details:"}
+
+// renamePlaces moves what the check runs of a finding stored under the old
+// names of list, and the dismissals: a row dismissed before stays dismissed.
+// The rename itself and the start after a stop (replay) both use it.
+func renamePlaces(tx *db.Tx, eng, fid, list string, renames map[string]string) error {
+	prefix, ok := resultPlace[list]
+	if !ok {
+		return nil
+	}
+	for _, o := range renamedOlds(renames) {
+		if err := tx.RetargetResults(eng, fid, prefix+o, prefix+renames[o]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// renameChats moves a finding's chat threads on the renamed sections.
+func renameChats(tx *db.Tx, eng, fid string, renames map[string]string) error {
+	for _, o := range renamedOlds(renames) {
+		if err := tx.RenameChatSection(eng, fid, o, renames[o]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // renamedOlds are the names renames changes, sorted.
 func renamedOlds(renames map[string]string) []string {

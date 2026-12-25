@@ -627,7 +627,7 @@ func TestLeadIssues(t *testing.T) {
 
 // noRoleAsked are the functions that ask for a role without In, and why.
 var noRoleAsked = map[string]string{
-	"CreateRetest":     "it makes an engagement: the account's role",
+	"CreateRetestWith": "it makes an engagement: the account's role",
 	"DeleteEngagement": "nothing brings it back: the account's role",
 	"MoveTargets":      "InEach gives it the role of each engagement",
 }

@@ -171,7 +171,6 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A finding added after the order of findings was saved stands after the others | On the Report tab, move it and save again ([git.md](git.md#order-of-findings)). |
 | A retest starts without an order of findings | Its findings go by severity until the team sets one. |
 | A retest starts without the report sections' pictures | Its report sections start empty too. Add the pictures again on its Report tab. |
-| A retest starts without the source's targets | Its lists Targets and Out of scope are empty. Fill them on its Report tab. |
 | A retest starts without the source's test coverage | No test has a state, and its report has no such chapter. Set them on its Coverage tab. |
 | The test coverage of a report always counts every chapter of the guide | The client sees how many tests a chapter has and how many have a state. The tests without one are not listed. |
 | The names of the tests are in English in every report | They are the guide's. A language file has the headings and the states ([git.md](git.md#languages)). |
@@ -228,7 +227,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Search reads the saved text as it is written | A phrase split by `**` or a link is not found, and the name of a picture in the text is. Text in an open editor, the chat, attachments, report sections, targets, the test coverage, contacts, test accounts, templates and the team board are not searched. |
 | The client's contacts and the test accounts are on the Overview tab only | They are in the server's database: no clone, report, export, search or MCP tool has them. A backup has them ([deploy.md](deploy.md#backup)). |
 | Test accounts have no field for a password | **Password in** is where it is kept, such as an entry in the team's password manager. YARS does not notice a password typed there: the whole team and all directors and admins would read it, and the database is not encrypted, nor are its backups without backup keys. |
-| A retest starts without the source's contacts and test accounts | Fill them on its Overview tab. |
+| A retest starts without the source's test accounts | Fill them on its Overview tab. New retest copies the contacts when they are ticked there; the retester sees them, also one from outside the first team. |
 | The editors of the contacts and the test accounts keep no draft | They are personal data and the client's accounts, so the browser does not store them. What is not saved is lost when the page is left or reloaded. After the session ended it stays in the open editor: sign in again in another tab, then save. |
 | The Overview tab does not refresh itself | A contact or a test account a colleague saves shows after a reload. |
 | The Coverage tab does not refresh itself | What a colleague saves shows after a reload. Two people can save two chapters at the same time; a save over a newer one of the same chapter is refused first. |

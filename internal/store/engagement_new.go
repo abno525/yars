@@ -60,6 +60,6 @@ func (s *Store) NewEngagement(e Engagement, team []string, u config.User) ([]str
 	if err := s.addMembers(e.ID, written, u, func(tx *db.Tx) error { return archivedIn(tx, e.ID) }); err != nil {
 		return nil, fmt.Errorf("engagement %s is created, its team is not: %w", e.ID, err)
 	}
-	s.db.Audit(u.Username, "eng.create", e.ID, strings.Join(written, ", "))
+	s.audit(u.Username, "eng.create", e.ID, strings.Join(written, ", "))
 	return written, nil
 }

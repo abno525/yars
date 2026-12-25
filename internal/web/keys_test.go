@@ -504,7 +504,8 @@ func TestEngagementTabKeys(t *testing.T) {
 	for _, p := range []string{"/e/acme", "/e/acme/overview", "/e/acme/report", "/e/acme/coverage", "/e/acme/settings", "/e/acme/board"} {
 		b := e.do(t, "alice", "GET", p, nil, nil).Body.String()
 		tabs := between(b, `<nav class="etabs"`, "</nav>")
-		for _, w := range []string{`<a aria-keyshortcuts="T B" class="etab`, `<a aria-keyshortcuts="O" class="etab`, `<a aria-keyshortcuts="R" class="etab`, `<a aria-keyshortcuts="S" class="etab`} {
+		for _, w := range []string{`<a aria-keyshortcuts="T B" class="etab`, `<a aria-keyshortcuts="O" class="etab`, `<a aria-keyshortcuts="R" class="etab`, `<a aria-keyshortcuts="S" class="etab`,
+			`<a aria-keyshortcuts="V" class="etab`, `<a aria-keyshortcuts="Z" class="etab`} {
 			if !strings.Contains(tabs, w) {
 				t.Errorf("%s: tabs lack %s:\n%s", p, w, tabs)
 			}
@@ -514,6 +515,7 @@ func TestEngagementTabKeys(t *testing.T) {
 		}
 		d := between(b, `data-keys-group="eng"`, "</section>")
 		for _, w := range []string{`<dt><kbd>t</kbd><kbd>b</kbd></dt><dd>Team board</dd>`, `<dt><kbd>o</kbd></dt><dd>Overview</dd>`, `<dt><kbd>r</kbd></dt><dd>Report</dd>`,
+			`<dt><kbd>z</kbd></dt><dd>Scans</dd>`, `<dt><kbd>v</kbd></dt><dd>Coverage</dd>`,
 			`<dt><kbd>s</kbd></dt><dd>Settings</dd>`, `<div class="krow"><dt><kbd>e</kbd></dt><dd>Export</dd></div>`} {
 			if !strings.Contains(d, w) {
 				t.Errorf("%s: the Engagement group lacks %s:\n%s", p, w, d)
@@ -527,6 +529,8 @@ func TestEngagementTabKeys(t *testing.T) {
 	js := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
 	for _, w := range []string{"if (key === 'E') { if (yarsEdit() || yarsRowFire('E') || (!yarsSelected() && yarsFire('E')) || yarsWrite(evt)) evt.preventDefault(); return; }",
 		"if (key === 'E' && el.closest('[data-kpanel]')) continue;", // a panel's Edit is never pressed unselected
+		// a radio or a tick box takes no characters: ? opens the list from it
+		"(yarsTyping(evt.target) && !yarsPick(evt.target) && !(key === '?' && evt.target.matches('input[type=radio], input[type=checkbox]')))",
 		`show('[data-keys-group="eng"]', document.querySelector('.etabs'));`} {
 		if !strings.Contains(js, w) {
 			t.Errorf("keys.js lacks %s", w)

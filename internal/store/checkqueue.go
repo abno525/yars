@@ -240,7 +240,15 @@ func (s *Store) dropCheck(j checkJob, reason string) {
 		outcome = dropInterrupted
 	}
 	s.Log().Info("check run dropped", "eng", eng, "finding", LogID(fid), "user", j.by, "outcome", outcome)
-	s.db.FailRun(j.id, reason)
+	s.failRun(j.id, eng, fid, reason)
 	s.setRunning(checkKey(eng, fid), 0, true)
 	s.notify(Change{Eng: eng, Fid: fid, Kind: ChangeCheck})
+}
+
+// failRun ends run id as failed for reason. When that cannot be stored the run
+// reads as running until its finding's checks are looked at (CheckStatus).
+func (s *Store) failRun(id int64, eng, fid, reason string) {
+	if err := s.db.FailRun(id, reason); err != nil {
+		s.Log().Error("the end of a check run is not stored", "eng", eng, "finding", LogID(fid), "err", err)
+	}
 }

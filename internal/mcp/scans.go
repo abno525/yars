@@ -24,7 +24,7 @@ var scanTools = []tool{
 		required: []param{pEng}, optional: []param{{"state", "one of new, skipped, finding, lead"}, {"severity", "one of critical, high, medium, low, info"},
 			{"q", "search: the issues whose title or scanner's ID holds this text (at most 200 characters)"}, pLimit, pCursor},
 		run: listScanIssues},
-	{name: "read_scan_issue", readOnly: true, untrusted: true, serverOnly: true, desc: "Read one scan issue: its fields, description, solution, evidence, references and assets (at most 200; assets_more counts the rest). In a retest, an issue of a finding that was copied into it also has not_seen: the finding's assets that no scan of the retest has (at most 200; not_seen_more counts the rest). Such an asset can be fixed, or the scan did not reach it: it is no retest result." + theirNote,
+	{name: "read_scan_issue", readOnly: true, untrusted: true, serverOnly: true, desc: "Read one scan issue: its fields, description, solution, evidence, references and assets (at most 200; assets_more counts the rest), and template when one is picked for its draft. In a retest, an issue of a finding that was copied into it also has not_seen: the finding's assets that no scan of the retest has (at most 200; not_seen_more counts the rest). Such an asset can be fixed, or the scan did not reach it: it is no retest result." + theirNote,
 		required: []param{pEng, {"issue", "an issue's id from list_scan_issues"}},
 		run:      readScanIssue},
 	{name: "take_scan_issues", action: "create", destructive: true, untrusted: true, serverOnly: true, keyed: true, desc: "Make something of scan issues, with you as the author. as drafts: a draft finding of each issue, with every host as an affected asset. as one: one draft finding of 2 or more issues, all or nothing; the most severe one gives title, severity, solution and evidence. as leads: a lead on the team board of each; a token needs comment or resolve for it. The answer has an item for each issue: ok with its finding and dir, or its lead, else error; the others are made all the same. A draft has no CVSS vector, unless its template has one: with template, or one picked for the issue before, the draft is made from that template with the issue's title, assets and evidence. Pass idempotency_key so that a retry after a lost answer gets the same answer; an issue is never taken twice. To try issues again that the answer has an error for, use a new key." + theirNote,
@@ -144,11 +144,16 @@ func readScanIssue(s *Server, ctx context.Context, u config.User, a args) (strin
 	if err != nil {
 		return "", err
 	}
+	tpl, _, err := s.Store.ScanTemplate(is)
+	if err != nil {
+		return "", err
+	}
 	out := struct {
 		scanRow
-		More        int  `json:"assets_more"`
-		NotSeenMore *int `json:"not_seen_more,omitempty"` // with not_seen only
-	}{scanRow: scanRowOf(is), More: max(is.Assets-len(as), 0)}
+		Template    string `json:"template,omitempty"`
+		More        int    `json:"assets_more"`
+		NotSeenMore *int   `json:"not_seen_more,omitempty"` // with not_seen only
+	}{scanRow: scanRowOf(is), Template: tpl, More: max(is.Assets-len(as), 0)}
 	t := &out.Theirs
 	t.Description, t.Solution, t.Evidence, t.References, t.Assets = is.Description, is.Solution, is.Evidence, is.Refs, as
 	missing, copied, err := s.Store.ScanNotSeen(a.str("engagement"), is)

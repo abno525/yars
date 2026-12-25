@@ -296,11 +296,12 @@ func (s *Server) issuedFile(w http.ResponseWriter, r *http.Request) {
 // and a version that is not the newest.
 func (s *Server) issuedRemove(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
-	eng := r.PathValue("eng")
-	err := s.Store.RemoveIssue(eng, r.PathValue("version"), auth.UserFrom(r.Context()))
+	eng, v := r.PathValue("eng"), r.PathValue("version")
+	err := s.Store.RemoveIssue(eng, v, auth.UserFrom(r.Context()))
 	code := http.StatusConflict
 	switch {
 	case err == nil:
+		s.exports.dropIssued(eng, v) // its file may still wait in a slot
 		http.Redirect(w, r, "/e/"+eng+"/export#issued", http.StatusSeeOther)
 		return
 	case errors.Is(err, store.ErrInvalidValue): // no version at all
@@ -463,7 +464,7 @@ func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note,
 		if err != nil {
 			return none, err
 		}
-		return madeFile{Result: res, row: id}, nil
+		return madeFile{Result: res, row: id, issued: v}, nil
 	}
 }
 

@@ -389,6 +389,37 @@ func TestIssueRemove(t *testing.T) {
 	}
 }
 
+// Remove takes the file out of the slot of whoever issued it too. Another
+// version and another file wait on.
+func TestIssueRemoveDropsTheWaitingFile(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	link := func(version string) string {
+		t.Helper()
+		if rec := e.pressIssue(t, "dora", version, issueNote, fdir); rec.Code != http.StatusSeeOther {
+			t.Fatalf("Issue %s: %d", version, rec.Code)
+		}
+		return jobDownload(t, e.jobEnded(t, "dora"))
+	}
+	code := func(user, path string) int { return e.do(t, user, "GET", path, nil, nil).Code }
+	one, two := link("0.1 draft"), link("0.2 draft")
+	e.pressPDF(t, "alice")
+	pdf := jobDownload(t, e.jobEnded(t, "alice"))
+	if a, b, c := code("dora", one), code("dora", two), code("alice", pdf); a != 200 || b != 200 || c != 200 {
+		t.Fatalf("before: %d %d %d", a, b, c)
+	}
+	if rec := e.do(t, "dora", "POST", issuedPath+"0.2/remove", url.Values{}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("Remove: %d", rec.Code)
+	}
+	if a, b, c := code("dora", one), code("dora", two), code("alice", pdf); a != 200 || b != http.StatusNotFound || c != 200 {
+		t.Errorf("after: %d %d %d", a, b, c)
+	}
+	if strings.Contains(e.onExport(t, "dora"), two) {
+		t.Error("the page still links the removed version's file")
+	}
+}
+
 // A stored file that is not the issued one is not given out. The log says
 // which; a version that is none is not found.
 func TestIssuedFile(t *testing.T) {

@@ -61,11 +61,13 @@ type jobWork struct {
 
 // madeFile is a finished file with the row it has in the export history (0:
 // none), or a finished send to a service, which has no file: sent then counts
-// its findings.
+// its findings. issued is the version of the report it was issued as, "" for a
+// download.
 type madeFile struct {
 	export.Result
-	row  int64
-	sent *sentCount
+	row    int64
+	sent   *sentCount
+	issued string
 }
 
 // sentCount is how many of a send's findings arrived.

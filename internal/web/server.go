@@ -280,6 +280,7 @@ type page struct {
 	CloneURL      string
 	CloneCmd      string // the engagements list: the main clone's command for this account (mainClone)
 	Retest        *retestView
+	Copy          []copyBox // New retest: what else it takes from the engagement
 	IsRetest      bool
 	Attach        *attachView // the finding page: its attachments
 	Users         []config.User
