@@ -23,7 +23,7 @@ func TestApproveOutlivesWriteTimeout(t *testing.T) {
 	e.do(t, "alice", "POST", fpath+"/reviewers", url.Values{"reviewer": {"bob"}}, nil)
 	e.do(t, "alice", "POST", fpath+"/severity", url.Values{"severity": {"high"}}, nil)
 	e.rules(t, "- id: scripted\n  script: check.sh\n  level: warning\n", map[string]string{"check.sh": "cat >/dev/null; sleep 1; echo '[]'\n"})
-	if err := e.srv.Store.SetRequireCheck(false, "dora"); err != nil {
+	if err := e.srv.Store.SetRequireCheck(false, wAdmin); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct {

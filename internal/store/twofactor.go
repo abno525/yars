@@ -70,10 +70,7 @@ func (s *Store) SetTwoFactorRule(v string, actor config.User) error {
 	if v == FactorOff {
 		stored = ""
 	}
-	if err := s.db.SetSetting(db.RequireTwoFactorKey, stored); err != nil {
-		return err
-	}
-	return s.db.Audit(actor.Username, "setting.2fa", "", v)
+	return s.setSettings(actor, "setting.2fa", v, [2]string{db.RequireTwoFactorKey, stored})
 }
 
 // RequiresTwoFactor reports whether u has to have two-factor login. In the

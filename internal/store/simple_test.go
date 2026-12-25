@@ -144,7 +144,7 @@ func TestSimpleCompleteGate(t *testing.T) {
 func TestSimpleCompleteRunsRules(t *testing.T) {
 	s, dir, fd := simpleDraft(t)
 	withRules(t, s, dir, "- id: t\n  target: title\n  regex_forbid: 'SQL'\n  message: no SQL in titles\n")
-	if err := s.SetRequireCheck(false, "anna"); err != nil {
+	if err := s.SetRequireCheck(false, uAdmin); err != nil {
 		t.Fatal(err)
 	}
 	err := s.Transition(eng, fd, workflow.Complete, "", sBen)
@@ -165,7 +165,7 @@ func TestSimpleCompleteRunsRules(t *testing.T) {
 // dismissed, as it refuses Approve.
 func TestSimpleCompleteRunsSlowRules(t *testing.T) {
 	s, _, fd := simpleDraft(t)
-	if err := s.SetRequireCheck(false, "anna"); err != nil {
+	if err := s.SetRequireCheck(false, uAdmin); err != nil {
 		t.Fatal(err)
 	}
 	s.Linter = slowOnly{}

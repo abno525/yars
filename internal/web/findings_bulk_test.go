@@ -104,13 +104,13 @@ func TestBoardBulkApproveHidesGated(t *testing.T) {
 	e.toVerification(t)
 	st := e.srv.Store
 	// signed off while Require Check was off; on again, with no check run
-	if err := st.SetRequireCheck(false, "dora"); err != nil {
+	if err := st.SetRequireCheck(false, wAdmin); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Transition("acme", fdir, workflow.Clear, "", wBob); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetRequireCheck(true, "dora"); err != nil {
+	if err := st.SetRequireCheck(true, wAdmin); err != nil {
 		t.Fatal(err)
 	}
 	acts := func() string {

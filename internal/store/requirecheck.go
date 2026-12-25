@@ -5,8 +5,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/rules"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // RequireCheckKey is the server setting (Admin) that makes Sign off and
@@ -40,19 +42,24 @@ func (s *Store) RequireCheck() bool {
 	return err != nil || v != "off"
 }
 
-// SetRequireCheck turns the setting on or off as actor, audited.
-func (s *Store) SetRequireCheck(on bool, actor string) error {
+// SetRequireCheck turns the setting on or off as actor (admins only), audited
+// when it changes.
+func (s *Store) SetRequireCheck(on bool, actor config.User) error {
 	if s.db == nil {
 		return ErrNoDB
+	}
+	if !actor.IsAdmin {
+		return &workflow.Denied{Reason: "only an admin can change Require Check"}
+	}
+	was, err := s.db.Setting(RequireCheckKey)
+	if err != nil || on == (was != "off") {
+		return err
 	}
 	v := "off"
 	if on {
 		v = "on"
 	}
-	if err := s.db.SetSetting(RequireCheckKey, v); err != nil {
-		return err
-	}
-	return s.db.Audit(actor, "setting.require_check", "", v)
+	return s.setSettings(actor, "setting.require_check", v, [2]string{RequireCheckKey, v})
 }
 
 // gating reports whether the check gate applies at all: the setting is on,

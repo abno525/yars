@@ -673,7 +673,7 @@ func (s *Server) ruleToggle(w http.ResponseWriter, r *http.Request) {
 // requireCheckToggle turns Require Check (before Sign off and Approve) on
 // or off; audited by the store.
 func (s *Server) requireCheckToggle(w http.ResponseWriter, r *http.Request) {
-	if err := s.Store.SetRequireCheck(r.FormValue("on") == "1", auth.UserFrom(r.Context()).Username); err != nil {
+	if err := s.Store.SetRequireCheck(r.FormValue("on") == "1", auth.UserFrom(r.Context())); err != nil {
 		s.fail(w, err)
 		return
 	}
