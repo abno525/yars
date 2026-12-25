@@ -1,0 +1,63 @@
+{{define "admin_activity"}}
+<form class="filterbar" method="get" action="/admin/activity">
+  <label>Person<select name="actor" class="w160" data-choose><option value="">All</option>{{range .Actors}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>Action<select name="action" class="w160" data-choose><option value="">All</option>{{range .Actions}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <noscript><button class="btn secondary w96">Show</button></noscript>
+  <span class="grow"></span>
+  <span class="mono rangeslot">{{.Range}}</span>
+</form>
+<section class="panel" id="log">
+  <table class="table stable audittable">
+    <thead><tr><th class="c-time">Time</th><th class="c-who">Who</th><th class="c-action">Action</th><th class="c-target">Object</th><th>Detail</th></tr></thead>
+    <tbody>
+      {{range .Rows}}
+      <tr{{if eq .Action "login.fail" "login.code.fail"}} class="denied"{{end}}><td class="mono">{{.TS}}</td><td class="clip">{{.Actor}}</td><td class="mono clip">{{.Action}}</td><td class="clip" title="{{.Target}}">{{if .Target}}{{.Target}}{{else}}<span class="muted">—</span>{{end}}</td><td class="clip" title="{{.Detail}}">{{if .Detail}}{{.Detail}}{{else}}<span class="muted">—</span>{{end}}</td></tr>
+      {{else}}
+      {{template "empty_row" 5}}
+      {{end}}
+    </tbody>
+  </table>
+  <div class="pfoot flush">
+    {{if .Prev}}<a class="btn secondary sm w112" href="{{.Prev}}">Previous</a>{{else}}<button type="button" class="btn secondary sm w112" disabled>Previous</button>{{end}}
+    {{if .Next}}<a class="btn secondary sm w112" href="{{.Next}}">Next</a>{{else}}<button type="button" class="btn secondary sm w112" disabled>Next</button>{{end}}
+  </div>
+</section>
+<section class="panel" id="sessions">
+  <div class="panelhead"><h2>Sessions <span class="{{if .Sessions}}qcnt{{else}}qcnt zero{{end}}">{{len .Sessions}}</span></h2></div>
+  <table class="table stable">
+    <thead><tr><th>User</th><th class="c-time">Signed in</th><th class="c-time">Last seen</th><th class="c-act">Action</th></tr></thead>
+    <tbody>
+      {{range .Sessions}}
+      <tr><td class="strong clip">{{.User}}</td><td class="mono">{{.Created}}</td><td class="mono">{{.LastSeen}}</td>
+        <td><form method="post" action="/admin/activity/sessions/{{.ID}}/revoke"><button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s session?">Revoke</button></form></td></tr>
+      {{else}}
+      {{template "empty_row" 4}}
+      {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+
+{{define "admin_tokens"}}
+<section class="panel" id="tokens">
+  <div class="panelhead"><h2>Tokens <span class="{{if .Tokens}}qcnt{{else}}qcnt zero{{end}}">{{len .Tokens}}</span></h2></div>
+  <table class="table stable tokentable" data-arrows="focus">
+    <thead><tr><th class="c-who">Owner</th><th>Name</th><th class="c-can">Can</th><th class="c-date">Expires</th><th class="c-time">Last used</th><th class="c-act">Action</th></tr></thead>
+    <tbody>
+      {{range .Tokens}}
+      {{/* as in Settings: the name is the row the keys move to, r revokes that row only */}}
+      <tr data-rowkeys>
+        <td class="strong clip">{{.User}}</td>
+        <td class="stack"><span class="strong" title="{{.Name}}" tabindex="0" data-nav id="row-token-{{.ID}}">{{.Name}}</span><span class="mono">#{{.ID}} · {{.Ending}}</span></td>
+        <td class="stack"><span title="{{.Can}}">{{.Kind}} · {{.Can}}</span><span class="muted" title="{{.Where}}">{{.Where}}</span></td>
+        <td class="stack"><span class="mono">{{.Expires}}</span>{{with .ExpireSoon}}<span class="soon">{{.}}</span>{{end}}</td>
+        <td class="mono">{{.LastUsed}}</td>
+        <td><form method="post" action="/admin/activity/tokens/{{.ID}}/revoke"><button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s token {{.Name}}?" aria-keyshortcuts="R">Revoke</button></form></td>
+      </tr>
+      {{else}}
+      {{template "empty_row" 6}}
+      {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}

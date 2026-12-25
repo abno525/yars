@@ -122,10 +122,7 @@ func TestAdminUsersKeys(t *testing.T) {
 			t.Errorf("Admin › Users lacks %s", w)
 		}
 	}
-	src, _ := templateFS.ReadFile("templates/admin.html")
-	if !strings.Contains(string(src), `title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button>`) {
-		t.Error("Unlock lacks u")
-	}
+	tplHas(t, "admin_users.html", `title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button>`)
 	js := e.do(t, "dora", "GET", "/static/keys.js", nil, nil).Body.String()
 	if !strings.Contains(js, "if (el.matches('input:not([type=checkbox]):not([type=radio]), textarea, select')) { el.focus(); return; }") {
 		t.Error("a key on a field does not focus it")

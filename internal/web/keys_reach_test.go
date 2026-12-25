@@ -85,10 +85,9 @@ func TestAdminRowKeys(t *testing.T) {
 		// the page with the form of one that is edited opens in the form
 		wantAll(t, f, src, `<input name="name" value="{{.Name}}" required{{if not .New}} autofocus{{end}}>`)
 	}
-	admin := templateText(t, "admin.html")
-	wantAll(t, "Admin's tokens", between(admin, `{{define "admin_tokens"}}`, `{{define "admin_rules"}}`), `<table class="table stable tokentable" data-arrows="focus">`, "<tr data-rowkeys>",
+	wantAll(t, "Admin's tokens", between(templateText(t, "admin_activity.html"), `{{define "admin_tokens"}}`, "\n{{define "), `<table class="table stable tokentable" data-arrows="focus">`, "<tr data-rowkeys>",
 		`tabindex="0" data-nav id="row-token-{{.ID}}"`, `aria-keyshortcuts="R">Revoke</button>`)
-	wantAll(t, "Structure", admin, `<button class="btn save w128" name="op" value="save" aria-keyshortcuts="Control+S">Save</button>`)
+	tplHas(t, "admin_structure.html", `<button class="btn save w128" name="op" value="save" aria-keyshortcuts="Control+S">Save</button>`)
 }
 
 // A save that runs into a conflict keeps the buttons that end it in view: the

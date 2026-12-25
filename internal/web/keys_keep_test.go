@@ -37,7 +37,7 @@ func TestRowKeysKeepTheRow(t *testing.T) {
 	if tag := tagOf(e.do(t, "dora", "GET", "/admin/rules?edit=none", nil, nil).Body.String(), "row-rule-none"); tag != `<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-rule-none">` {
 		t.Errorf("edited rule row: %q", tag)
 	}
-	tplHas(t, "admin.html", `<a href="/admin/webhooks?hook={{.ID}}" title="{{.URL}}" data-nav id="row-hook-{{.ID}}">{{.URL}}</a>`)
+	tplHas(t, "admin_webhooks.html", `<a href="/admin/webhooks?hook={{.ID}}" title="{{.URL}}" data-nav id="row-hook-{{.ID}}">{{.URL}}</a>`)
 	js := script(t, "keys.js")
 	fire := js[strings.Index(js, "function yarsRowFire(key)"):]
 	fire = fire[:strings.Index(fire, "\n}\n")]

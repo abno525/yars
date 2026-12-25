@@ -1,0 +1,91 @@
+{{define "admin_users"}}
+{{with .Temp}}
+<div class="once panel compact" role="status">
+  <div class="panelhead"><h2>Temporary password</h2><span class="tag shown">Shown once</span></div>
+  <div class="copyrow flush">
+    <span class="idchip">{{.User}}</span>
+    <code id="temp-pw">{{.Password}}</code>
+    <button type="button" class="btn save w96" data-copy="temp-pw">Copy</button>
+  </div>
+</div>
+{{end}}
+<form class="panel sys" id="two-factor" method="post" action="/admin/users/two-factor">
+  <div class="panelhead">
+    <h2>Login</h2>
+    <div class="actions"><span class="pstate error" title="{{.FactorErr}}">{{.FactorErr}}</span><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="sfields">
+      <div class="sfield"><span class="sl">Require two-factor login</span><span class="sfc"><span class="seg n3 wide nocap" role="radiogroup" aria-label="Require two-factor login">{{range .Factor}}<label><input type="radio" name="two_factor" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</span></span></div>
+    </div>
+  </div>
+</form>
+{{- if not simple}}
+<form class="panel sys" id="admin-sight" method="post" action="/admin/users/admin-sight">
+  <div class="panelhead">
+    <h2>Access</h2>
+    <div class="actions"><button class="btn save sm w96">Save</button></div>
+  </div>
+  <div class="pbody flush">
+    <div class="sfields">
+      <div class="sfield"><span class="sl">Admins see every engagement</span><span class="sfc"><span class="seg n2 nocap" role="radiogroup" aria-label="Admins see every engagement">{{range .Sight}}<label><input type="radio" name="admin_sight" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</span></span></div>
+    </div>
+  </div>
+</form>
+{{- end}}
+<div class="sidegrid usersgrid">
+  <section class="panel">
+    <div class="panelhead"><h2>Users</h2><span class="pstate error" title="{{.Error}}">{{.Error}}</span></div>
+    <table class="table stable usertable" data-arrows="focus">
+      <thead><tr><th>User</th>{{if not simple}}<th class="c-role">Role</th>{{end}}<th class="c-flag">Admin</th><th class="c-flag">Disabled</th><th class="c-date">Created</th><th class="c-2fa">2FA</th><th class="c-num">Tokens</th><th class="c-acts">Action</th></tr></thead>
+      <tbody>
+        {{range .Rows}}
+        {{/* the name is the row the keys move to; u, r, d act on that row only (keys.js yarsRowFire); its id keeps it focused through the reload */}}
+        <tr{{if .Disabled}} class="off"{{end}} data-rowkeys>
+          <td class="stack"><span class="strong" title="{{.Username}}" tabindex="0" data-nav id="row-user-{{.Username}}">{{.Username}}</span><span class="muted" title="{{.Email}}">{{if .Email}}{{.Email}}{{else}}—{{end}}</span></td>
+          {{- if not simple}}
+          <td>
+            <form method="post" action="/admin/users/{{.Username}}/role">
+              <select name="role" aria-label="Role of {{.Username}}" data-choose>{{$r := .Role}}{{range $.Roles}}<option value="{{.}}"{{if eq . $r}} selected{{end}}>{{.}}</option>{{end}}</select>
+              <noscript><button class="btn ghost sm w96">Set</button></noscript>
+            </form>
+          </td>
+          {{- end}}
+          <td>
+            <form class="flag" method="post" action="/admin/users/{{.Username}}/admin">
+              <input type="hidden" name="on" value="{{if .IsAdmin}}0{{else}}1{{end}}">
+              <button class="toggle{{if .IsAdmin}} on{{end}}" role="switch" aria-checked="{{if .IsAdmin}}true{{else}}false{{end}}" aria-label="Admin {{.Username}}"{{if and .Self .IsAdmin}} disabled{{end}}><span></span></button>
+            </form>
+          </td>
+          <td>
+            <form class="flag" method="post" action="/admin/users/{{.Username}}/disabled">
+              <input type="hidden" name="on" value="{{if .Disabled}}0{{else}}1{{end}}">
+              <button class="toggle{{if .Disabled}} on{{end}}" role="switch" aria-checked="{{if .Disabled}}true{{else}}false{{end}}" aria-label="Disabled {{.Username}}"{{if not .Disabled}} data-confirm="Disable {{.Username}}?"{{end}} aria-keyshortcuts="D"{{if .Self}} disabled{{end}}><span></span></button>
+            </form>
+          </td>
+          <td class="mono">{{.CreatedOn}}</td>
+          <td>{{if .TwoFactor}}On{{else}}<span class="muted">—</span>{{end}}</td>
+          <td class="num">{{.Tokens}}</td>
+          <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w112" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w112" disabled>Unlock</button>{{end}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form>{{if and .TwoFactor (not .Self)}}<form method="post" action="/admin/users/{{.Username}}/two-factor/reset"><button class="btn ghost sm w112" data-confirm="Reset the two-factor login of {{.Username}}?">Reset 2FA</button></form>{{else}}<button type="button" class="btn ghost sm w112" disabled>Reset 2FA</button>{{end}}</div></td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </section>
+  <form class="panel compact sidecol" method="post" action="/admin/users">
+    <div class="panelhead"><h2>Add user</h2></div>
+    <div class="vfields">
+      <label>Username<input name="username" value="{{.Form.Get "username"}}" pattern="[A-Za-z0-9._\-]+" required aria-keyshortcuts="N"></label>
+      <label>Email<input name="email" type="email" value="{{.Form.Get "email"}}"></label>
+      {{- if not simple}}
+      <fieldset class="rf"><legend>Role</legend>
+        <div class="seg fill n3">{{$r := .Form.Get "role"}}{{range .Roles}}<label><input type="radio" name="role" value="{{.}}"{{if eq . $r}} checked{{end}}><span>{{.}}</span></label>{{end}}</div>
+      </fieldset>
+      {{- end}}
+      <label class="chk"><input type="checkbox" name="admin" value="1"{{if eq (.Form.Get "admin") "1"}} checked{{end}}>Admin</label>
+      <label>Temporary password<input class="monoin" name="password" autocomplete="new-password" minlength="{{minPassword}}" placeholder="generated"></label>
+    </div>
+    <div class="pfoot flush"><button class="btn primary w128">Add user</button></div>
+  </form>
+</div>
+{{end}}
