@@ -25,6 +25,7 @@ What changed for people who run or use YARS. Newest first.
 - An export that is over its time limit, or is cancelled, stops everything it started. Before, the LaTeX of a PDF or a program started by an export script could go on running. Not on Windows.
 - Ctrl-C ends `yars export` and `yars lint` together with the script or the pandoc they run.
 - A change, a login or a download whose line cannot be written to the audit log leaves an error in the service log; a command prints it (before: only some did). Revoking a token no longer answers "not found" then ([docs/deploy.md](docs/deploy.md#logs)).
+- The search of the team board keeps the letters typed while its answer is on the way.
 
 ## 1.1.1 (2026-12-25)
 

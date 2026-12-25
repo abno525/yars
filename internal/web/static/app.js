@@ -516,13 +516,14 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   // the Inbox's queues the same: see yarsInboxIdle
   if (el.id === 'inbox-live' && !yarsInboxIdle()) evt.preventDefault();
 });
-// The search box of the findings list and the Search page keeps what is typed
-// in it when the part it sits in (yarsBoxes: its id, the box's) is swapped: the answer echoes the search as it was sent (or a live refresh
+// The search box of the findings list, the Search page and the team board keeps
+// what is typed in it when the part it sits in (yarsBoxes: its id, the box's)
+// is swapped: the answer echoes the search as it was sent (or a live refresh
 // echoes the last one), and a letter typed since must not be lost, nor a
 // word typed right before a filter was used, when the box has the focus no
 // more. Restored at once after the swap (not after the settle delay, when
 // the next key may already be in the new box).
-var yarsBoxes = {findings: 'fq', search: 'sq'};
+var yarsBoxes = {findings: 'fq', search: 'sq', board: 'tb-q'};
 var yarsBox = null;
 // yarsBoxIn is the search box of the part el, null for any other element.
 function yarsBoxIn(el) { return document.getElementById(el && yarsBoxes[el.id] || ''); }
@@ -1377,8 +1378,9 @@ document.addEventListener('htmx:confirm', function (evt) {
   }
   if (!q) return;
   evt.preventDefault();
-  // asked while typing in the search box: the next key lands on Cancel
-  var typing = evt.detail.triggeringEvent && evt.detail.triggeringEvent.type === 'input';
+  // asked while typing in the search box, or for the text it kept through a
+  // swap (its "search" event): the next key lands on Cancel
+  var by = evt.detail.triggeringEvent, typing = !!by && (by.type === 'input' || by.type === 'search');
   // a picked severity shows its saved value again unless confirmed
   var sel = el && el.querySelector && el.tagName === 'FORM' ? el.querySelector('select[data-choose]') : null, chosen = sel ? sel.value : '';
   if (sel) yarsSelectReset(sel);

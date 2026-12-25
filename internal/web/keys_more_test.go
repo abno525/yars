@@ -66,7 +66,7 @@ func TestTeamBoardGuardReview(t *testing.T) {
 	app := e.do(t, "alice", "GET", "/static/app.js", nil, nil).Body.String()
 	wantAll(t, "app.js", app,
 		"if (!q && tg && tg.id === 'board' && !live && !(evt.detail.verb !== 'get' && el && el.closest && el.closest('form[data-guard]')) && yarsDirty(tg)) {",
-		"var typing = evt.detail.triggeringEvent && evt.detail.triggeringEvent.type === 'input';",
+		"var by = evt.detail.triggeringEvent, typing = !!by && (by.type === 'input' || by.type === 'search');",
 		"yarsConfirm(q, ok, function () { if (sel) sel.value = chosen; evt.detail.issueRequest(true); }, typing);",
 		"if (sel) yarsSelectReset(sel);",
 		"function yarsConfirm(text, ok, done, safe, no)",
