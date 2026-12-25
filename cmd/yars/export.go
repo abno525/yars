@@ -166,30 +166,21 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 		return 2, fmt.Errorf("no findings selected")
 	}
 	dirOf := map[*finding.Finding]string{}
-	in := export.Input{Engagement: e, Cfg: cfg, Attachment: func(f *finding.Finding, rel string) ([]byte, bool) {
-		b, err := st.ReadAttachment(e.ID, dirOf[f], rel)
-		return b, err == nil
-	}, ReportAttachment: func(rel string) ([]byte, bool) {
-		b, err := st.ReadReportAttachment(e.ID, rel)
-		return b, err == nil
-	}}
-	// an error refuses every report, but no script and no Jira issue
-	in.Brand, in.BrandErr = export.OpenBrand(export.BrandsDir(r.Dir), e.Brand)
-	for _, n := range cfg.ReportSections { // the Report tab
-		body, err := st.ReportSection(e.ID, n)
-		if err != nil {
-			return 1, err
-		}
-		in.Report = append(in.Report, export.NewReportText(cfg, n, body))
+	for _, p := range picked {
+		dirOf[p.F] = p.Dir
 	}
-	if in.Order, _, err = st.ReportOrder(e.ID); err != nil {
-		return 1, fmt.Errorf("engagement %s: report/order.yaml: %w", e.ID, err)
-	}
-	if in.Scope, err = st.Scope(e.ID); err != nil {
-		return 1, fmt.Errorf("engagement %s: %w", e.ID, err)
-	}
-	if in.Coverage, err = st.ReportCoverage(e.ID); err != nil {
-		return 1, fmt.Errorf("engagement %s: %w", e.ID, err)
+	// a brand that is not read refuses every report, but no script and no Jira
+	// issue; any other part stops the command
+	in := export.ReadInput(st, cfg, e, picked)
+	switch {
+	case len(in.ReportErrs) > 0:
+		return 1, in.ReportErrs[0].Err
+	case in.OrderErr != nil:
+		return 1, fmt.Errorf("engagement %s: report/order.yaml: %w", e.ID, in.OrderErr)
+	case in.ScopeErr != nil:
+		return 1, fmt.Errorf("engagement %s: %w", e.ID, in.ScopeErr)
+	case in.CoverageErr != nil:
+		return 1, fmt.Errorf("engagement %s: %w", e.ID, in.CoverageErr)
 	}
 	var authors, finders, coAuthors []string // of every finding, not only of those exported
 	for _, ref := range refs {
@@ -202,10 +193,6 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	}
 	if in.Testers, err = st.Testers(e, authors, finders, coAuthors...); err != nil {
 		return 1, err
-	}
-	for _, p := range picked {
-		in.Findings = append(in.Findings, p.F)
-		dirOf[p.F] = p.Dir
 	}
 	// a service destination updates the page or issue it made before, as the
 	// website does and from the same rows: a finding's own, or, for the one
@@ -311,8 +298,8 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 				failed = append(failed, fmt.Errorf("%s is not sent: %w", id, err))
 				continue
 			}
-			dirOf[ref.F] = dir
 			in.Findings = []*finding.Finding{ref.F}
+			in.Attachment = export.Attachments(st, e.ID, []store.FindingRef{ref}, nil)
 			one, err := run.Run(ctx, *ex, in)
 			in.SkipStatus = in.SkipStatus || one.StatusFailed // another read could take as long
 			remember(one)

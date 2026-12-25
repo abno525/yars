@@ -319,8 +319,10 @@ type Input struct {
 	// Only the report and its PDF print it.
 	Issue *Issue
 	// Report is the engagement's report-level sections (Report tab), in
-	// config order.
-	Report []ReportText
+	// config order. ReportErrs are those that are not read: Report lacks them,
+	// and the report is not issued.
+	Report     []ReportText
+	ReportErrs []SectionErr
 	// Scope is the engagement's targets and what is out of scope (store.Scope).
 	// ScopeErr, when set, says why it is not read: the report has neither list
 	// then, and is not issued.
@@ -341,8 +343,10 @@ type Input struct {
 	// page pushed to Confluence do not have them.
 	Withdrawn []AppendixRow
 	// Testers is the cover's line of who tested (store.Testers); "" prints the
-	// findings' authors.
-	Testers string
+	// findings' authors. TestersErr, when set, says why it is not read: the
+	// report is not issued.
+	Testers    string
+	TestersErr error
 	// Attachment reads "attachments/<file>" of a finding (nil: images are
 	// dropped). Only these files are ever embedded into a report.
 	Attachment func(f *finding.Finding, rel string) ([]byte, bool)
