@@ -467,7 +467,7 @@ func TestMCPExportStopIsBounded(t *testing.T) {
 		t.Errorf("the stop took %s", took)
 	}
 	h, _ := e.srv.Store.DB().Exports("acme", 10)
-	if len(h) != 1 || h[0].OK || !itemsOf(h[0])[0].retryable() || e.status(t) != "complete" {
+	if len(h) != 1 || h[0].OK || !itemsOf(h[0])[0].Retryable() || e.status(t) != "complete" {
 		t.Errorf("history %+v; F-001 is %s", h, e.status(t))
 	}
 }
@@ -522,7 +522,7 @@ func TestMCPExportStopped(t *testing.T) {
 			if len(h) != 1 || h[0].OK {
 				t.Fatalf("history %+v", h)
 			}
-			if items := itemsOf(h[0]); len(items) != 2 || items[0].retryable() || !items[1].retryable() {
+			if items := itemsOf(h[0]); len(items) != 2 || items[0].Retryable() || !items[1].Retryable() {
 				t.Errorf("the history's findings: %+v", items)
 			}
 		})

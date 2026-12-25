@@ -261,7 +261,7 @@ func TestExportUnreadableOwnKey(t *testing.T) {
 	// a retry with the key still broken fails again and can be tried again
 	send("/e/acme/export/history/"+itoa(h[0].ID)+"/retry", nil)
 	h, _ = e.srv.Store.DB().Exports("acme", 1)
-	if items := itemsOf(h[0]); h[0].OK || len(items) != 1 || !items[0].retryable() || len(j.users) != 0 || e.status(t) != "complete" {
+	if items := itemsOf(h[0]); h[0].OK || len(items) != 1 || !items[0].Retryable() || len(j.users) != 0 || e.status(t) != "complete" {
 		t.Fatalf("retry: history %+v, logins %v", h[0], j.users)
 	}
 	// the sender picks the server's key, in the open
