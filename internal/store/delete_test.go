@@ -50,6 +50,7 @@ func doomed(t *testing.T) (*Store, string) {
 		s.CreateEngagement(Engagement{ID: "other", Name: "Other"}, alice)); err != nil {
 		t.Fatal(err)
 	}
+	joins(t, s, "other", "alice")
 	ref, err := s.CreateFinding("other", "XSS", alice)
 	if err != nil {
 		t.Fatal(err)
@@ -748,6 +749,7 @@ func TestDeleteWithAnUnfinishedCheck(t *testing.T) {
 			if err := s.CreateEngagement(Engagement{ID: "other", Name: "Other"}, alice); err != nil {
 				t.Fatal(err)
 			}
+			joins(t, s, "other", "alice")
 			var dirs []string
 			for _, title := range []string{"One", "Two"} {
 				ref, err := s.CreateFinding("other", title, alice)

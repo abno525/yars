@@ -586,6 +586,7 @@ func TestSetReviewersSortsNames(t *testing.T) {
 	if r := load(t, s, fd).F.Meta.Reviewers; !reflect.DeepEqual(r, []string{"bob", "carol"}) {
 		t.Fatalf("reviewers %v", r)
 	}
+	joins(t, s, eng, "pen2")
 	if err := s.SetReviewers(eng, fd, []string{"bob"}, config.User{Username: "pen2", Role: "pentester"}); !denied(err) {
 		t.Fatalf("non-author assigned: %v", err)
 	}

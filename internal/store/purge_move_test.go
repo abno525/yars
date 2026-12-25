@@ -93,6 +93,7 @@ func TestPurgeFollowsTheOthers(t *testing.T) {
 	beside(t, s)
 	data, p := withEvidence(t, s, fd, "cap.pcap")
 	moveTo(t, s, eng, fd, "beta")
+	joins(t, s, "beta", "alice")
 	b, err := s.CreateFinding("beta", "XSS", alice)
 	if err != nil {
 		t.Fatal(err)

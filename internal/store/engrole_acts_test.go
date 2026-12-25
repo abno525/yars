@@ -587,7 +587,7 @@ func TestRemovedLead(t *testing.T) {
 	if err := s.RemoveMember(eng, "lena", uDora); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Transition(eng, actVerified, workflow.Approve, "", uLena); !denied(err) {
+	if err := s.Transition(eng, actVerified, workflow.Approve, "", uLena); !errors.Is(err, ErrNotFound) {
 		t.Errorf("off the team: %v", err)
 	}
 	if err := s.AddMembers(eng, []string{"lena"}, uDora); err != nil {

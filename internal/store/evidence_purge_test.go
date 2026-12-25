@@ -391,6 +391,7 @@ func TestEvidenceHolders(t *testing.T) {
 	if err := s.CreateEngagement(Engagement{ID: "beta", Name: "B"}, alice); err != nil {
 		t.Fatal(err)
 	}
+	joins(t, s, "beta", "alice")
 	b, err := s.CreateFinding("beta", "SQL injection", alice)
 	if err != nil {
 		t.Fatal(err)
@@ -441,6 +442,7 @@ func TestEvidenceHolders(t *testing.T) {
 // In the simple workflow every account is a director.
 func TestPurgeEvidenceSimple(t *testing.T) {
 	s, _, fd := simpleDraft(t)
+	joins(t, s, eng, "alice")
 	withEvidence(t, s, fd, "cap.pcap")
 	if err := s.PurgeEvidence(eng, fd, "cap.pcap", sBen); err != nil {
 		t.Fatal(err)

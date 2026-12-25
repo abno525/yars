@@ -221,6 +221,7 @@ func TestDismissTemplateCoAuthor(t *testing.T) {
 	ref := inReview(t, s)
 	pen2 := config.User{Username: "pen2", Role: "pentester"}
 	withCoAuthors(t, s, ref.Dir, "pen2")
+	joins(t, s, eng, "pen2")
 	if err := s.DismissTemplate(eng, ref.Dir, tplVersions(t, s, "hsts")[0].Hash, pen2); err != nil {
 		t.Fatal(err)
 	}
@@ -327,6 +328,7 @@ func TestDismissTemplateRefused(t *testing.T) {
 			t.Fatalf("%s: a row was written", when)
 		}
 	}
+	joins(t, s, eng, "carol", "pen2")
 	for _, u := range []config.User{uBob, uCarol, {Username: "pen2", Role: "pentester"}} {
 		err := s.DismissTemplate(eng, ref.Dir, vs[0].Hash, u)
 		refused(u.Username, err, denied(err) && strings.Contains(err.Error(), "only the author, a director or a lead can dismiss a template version"))

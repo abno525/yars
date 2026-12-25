@@ -212,6 +212,7 @@ func TestConcurrentWrites(t *testing.T) {
 	var dirs [][2]string
 	for _, e := range []string{eng, "beta"} {
 		canReview(t, s, e, "bob")
+		joins(t, s, e, "alice")
 		for i := 0; i < 3; i++ {
 			f, err := s.CreateFinding(e, fmt.Sprint("F ", i), alice)
 			if err != nil {

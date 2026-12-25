@@ -29,6 +29,7 @@ func TestMarkExported(t *testing.T) {
 	// a pentester other than the author can't press Mark reported, and a
 	// send of theirs marks nothing either; nor does a reviewer's
 	pen2 := config.User{Username: "pen2", Role: "pentester"}
+	joins(t, s, eng, "pen2")
 	if err := s.Transition(eng, fd, workflow.Report, "", pen2); !denied(err) {
 		t.Fatalf("other pentester marked by hand: %v", err)
 	}

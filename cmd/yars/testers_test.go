@@ -49,7 +49,8 @@ func TestExportCLITesters(t *testing.T) {
 	if err := d.AddMembers("acme", "eve"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetCoAuthors("acme", xss.Dir, "", []string{"eve"}, config.User{Username: "u", Role: "pentester"}); err != nil {
+	dora := config.User{Username: "dora", Role: "director"}
+	if err := st.SetCoAuthors("acme", xss.Dir, "", []string{"eve"}, dora); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.RemoveMember("acme", "eve"); err != nil {
@@ -65,7 +66,7 @@ func TestExportCLITesters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Withdraw("acme", ref.Dir, store.WithdrawAs{Type: "other"}, "no finding", carl, nil); err != nil {
+	if err := st.Withdraw("acme", ref.Dir, store.WithdrawAs{Type: "other"}, "no finding", dora, nil); err != nil {
 		t.Fatal(err)
 	}
 	check := func(want string, args ...string) {
