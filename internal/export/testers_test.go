@@ -112,15 +112,7 @@ func TestScriptTesters(t *testing.T) {
 // Names of 200 characters, and one long word, wrap in their column of the PDF's
 // cover, which stays one page.
 func TestPDFTestersReal(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
-	for _, tool := range []string{"xelatex", "pdftotext"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " not installed")
-		}
-	}
+	p := needTools(t, "pandoc", "xelatex", "pdftotext")
 	r, _ := runner(t, p)
 	r.Timeout = 2 * time.Minute
 	in := input(t)

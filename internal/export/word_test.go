@@ -16,7 +16,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -433,13 +432,7 @@ func TestPrintable(t *testing.T) {
 // One odd picture of one finding does not take the report from everybody: the
 // real LaTeX prints each of them.
 func TestPDFOddPictures(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
-	if _, err := exec.LookPath("xelatex"); err != nil {
-		t.Skip("xelatex not installed")
-	}
+	p := needTools(t, "pandoc", "xelatex")
 	r, _ := runner(t, p)
 	for name, data := range oddPictures(t) {
 		in := input(t)
@@ -501,10 +494,7 @@ func TestFinishWord(t *testing.T) {
 // parts, each of them well formed.
 func wordParts(t *testing.T, in Input) map[string]string {
 	t.Helper()
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
+	p := needTools(t, "pandoc")
 	r, _ := runner(t, p)
 	r.Timeout = time.Minute
 	res, err := r.Run(context.Background(), wordDest, in)

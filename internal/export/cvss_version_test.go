@@ -43,9 +43,7 @@ func scoreText(t *testing.T, vector string) string {
 // pdfText is the text of the PDF made of HTML, laid out as on its pages.
 func pdfText(t *testing.T, html string) string {
 	t.Helper()
-	if _, err := exec.LookPath("pdftotext"); err != nil {
-		t.Skip("pdftotext not installed")
-	}
+	needTools(t, "pdftotext")
 	dir := t.TempDir()
 	if got := tooWide(t, dir, html); len(got) != 0 {
 		t.Errorf("runs off the page:\n%s", strings.Join(got, "\n"))

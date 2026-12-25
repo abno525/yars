@@ -287,10 +287,7 @@ func TestXHTMLImages(t *testing.T) {
 }
 
 func TestPandocSandboxImages(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
+	p := needTools(t, "pandoc")
 	hits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++; w.Write(pngBytes()) }))
 	defer srv.Close()
@@ -606,10 +603,7 @@ func TestPandocStderrFloodStops(t *testing.T) {
 }
 
 func TestPandocReal(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
+	p := needTools(t, "pandoc")
 	r, _ := runner(t, p)
 	in := input(t)
 	in.Engagement.Name = "Prüfung Łódź"
@@ -1359,13 +1353,7 @@ func TestPDFQueueLeavesExports(t *testing.T) {
 
 // The real thing, when pandoc and xelatex are installed.
 func TestPDFReal(t *testing.T) {
-	p, err := exec.LookPath("pandoc")
-	if err != nil {
-		t.Skip("pandoc not installed")
-	}
-	if _, err := exec.LookPath("xelatex"); err != nil {
-		t.Skip("xelatex not installed")
-	}
+	p := needTools(t, "pandoc", "xelatex")
 	r, _ := runner(t, p)
 	r.Timeout = 2 * time.Minute
 	// a real picture, and a broken one that must not sink the PDF
@@ -1412,7 +1400,7 @@ func TestPDFReal(t *testing.T) {
 
 	// the PDF's pages as text (nil without pdftotext)
 	pagesOf := func(pdf []byte) []string {
-		if _, err := exec.LookPath("pdftotext"); err != nil {
+		if !haveTool(t, "pdftotext") {
 			return nil
 		}
 		file := filepath.Join(t.TempDir(), "r.pdf")
