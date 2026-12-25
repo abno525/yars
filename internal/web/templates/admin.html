@@ -2,7 +2,7 @@
 <h1>Admin</h1>
 <div class="admin">
   <nav class="atabs" aria-label="Admin">
-    {{range .Admin.Tabs}}{{if .URL}}<a class="atab{{if .On}} on{{end}}" href="{{.URL}}">{{.Label}}{{with .Dot}}<span class="adot" title="{{.}}"></span>{{end}}</a>{{else}}<span class="atab" aria-hidden="true"></span>{{end}}{{end}}
+    {{range .Admin.Tabs}}<a class="atab{{if .On}} on{{end}}" href="{{.URL}}">{{.Label}}{{with .Dot}}<span class="adot" title="{{.}}"></span>{{end}}</a>{{end}}
   </nav>
   <div class="adminbody">
     {{if eq .Admin.Tab "rules"}}{{template "admin_rules" .Admin.Rules}}{{end}}

@@ -487,15 +487,15 @@ func TestSimpleInboxReportRow(t *testing.T) {
 	r := index.Row{EngID: "acme", Dir: fdir, ID: "F-001", Title: "SQL injection", Meta: &finding.Meta{Status: "complete"}}
 	simple := workflow.Flow{Simple: true}
 	r.Events = []index.Event{{Action: string(workflow.Approve), User: "dora"}}
-	if ir := findingRowFor(simple, workflow.InboxReport, sAnna, r, "Acme"); ir.Who != "" || ir.What != "" || ir.Act != "Mark reported" {
+	if ir := findingRow(simple, workflow.InboxReport, sAnna, r, "Acme"); ir.Who != "" || ir.What != "" || ir.Act != "Mark reported" {
 		t.Fatalf("without a complete event: %+v", ir)
 	}
 	r.Events = append(r.Events, index.Event{Action: string(workflow.Complete), User: "ben"})
-	if ir := findingRowFor(simple, workflow.InboxReport, sAnna, r, "Acme"); ir.Who != "ben" || ir.What != "completed" {
+	if ir := findingRow(simple, workflow.InboxReport, sAnna, r, "Acme"); ir.Who != "ben" || ir.What != "completed" {
 		t.Fatalf("with the event: %+v", ir)
 	}
 	// the standard row is the approver's, as before
-	if ir := findingRow(workflow.InboxReport, wDora, r, "Acme"); ir.Who != "dora" || ir.What != "approved" {
+	if ir := findingRow(workflow.Flow{}, workflow.InboxReport, wDora, r, "Acme"); ir.Who != "dora" || ir.What != "approved" {
 		t.Fatalf("standard row: %+v", ir)
 	}
 	if inboxWhoFor(simple, workflow.InboxReport) != "Completed by" || inboxWhoFor(workflow.Flow{}, workflow.InboxReport) != "Approved by" {

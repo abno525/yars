@@ -19,14 +19,6 @@ import (
 // boardInboxRows caps the queue.
 const boardInboxRows = 50
 
-// boardInboxRow is one note in the queue: what came last, by whom.
-type boardInboxRow struct {
-	Title, State, StateLabel string
-	EngID, EngName, ID, URL  string
-	Who, What                string
-	At                       time.Time
-}
-
 // openIDs are the engagements among engs that are not archived, by id, and
 // their names.
 func openIDs(engs []store.Engagement) ([]string, map[string]string) {
@@ -63,15 +55,16 @@ func (s *Server) boardInboxRead(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/inbox", http.StatusSeeOther)
 }
 
-// boardInbox lists the queue for u, of the open engagements among engs (the
-// ones u sees), and how many notes it has in all.
+// boardInbox lists the queue for u, newest first, of the open engagements
+// among engs (the ones u sees), and how many notes it has in all. A row says
+// what came last, by whom.
 func (s *Server) boardInbox(u config.User, engs []store.Engagement) ([]inboxRow, int, error) {
 	ids, names := openIDs(engs)
 	notes, total, err := s.Store.UnseenQueue(u, ids, boardInboxRows)
 	if err != nil || len(notes) == 0 {
 		return nil, 0, err
 	}
-	var out []boardInboxRow
+	var out []inboxRow
 	for _, n := range notes {
 		name, ok := names[n.Eng]
 		if !ok {
@@ -96,8 +89,9 @@ func (s *Server) boardInbox(u config.User, engs []store.Engagement) ([]inboxRow,
 			what = "Edited · " + n.LastText
 		}
 		at, _ := time.Parse(time.RFC3339, n.LastTS)
-		out = append(out, boardInboxRow{Title: n.Title, State: n.State, StateLabel: leadStateLabel[n.State], EngID: n.Eng, EngName: name,
-			ID: id, URL: boardQuery{}.url(n.Eng, id), Who: n.LastUser, What: what, At: at})
+		url := boardQuery{}.url(n.Eng, id)
+		out = append(out, inboxRow{Title: n.Title, URL: url, TagClass: "lead-" + n.State, Tag: leadStateLabel[n.State], EngID: n.Eng,
+			EngName: name, ID: id, Who: n.LastUser, What: what, At: at, Act: "Open", ActURL: url})
 	}
-	return boardRows(out), total, nil
+	return out, total, nil
 }
