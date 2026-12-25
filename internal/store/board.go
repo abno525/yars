@@ -18,9 +18,9 @@ import (
 
 // The team board: an engagement's notes ("leads") and their analysis
 // threads, kept in the database only (never in git, exports or clones).
-// Any user who can see the engagement may write on its board; the actor is
-// recorded on every entry. Only Make finding copies a note's text into the
-// client-facing finding.
+// Any user who can see the engagement may write on its board (mayRead), nobody
+// else; the actor is recorded on every entry. Only Make finding copies a note's
+// text into the client-facing finding.
 
 type (
 	Note       = db.Note
@@ -72,16 +72,6 @@ func ParseNoteID(s string) (int, bool) {
 	return n, true
 }
 
-// board checks that the board of eng can be used: a database and an
-// engagement.
-func (s *Store) board(eng string) error {
-	if s.db == nil {
-		return ErrNoDB
-	}
-	_, err := s.Engagement(eng)
-	return err
-}
-
 // boardWritten ends a write on eng's board: when it went through (err is
 // nil), the subscribers are told.
 func (s *Store) boardWritten(eng string, err error) error {
@@ -118,7 +108,7 @@ func noteText(text string) (string, error) {
 // CreateNote adds a note to eng's board: a title (one line), an optional
 // host, the first message and a starting state (open or info).
 func (s *Store) CreateNote(eng, title, host, state, text string, u config.User) (Note, error) {
-	if err := s.board(eng); err != nil {
+	if err := s.mayRead(eng, u); err != nil {
 		return Note{}, err
 	}
 	title, err := oneLine("title", "Title", title, MaxNoteTitle, true)
@@ -205,7 +195,7 @@ func (s *Store) NoteStamp(eng string, u config.User) (int64, error) {
 
 // PostNote adds u's message to a note.
 func (s *Store) PostNote(eng string, num int, text string, u config.User) error {
-	if err := s.board(eng); err != nil {
+	if err := s.mayRead(eng, u); err != nil {
 		return err
 	}
 	text, err := noteText(text)
@@ -230,7 +220,7 @@ func validState(st string) bool { return slices.Contains(NoteStates, st) }
 // SetNoteState moves a note from the state the user saw (from) to another
 // one; dismissing goes through DismissNote.
 func (s *Store) SetNoteState(eng string, num int, from, to string, u config.User) error {
-	if err := s.board(eng); err != nil {
+	if err := s.mayRead(eng, u); err != nil {
 		return err
 	}
 	switch {
@@ -246,7 +236,7 @@ func (s *Store) SetNoteState(eng string, num int, from, to string, u config.User
 
 // DismissNote dismisses a note, with a reason.
 func (s *Store) DismissNote(eng string, num int, from, reason string, u config.User) error {
-	if err := s.board(eng); err != nil {
+	if err := s.mayRead(eng, u); err != nil {
 		return err
 	}
 	if !validState(from) {
@@ -268,7 +258,7 @@ func (s *Store) DismissNote(eng string, num int, from, reason string, u config.U
 // SetNoteSeverity sets a note's likely severity: one of the configured
 // severities, or "" (unset).
 func (s *Store) SetNoteSeverity(eng string, num int, sev string, u config.User) error {
-	if err := s.board(eng); err != nil {
+	if err := s.mayRead(eng, u); err != nil {
 		return err
 	}
 	if sev != "" && !slices.Contains(s.Config().Severities, sev) {
@@ -288,7 +278,7 @@ func NoteBase(n Note) string { return BodyHash(n.Title + "\x00" + n.Host) }
 // finding, or is being made one, is ErrBoardLocked; an archived engagement
 // ErrArchived. The first message is not part of an edit.
 func (s *Store) EditNote(eng string, num int, base, title, host string, u config.User) error {
-	if err := s.board(eng); err != nil {
+	if err := s.mayRead(eng, u); err != nil {
 		return err
 	}
 	title, err := oneLine("title", "Title", title, MaxNoteTitle, true)
@@ -335,7 +325,7 @@ func (s *Store) MakeFinding(eng string, num int, u config.User) (FindingRef, err
 // MakeFindingFor is MakeFinding with writer, an enabled account on the team, as
 // the finding's author ("" is u). They are told.
 func (s *Store) MakeFindingFor(eng string, num int, writer string, u config.User) (FindingRef, error) {
-	if err := s.board(eng); err != nil {
+	if err := s.mayRead(eng, u); err != nil {
 		return FindingRef{}, err
 	}
 	if writer = strings.TrimSpace(writer); writer == "" {
@@ -454,8 +444,8 @@ func (s *Store) findingOfNote(n Note, writer string, u config.User) (FindingRef,
 
 // SeeNote records that u saw a note as it is now.
 func (s *Store) SeeNote(eng string, num int, u config.User) error {
-	if s.db == nil {
-		return ErrNoDB
+	if err := s.mayRead(eng, u); err != nil {
+		return err
 	}
 	return s.db.SeeNote(u.Username, eng, num)
 }

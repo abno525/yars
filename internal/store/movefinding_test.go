@@ -276,6 +276,9 @@ func TestMoveNamesNoOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.db.AddMembers(from, "bob"); err != nil {
+		t.Fatal(err)
+	}
 	m, err := s.PostChat(from, f.Dir, chatMsgText("@alice look"), uBob)
 	if err != nil {
 		t.Fatal(err)

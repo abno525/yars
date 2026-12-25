@@ -118,6 +118,11 @@ func TestInitAdminSight(t *testing.T) {
 // the server's follow them, and all is committed. A new folder gets the
 // server's lines alone.
 func TestInitKeepsGitignore(t *testing.T) {
+	// a line that changes is added to the file of every server at its next start
+	if want := "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n" +
+		".yars/evidence/\n.yars/issued/\n.yars/views/\n.yars/work/\n"; serverIgnore != want {
+		t.Errorf("the lines YARS writes:\n%s", serverIgnore)
+	}
 	for _, simple := range []bool{false, true} {
 		dir := t.TempDir()
 		r, err := gitrepo.Init(dir)
