@@ -81,53 +81,43 @@ func budgetFinding() *finding.Finding {
 // among them, which failed the run.
 func TestCheckBudgetIsPerRule(t *testing.T) {
 	dir := writeRules(t, map[string]string{"r.yaml": budgetRules})
-	for _, how := range []string{"CheckWith", "Check"} {
-		t.Run(how, func(t *testing.T) {
-			e := NewEngine(dir, config.Default())
-			st := &slowFirst{}
-			e.Runner, e.Budget = st, 30*time.Millisecond
-			var vs []Violation
-			if how == "CheckWith" {
-				vs = e.CheckWith(context.Background(), budgetFinding(), Hooks{})
-			} else {
-				vs = e.Check(context.Background(), budgetFinding(), nil)
-			}
-			by := map[string][]Violation{}
-			for _, v := range vs {
-				by[v.Rule] = append(by[v.Rule], v)
-			}
-			if len(by["slow"]) != 1 || by["slow"][0].Target != "ai" {
-				t.Fatalf("the slow rule: %+v", by["slow"])
-			}
-			for _, id := range []string{"second", "third", "script"} {
-				if len(by[id]) != 0 {
-					t.Errorf("%s did not run on its own budget: %+v", id, by[id])
-				}
-			}
-			if len(by["fast"]) != 1 {
-				t.Errorf("the pattern rule: %+v", by["fast"])
-			}
-			// the slow rule stops at its first part; the others ask both
-			if st.calls["slow"] != 1 || st.calls["second"] != 2 || st.calls["third"] != 2 || st.calls["script"] != 1 {
-				t.Fatalf("calls %v", st.calls)
-			}
-			// each slow rule has a deadline of its own, later than the one
-			// the rule before it had; the parts of one rule share theirs
-			order := []string{"slow", "second", "third", "script"}
-			for i, id := range order {
-				if len(st.ends[id]) != st.calls[id] {
-					t.Fatalf("%s ran without a deadline: %v", id, st.ends[id])
-				}
-				if i > 0 && !st.ends[id][0].After(st.ends[order[i-1]][0]) {
-					t.Errorf("%s has the deadline of %s: one budget for both", id, order[i-1])
-				}
-			}
-			for _, id := range []string{"second", "third"} {
-				if !st.ends[id][0].Equal(st.ends[id][1]) {
-					t.Errorf("the two parts of %s have a deadline each: %v", id, st.ends[id])
-				}
-			}
-		})
+	e := NewEngine(dir, config.Default())
+	st := &slowFirst{}
+	e.Runner, e.Budget = st, 30*time.Millisecond
+	by := map[string][]Violation{}
+	for _, v := range e.CheckWith(context.Background(), budgetFinding(), Hooks{}) {
+		by[v.Rule] = append(by[v.Rule], v)
+	}
+	if len(by["slow"]) != 1 || by["slow"][0].Target != "ai" {
+		t.Fatalf("the slow rule: %+v", by["slow"])
+	}
+	for _, id := range []string{"second", "third", "script"} {
+		if len(by[id]) != 0 {
+			t.Errorf("%s did not run on its own budget: %+v", id, by[id])
+		}
+	}
+	if len(by["fast"]) != 1 {
+		t.Errorf("the pattern rule: %+v", by["fast"])
+	}
+	// the slow rule stops at its first part; the others ask both
+	if st.calls["slow"] != 1 || st.calls["second"] != 2 || st.calls["third"] != 2 || st.calls["script"] != 1 {
+		t.Fatalf("calls %v", st.calls)
+	}
+	// each slow rule has a deadline of its own, later than the one
+	// the rule before it had; the parts of one rule share theirs
+	order := []string{"slow", "second", "third", "script"}
+	for i, id := range order {
+		if len(st.ends[id]) != st.calls[id] {
+			t.Fatalf("%s ran without a deadline: %v", id, st.ends[id])
+		}
+		if i > 0 && !st.ends[id][0].After(st.ends[order[i-1]][0]) {
+			t.Errorf("%s has the deadline of %s: one budget for both", id, order[i-1])
+		}
+	}
+	for _, id := range []string{"second", "third"} {
+		if !st.ends[id][0].Equal(st.ends[id][1]) {
+			t.Errorf("the two parts of %s have a deadline each: %v", id, st.ends[id])
+		}
 	}
 }
 

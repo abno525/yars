@@ -32,13 +32,13 @@ func TestEngineCheckProgress(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "r.yaml"), []byte(`
 - id: a
   target: title
-  regex_forbid: 'SQL'
+  regex_forbid: 'zebra'
 - id: b
   target: title
   regex_forbid: 'nothing'
 - id: off
   target: title
-  regex_forbid: 'SQL'
+  regex_forbid: 'zebra'
   enabled: false
 - id: s
   script: s.sh
@@ -48,7 +48,7 @@ func TestEngineCheckProgress(t *testing.T) {
 	e := NewEngine(dir, config.Default())
 	type step struct{ done, total int }
 	var steps []step
-	vs := e.CheckDoc(context.Background(), doc(), func(done, total int) { steps = append(steps, step{done, total}) })
+	vs := e.CheckWith(context.Background(), budgetFinding(), Hooks{Progress: func(done, total int) { steps = append(steps, step{done, total}) }})
 	if len(steps) != 4 || steps[0] != (step{0, 3}) || steps[3] != (step{3, 3}) {
 		t.Fatalf("steps %+v", steps)
 	}

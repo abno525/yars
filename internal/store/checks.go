@@ -17,13 +17,9 @@ const CheckUser = "yars"
 // event is kept only to show old chats.
 const EventCheckFixed = "check_fixed"
 
-// Checker is a Linter that also reports progress over a full run.
-type Checker interface {
-	Check(ctx context.Context, f *finding.Finding, progress func(done, total int)) []rules.Violation
-}
-
-// StepChecker is a Checker that also runs rule by rule: the rules a run
-// has, and a run (or one rule alone) telling hooks about each rule.
+// StepChecker is a Linter that also runs rule by rule (rules.Engine): the
+// rules a run has, and a run (or one rule alone) telling hooks about each
+// rule. Only tests have a Linter that is none.
 type StepChecker interface {
 	CheckRules() []rules.Rule
 	CheckWith(ctx context.Context, f *finding.Finding, h rules.Hooks) []rules.Violation

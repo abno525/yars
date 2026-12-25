@@ -179,12 +179,8 @@ func (s *Store) startOnce(engID, dir, only string, u config.User, bulk bool) (db
 		}
 	}
 	total := 1
-	if only == "" {
-		if stepped {
-			total = len(ruleList) // the finding's own rules
-		} else if c, ok := s.Linter.(interface{ RuleCount() int }); ok {
-			total = c.RuleCount()
-		}
+	if only == "" && stepped {
+		total = len(ruleList) // the finding's own rules
 	}
 	s.db.RunProgress(id, 0, total) // "0/6" from the start
 	// read while nothing can take it away (a cancel waits for checks.start):
@@ -433,8 +429,6 @@ func (s *Store) runCheck(j checkJob) {
 			Done: func(r rules.Rule, got []rules.Violation) { s.db.StepDone(stepOutcome(id, r, got)) },
 		})
 		vs = append(keep.violations(), vs...)
-	} else if c, ok := s.Linter.(Checker); ok {
-		vs = c.Check(ctx, ref.F, progress)
 	} else {
 		progress(0, 1)
 		vs = s.Linter.Lint(ctx, ref.F, rules.All)

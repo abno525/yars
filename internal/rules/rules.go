@@ -530,25 +530,19 @@ func (r Rule) v(target, msg, q string) Violation {
 
 // Run evaluates the set on d. slow may be nil (script/AI rules skipped).
 func (s *Set) Run(ctx context.Context, d Doc, cfg config.Config, kinds Kind, slow SlowRunner) []Violation {
-	return s.RunProgress(ctx, d, cfg, kinds, slow, nil)
+	return s.RunWith(ctx, d, cfg, kinds, slow, Hooks{})
 }
 
 // counts reports whether rule r runs for kinds (with slow rules only when
 // a runner is given).
 func (r Rule) counts(kinds Kind, slow SlowRunner) bool {
-	if r.Enabled != nil && !*r.Enabled {
+	if !r.On() {
 		return false
 	}
 	if r.re != nil || r.Check != "" {
 		return kinds&Fast != 0
 	}
 	return kinds&Slow != 0 && slow != nil
-}
-
-// RunProgress is Run that tells progress (may be nil) how many of the rules
-// that run are done: once before the first and after each one.
-func (s *Set) RunProgress(ctx context.Context, d Doc, cfg config.Config, kinds Kind, slow SlowRunner, progress func(done, total int)) []Violation {
-	return s.RunWith(ctx, d, cfg, kinds, slow, Hooks{Progress: progress})
 }
 
 // Hooks follow a run rule by rule. Every field may be nil or empty.
@@ -631,30 +625,21 @@ func (s *Set) RunWith(ctx context.Context, d Doc, cfg config.Config, kinds Kind,
 		if h.PerRule > 0 && r.re == nil && r.Check == "" {
 			rctx, end = context.WithTimeout(ctx, h.PerRule)
 		}
-		switch {
+		switch { // RunsFor has left out what kinds and slow do not run
 		case r.re != nil || r.Check != "":
-			if kinds&Fast != 0 {
-				vs = r.fast(d, cfg, memo)
-			}
+			vs = r.fast(d, cfg, memo)
 		case r.Script != "":
-			if kinds&Slow != 0 && slow != nil {
-				vs = slow.Script(rctx, r, d)
-			}
+			vs = slow.Script(rctx, r, d)
 		case r.AI != "":
-			if kinds&Slow != 0 && slow != nil {
-			parts:
-				for _, p := range parts(d, r.Target) {
-					if strings.TrimSpace(p.Text) == "" {
-						continue
-					}
-					got := slow.AI(rctx, r, p.Target, p.Text)
-					vs = append(vs, got...)
-					// provider down or not configured: don't repeat for every part
-					for _, v := range got {
-						if v.Target == "ai" {
-							break parts
-						}
-					}
+			for _, p := range parts(d, r.Target) {
+				if strings.TrimSpace(p.Text) == "" {
+					continue
+				}
+				got := slow.AI(rctx, r, p.Target, p.Text)
+				vs = append(vs, got...)
+				// provider down or not configured: don't repeat for every part
+				if slices.ContainsFunc(got, func(v Violation) bool { return v.Target == "ai" }) {
+					break
 				}
 			}
 		}
