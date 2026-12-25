@@ -476,7 +476,7 @@ func smtpProblem(s SMTPConfig) string {
 		return fmt.Sprintf("smtp.port %d must be between 1 and 65535", s.Port)
 	}
 	if f := s.From; f != "" {
-		if a, err := mail.ParseAddress(f); err != nil || a.Address != f || !plain(f) {
+		if !ValidEmail(f) || !plain(f) {
 			return fmt.Sprintf("smtp.from %q must be an address alone, such as yars@example.com", f)
 		}
 	}
@@ -523,6 +523,13 @@ func SaveUsers(dataDir string, users []User) error {
 		return err
 	}
 	return os.WriteFile(UsersPath(dataDir), b, 0o600)
+}
+
+// ValidEmail reports whether s is one email address alone: no name in front,
+// no second address. "" is none; an account may do without.
+func ValidEmail(s string) bool {
+	a, err := mail.ParseAddress(s)
+	return err == nil && a.Address == s
 }
 
 func ValidRole(r string) bool {

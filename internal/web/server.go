@@ -340,6 +340,11 @@ var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "rete
 			Step     stepRow
 			RetryURL string
 		}{s, retryURL}
+	},
+	// what editor_foot is given: the editor's message, the address its Cancel
+	// asks for and the part of the page that answer replaces
+	"foot": func(msg, url, target string) any {
+		return struct{ Error, URL, Target string }{msg, url, target}
 	}}
 
 // filledRows is how many of rows (a slice) hold something: an editor's empty

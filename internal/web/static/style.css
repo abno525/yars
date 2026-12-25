@@ -1306,7 +1306,7 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .table th.c-acts { width: 268px; }
 .dltable th.c-act2 { width: 152px; }
 .histtable th.c-act { width: 148px; }
-:is(.teamtable, .desttable, .clonetable, .scimports) :is(th.c-act, th.c-act2) { width: 132px; }
+:is(.teamtable, .desttable, .clonetable) :is(th.c-act, th.c-act2) { width: 132px; }
 .table td .actions { gap: 8px; }
 .teamtable select { width: 208px; height: 32px; font-size: 14px; }
 .teamtable th.c-role { width: 224px; }
@@ -1389,7 +1389,6 @@ a.who.on { box-shadow: inset 0 -3px 0 var(--accent); }
 .smain { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .panelhead .actions { min-width: 0; }
 .panelhead .pstate { width: 320px; flex: none; }
-.scimport .panelhead .pstate { width: 560px; }
 .fgrid { display: grid; gap: 16px; }
 .fgrid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fgrid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }

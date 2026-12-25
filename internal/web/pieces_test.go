@@ -29,3 +29,13 @@ func TestSharedPiecesAreWrittenOnce(t *testing.T) {
 		}
 	}
 }
+
+// The editors whose foot is a message, Restore, Cancel and Save draw one piece.
+func TestEditorFootIsWrittenOnce(t *testing.T) {
+	for file, editor := range map[string]string{"assets.html": "assets", "refs.html": "refs", "details.html": "details", "eng_report.html": "targets", "eng_coverage.html": "coverage"} {
+		ed := between(templateText(t, file), `{{define "`+editor+`_editor"}}`, "</form>")
+		if !strings.Contains(ed, `{{template "editor_foot" (foot .Error .ViewURL `) || strings.Contains(ed, "pfoot") {
+			t.Errorf("%s draws a foot of its own", file)
+		}
+	}
+}

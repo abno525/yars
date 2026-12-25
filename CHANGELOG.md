@@ -13,6 +13,7 @@ What changed for people who run or use YARS. Newest first.
 - To bring in findings of a scanner, let an assistant write them over MCP ([docs/mcp.md](docs/mcp.md#tools)), or write them with a script in a clone, with `yars new`, and push ([docs/git.md](docs/git.md#a-new-finding)).
 - A push to the main repository (the settings in `.yars`) takes a Git token with every action, or the password. If you push settings with a token that has some of them only, make a new one with all of them ticked (Settings › Tokens). Pushes to an engagement take what they took before ([docs/git.md](docs/git.md#push-rules)).
 - A token made before keeps its actions. An assistant that calls one of the removed MCP tools is told that there is no such tool.
+- `yars useradd --email` refuses what is not an address, as the website does. A script that gave something else there has to give an address or leave the option out. The accounts you have stay as they are.
 
 ### Removed
 
@@ -30,6 +31,10 @@ What changed for people who run or use YARS. Newest first.
 - A check run whose version of the rules cannot be recorded fails. Before, Sign off and Approve could count a run whose rules changed on the way. Other parts of a run that cannot be stored are in the service log.
 - An account that is disabled, or taken off the team, at the moment somebody makes it a reviewer is refused. The website, its bulk bar and MCP give the same reason now: `bob wrote this finding`, or `bob is not a reviewer, director or lead on this engagement's team`.
 - A change, a login or a download whose line cannot be written to the audit log leaves an error in the service log; a command prints it (before: only some did). Revoking a token no longer answers "not found" then ([docs/deploy.md](docs/deploy.md#logs)).
+- The search of the team board keeps the letters typed while its answer is on the way.
+- The editors of the assets, the classification, the details, CVSS, the scope lists and the coverage show the time of a draft next to Restore, and `Session expired · not saved` (before: neither).
+- Saving a webhook that was deleted in another tab answers "not found" (before: an internal error, and an error in the service log).
+- Admin › AI saves all its settings or none, together with the line in the audit log (before: a save that broke off could leave the new address with the old key).
 
 ## 1.1.1 (2026-12-25)
 
