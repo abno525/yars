@@ -2,6 +2,12 @@
 
 What changed for people who run or use YARS. Newest first.
 
+## 1.3.0 (unreleased)
+
+### Added
+
+- An assistant fetches the file of its export itself: `get_export` gives its address as `download`, and the MCP token opens it ([docs/mcp.md](docs/mcp.md#the-file-of-an-export)).
+
 ## 1.2.0 (2026-12-26)
 
 ### Upgrade notes

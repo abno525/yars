@@ -45,4 +45,20 @@ func TestServeMCPExports(t *testing.T) {
 			t.Errorf("%s: %d %s, want %s", c.tool, resp.StatusCode, b, c.says)
 		}
 	}
+	// the address of an export's file is served, to a token alone
+	for bearer, want := range map[string]int{tok: http.StatusNotFound, "yars_nope": http.StatusUnauthorized} {
+		req, err := http.NewRequest("GET", s.url+"/mcp/export/acme/none", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("an export's file: %d, want %d", resp.StatusCode, want)
+		}
+	}
 }

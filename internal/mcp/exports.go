@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
@@ -24,6 +25,9 @@ type Exports interface {
 	// Job is u's job of eng, "" its newest one; ok is false for none, one of
 	// somebody else and one that expired.
 	Job(u config.User, eng, job string) (j ExportJob, ok bool)
+	// SendFile writes the file u's job of eng made. It is false, with nothing
+	// written, for a job Job does not know and one without a file.
+	SendFile(w http.ResponseWriter, u config.User, eng, job string) bool
 }
 
 // kinds of a Destination
@@ -64,7 +68,7 @@ func Refuse(code, msg string) error { return refuse(code, msg) }
 
 // what export does, as both workflows word it; who may send is between them
 const (
-	exportWhat = "Make a report of findings, or send them to a destination, as a background job: the answer has the job, and get_export says how it went. A download leaves one file, which your user fetches from the engagement's Export page within 10 minutes. A send can put the findings into a service outside YARS, with each finding's author's own key when they keep one, and can mark them reported (list_destinations: marks_reported); it cannot be taken back."
+	exportWhat = "Make a report of findings, or send them to a destination, as a background job: the answer has the job, and get_export says how it went. A download leaves one file, kept for 10 minutes: you fetch it from the address get_export gives (download), your user from the engagement's Export page. A send can put the findings into a service outside YARS, with each finding's author's own key when they keep one, and can mark them reported (list_destinations: marks_reported); it cannot be taken back."
 	exportOnce = " One export of yours runs at a time (busy). Pass idempotency_key so that a retry after a lost answer starts no second export."
 )
 
@@ -78,7 +82,7 @@ var exportTools = []tool{
 		optional: []param{pKey},
 		simple:   &toolText{desc: exportWhat + exportOnce + confirmNote},
 		run:      startExport},
-	{name: "get_export", readOnly: true, untrusted: true, desc: "Look at an export of yours: its job, state (queued, running, ready, failed, or none), page (where your user finds it on the website), file and size when it made a file, and for a send sent: each finding with ok (it arrived), marked (it is now reported) and url, its page or issue. A failed job has its reason. A finding's error says why it did not arrive or, with ok true, why it arrived but is not marked reported, for example because it changed while it was sent. A job is kept for 10 minutes after it ended, then its state is none. A restart of the server loses jobs too, and one that was still queued then did nothing: export with its idempotency_key keeps answering the lost job, so start again with a new key, after your user looked at the History on the Export page." + theirNote,
+	{name: "get_export", readOnly: true, untrusted: true, desc: "Look at an export of yours: its job, state (queued, running, ready, failed, or none), page (where your user finds it on the website), file and size when it made a file, download (the file's address, for a token that may export: an HTTP GET with the Authorization header this endpoint gets; a path alone is on this endpoint's server), and for a send sent: each finding with ok (it arrived), marked (it is now reported) and url, its page or issue. A failed job has its reason. A finding's error says why it did not arrive or, with ok true, why it arrived but is not marked reported, for example because it changed while it was sent. A job is kept for 10 minutes after it ended, then its state is none. A restart of the server loses jobs too, and one that was still queued then did nothing: export with its idempotency_key keeps answering the lost job, so start again with a new key, after your user looked at the History on the Export page." + theirNote,
 		required: []param{pEng}, optional: []param{{"job", "the job from export; left out, your newest one of the engagement"}},
 		run: getExport},
 }
@@ -159,14 +163,18 @@ func getExport(s *Server, ctx context.Context, u config.User, a args) (string, e
 		Reason string `json:"reason"`
 	}
 	out := struct {
-		Job    string      `json:"job"`
-		State  string      `json:"state"`
-		Page   string      `json:"page"`
-		File   string      `json:"file,omitempty"`
-		Size   int64       `json:"size,omitempty"`
-		Sent   []sent      `json:"sent,omitempty"`
-		Theirs *theirCause `json:"untrusted,omitempty"`
+		Job      string      `json:"job"`
+		State    string      `json:"state"`
+		Page     string      `json:"page"`
+		File     string      `json:"file,omitempty"`
+		Size     int64       `json:"size,omitempty"`
+		Download string      `json:"download,omitempty"`
+		Sent     []sent      `json:"sent,omitempty"`
+		Theirs   *theirCause `json:"untrusted,omitempty"`
 	}{Job: j.ID, State: j.State, Page: s.conf().BaseURL + "/e/" + eng + "/export", File: j.File, Size: j.Size}
+	if tk, has := tokenFrom(ctx); j.File != "" && (!has || tk.Allows("export")) {
+		out.Download = s.conf().BaseURL + exportFiles + eng + "/" + j.ID
+	}
 	for _, f := range j.Sent {
 		x := sent{ID: f.ID, OK: f.OK, Marked: f.Marked}
 		if f.URL != "" || f.Error != "" {

@@ -21,6 +21,7 @@ import (
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/mcp"
 	"github.com/abno525/yars/internal/notify"
 	"github.com/abno525/yars/internal/render"
 	"github.com/abno525/yars/internal/rules"
@@ -45,6 +46,9 @@ type Server struct {
 	Git    http.Handler   // optional git smart HTTP endpoint, mounted at /git/
 	Export *export.Runner // optional exporters
 	MCP    http.Handler   // optional MCP endpoint, mounted at /mcp
+	// MCPFile sends the file of an export to a token (mcp.ExportFileRoute); it
+	// comes with MCP.
+	MCPFile http.Handler
 	// HTTPS: the site is served over HTTPS (TLS here or at a proxy), so
 	// responses carry Strict-Transport-Security.
 	HTTPS bool
@@ -312,6 +316,9 @@ func (s *Server) Handler() http.Handler {
 	}
 	if s.MCP != nil {
 		root.Handle("/mcp", s.lintLived(s.MCP)) // Bearer tokens, no cookies; lint and transition run every rule
+	}
+	if s.MCPFile != nil {
+		root.Handle(mcp.ExportFileRoute, s.MCPFile) // Bearer tokens, no cookies
 	}
 	// Reject cross-origin state-changing requests (CSRF, incl. login CSRF).
 	// The request log is outermost: it sees the status of every layer (a
