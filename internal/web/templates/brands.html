@@ -64,6 +64,21 @@
   {{if not .New}}<form id="brand-delete" method="post" action="/e/{{$.Eng.ID}}/export/brands/delete" hidden><input type="hidden" name="id" value="{{.ID}}"></form>{{end}}
   {{end}}
 </div>
+{{with .ExportV.Brands}}{{$url := printf "/e/%s/export/brands/languages" $.Eng.ID}}
+<section class="panel sys" id="languages">
+  <div class="panelhead"><h2>Languages</h2><form class="actions" method="post" action="{{$url}}" enctype="multipart/form-data"><span class="pstate error" title="{{.LangError}}">{{.LangError}}</span><input class="restorefile" type="file" name="file" accept=".yaml" required aria-label="Language file"{{if .LangError}} autofocus{{end}}><button class="btn primary sm w128">Upload</button></form></div>
+  <table class="table stable langtable" data-arrows>
+    <thead><tr><th>Language</th><th class="c-num">Missing</th><th class="c-num">Brands</th><th class="c-acts">Action</th></tr></thead>
+    <tbody>
+      {{range .Languages}}
+      <tr data-rowkeys><td class="mono">{{.Code}}</td><td class="num">{{.Missing}}</td><td class="num">{{.Brands}}</td>
+        {{/* the row the keys move to: Enter downloads it */}}
+        <td><div class="actions"><a class="btn ghost sm w96" href="{{$url}}/{{.Code}}.yaml" download data-nav id="row-lang-{{.Code}}">Download</a><form method="post" action="{{$url}}/delete"><input type="hidden" name="code" value="{{.Code}}"><button class="btn danger sm w96" data-confirm="Delete the language {{.Code}}?"{{if or .BuiltIn .Brands}} disabled{{end}}>Delete</button></form></div></td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
 {{end}}
 
 {{define "swatch"}}<svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="{{.}}"></rect></svg>{{end}}

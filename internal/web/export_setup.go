@@ -129,18 +129,27 @@ func (s *Server) destPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "export_setup.html", p)
 }
 
+// destFiles are the file fields of the editor, by the type each is for.
+var destFiles = map[string]string{"script": "script_file", "pandoc": "template_file"}
+
 // destFromForm reads the editor; cur is the saved destination being
-// edited (its other settings, such as pandoc args, are kept).
-func destFromForm(r *http.Request, cur export.Exporter) (destForm, export.Exporter) {
-	r.ParseForm()
+// edited (its other settings, such as pandoc args, are kept). file is the name
+// of the script or the template sent with it ("" for none): it takes the place
+// of the one in the field.
+func destFromForm(r *http.Request, cur export.Exporter, file string) (destForm, export.Exporter) {
 	v := func(k string) string { return strings.TrimSpace(r.PostForm.Get(k)) }
 	f := destForm{New: v("new") == "1", ID: v("id"), Name: v("name"), Type: v("type"), Format: v("format"), Template: v("template"),
 		BaseURL: v("base_url"), Space: v("space"), ParentID: v("parent_id"), Project: v("project"), IssueType: v("issue_type"),
 		UserEnv: v("user_env"), TokenEnv: v("token_env"), Script: v("script"), Extension: v("extension"),
 		Complete: checkedIn(r.PostForm, "status", "complete"), Reported: checkedIn(r.PostForm, "status", "reported"), Marks: v("mark_reported") == "1",
 		Attachments: v("attachments") == "1"}
-	if f.Type == "data" { // its list of formats is its own
+	switch {
+	case f.Type == "data": // its list of formats is its own
 		f.Format = v("data_format")
+	case file != "" && f.Type == "script":
+		f.Script = file
+	case file != "" && f.Type == "pandoc":
+		f.Template = file
 	}
 	ex := cur
 	ex.ID, ex.Name, ex.Type = f.ID, f.Name, f.Type
@@ -201,19 +210,27 @@ func (s *Server) destSave(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := r.ParseMultipartForm(formMax); !errors.Is(err, http.ErrNotMultipart) && badForm(w, r, err) {
+		return
+	}
+	file, own, err := formFile(r, destFiles[r.PostForm.Get("type")])
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	cur, found := findExporter(p.ExportV.exporters, r.FormValue("id"))
-	f, ex := destFromForm(r, cur)
+	f, ex := destFromForm(r, cur, file)
 	if f.New {
 		cur, found = export.Exporter{}, false
-		f, ex = destFromForm(r, cur)
+		f, ex = destFromForm(r, cur, file)
 	}
 	var prev *export.Exporter
 	if found {
 		prev = &cur
 	}
-	var err error = &export.Refused{Msg: "destination " + f.ID + " not found"}
+	err = &export.Refused{Msg: "destination " + f.ID + " not found"}
 	if f.New || found {
-		err = export.SaveExporter(s.Store, prev, ex, p.User)
+		err = export.SaveExporter(s.Store, prev, ex, own, p.User)
 	}
 	var no *export.Refused
 	switch {

@@ -210,6 +210,9 @@ POST /e/{eng}/export/issued/{version}/remove lead
 GET /e/{eng}/export/brands director
 POST /e/{eng}/export/brands director
 POST /e/{eng}/export/brands/delete director
+GET /e/{eng}/export/brands/languages/{file} director
+POST /e/{eng}/export/brands/languages director
+POST /e/{eng}/export/brands/languages/delete director
 GET /e/{eng}/export/setup director
 POST /e/{eng}/export/setup director
 POST /e/{eng}/export/setup/delete director

@@ -2,11 +2,16 @@ package export
 
 import (
 	"errors"
+	"maps"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
+	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -28,7 +33,7 @@ func TestSettingsAskTheirRight(t *testing.T) {
 	if err := SaveBrand(st, brand, director); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveExporter(st, nil, file, director); err != nil {
+	if err := SaveExporter(st, nil, file, nil, director); err != nil {
 		t.Fatal(err)
 	}
 	head, err := gitrepo.ReadHead(r.Dir)
@@ -40,7 +45,7 @@ func TestSettingsAskTheirRight(t *testing.T) {
 	for name, err := range map[string]error{
 		"a brand":            SaveBrand(st, other, pen),
 		"a brand's deletion": DeleteBrand(st, "acme", pen),
-		"an exporter":        SaveExporter(st, &file, file, pen),
+		"an exporter":        SaveExporter(st, &file, file, nil, pen),
 		"its deletion":       DeleteExporter(st, "html", pen),
 	} {
 		var no *workflow.Denied
@@ -49,7 +54,7 @@ func TestSettingsAskTheirRight(t *testing.T) {
 		}
 	}
 	var no *Refused
-	if err := SaveExporter(st, nil, service, director); !errors.As(err, &no) || no.Msg != AdminOnly {
+	if err := SaveExporter(st, nil, service, nil, director); !errors.As(err, &no) || no.Msg != AdminOnly {
 		t.Errorf("a service by a director who is no admin: %v", err)
 	}
 	if err := SaveBrand(st, brand, director); !errors.As(err, &no) {
@@ -65,7 +70,7 @@ func TestSettingsAskTheirRight(t *testing.T) {
 		t.Fatal("a refused change is committed")
 	}
 
-	if err := SaveExporter(st, nil, service, boss); err != nil {
+	if err := SaveExporter(st, nil, service, nil, boss); err != nil {
 		t.Errorf("a service by an admin: %v", err)
 	}
 	if err := DeleteBrand(st, "acme", director); err != nil {
@@ -73,5 +78,201 @@ func TestSettingsAskTheirRight(t *testing.T) {
 	}
 	if _, err := ReadBrand(BrandsDir(r.Dir), "acme"); err == nil {
 		t.Error("the deleted brand is still there")
+	}
+}
+
+// A language is saved by a director when it reads, and deleted when no brand is
+// in it. The English words are a file like any other language's.
+func TestLanguageSettings(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(r, config.Default(), nil)
+	pen, director := config.User{Username: "pen", Role: "pentester"}, config.User{Username: "dan", Role: "director"}
+	codes := func() string {
+		ls, errs := LoadLanguages(LanguagesDir(r.Dir))
+		out := make([]string, 0, len(ls))
+		for _, l := range ls {
+			out = append(out, l.Code)
+		}
+		if len(errs) > 0 {
+			t.Errorf("languages: %v", errs)
+		}
+		return strings.Join(out, " ")
+	}
+	texts, err := LanguageFile(r.Dir, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, err := ParseLanguage("de.yaml", texts); err != nil || !maps.Equal(w, english) {
+		t.Errorf("the English words as a file: %v\n%s", err, texts)
+	}
+	if !strings.HasPrefix(string(texts), "cover.pentest: Penetration test report\ncover.retest: Retest report\n") {
+		t.Errorf("not in the order of the report:\n%s", texts)
+	}
+	for _, name := range []string{"de.yaml", "pt-br.yaml"} {
+		if err := SaveLanguage(st, name, texts, director); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	short := []byte("chapter.scope: Umfang\n")
+	if err := SaveLanguage(st, "de.yaml", short, director); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := LanguageFile(r.Dir, "de"); err != nil || string(b) != string(short) || codes() != "de pt-br" {
+		t.Errorf("saved again: %q %v, %s", b, err, codes())
+	}
+
+	for _, c := range []struct{ file, body, says string }{
+		{"en.yaml", "", "en is built in"},
+		{"German.yaml", "", "language files are <code>.yaml, like de.yaml or pt-br.yaml"},
+		{"../de.yaml", "", "language files are <code>.yaml, like de.yaml or pt-br.yaml"},
+		{"fr.yaml", "chapter.scop: x\n", "chapter.scop: there is no such word"},
+	} {
+		var no *Refused
+		if err := SaveLanguage(st, c.file, []byte(c.body), director); !errors.As(err, &no) || no.Msg != c.says {
+			t.Errorf("%s: %v, want %s", c.file, err, c.says)
+		}
+	}
+	var denied *workflow.Denied
+	if err := SaveLanguage(st, "fr.yaml", nil, pen); !errors.As(err, &denied) {
+		t.Errorf("a save by a pentester: %v", err)
+	}
+	if err := DeleteLanguage(st, "de", pen); !errors.As(err, &denied) {
+		t.Errorf("a deletion by a pentester: %v", err)
+	}
+	for _, code := range []string{"fr", "en", "../brands/acme", ""} {
+		if _, err := LanguageFile(r.Dir, code); code != "en" && !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("the file of %q: %v", code, err)
+		}
+		if err := DeleteLanguage(st, code, director); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("a deletion of %q: %v", code, err)
+		}
+	}
+
+	brand := BrandSave{Brand: Brand{ID: "acme", Name: "ACME", Cover: "#102A43", Accent: "#F26B1D", Language: "de"}, New: true}
+	if err := SaveBrand(st, brand, director); err != nil {
+		t.Fatal(err)
+	}
+	var no *Refused
+	if err := DeleteLanguage(st, "de", director); !errors.As(err, &no) || no.Msg != "still used by: acme" {
+		t.Errorf("a language in use: %v", err)
+	}
+	if err := DeleteLanguage(st, "pt-br", director); err != nil {
+		t.Error(err)
+	}
+	if codes() != "de" {
+		t.Errorf("left: %s", codes())
+	}
+	// a brand that does not read may be in it
+	if err := os.WriteFile(filepath.Join(BrandsDir(r.Dir), "broken.yaml"), []byte("x: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveLanguage(st, "nl.yaml", nil, director); err != nil {
+		t.Fatalf("an empty file: %v", err)
+	}
+	if err := DeleteLanguage(st, "nl", director); !errors.As(err, &no) || !strings.HasPrefix(no.Msg, "broken.yaml: ") {
+		t.Errorf("beside a brand that does not read: %v", err)
+	}
+}
+
+// A script or a template goes into the folder with the exporter it is uploaded
+// for, in one commit, and out of it when no exporter names it any more.
+func TestExporterOwnFile(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(r, config.Default(), nil)
+	director := config.User{Username: "dan", Role: "director"}
+	files := func() string {
+		return testgit.Run(t, r.Dir, "ls-tree", "--format=%(objectmode) %(path)", "HEAD", ".yars/exporters/")
+	}
+	script := func(id, name string) Exporter {
+		return Exporter{ID: id, Name: id, Type: "script", Script: name, Extension: "csv", Statuses: []string{"complete"}}
+	}
+	save := func(prev *Exporter, ex Exporter, data []byte) error {
+		t.Helper()
+		was := testgit.Run(t, r.Dir, "rev-list", "--count", "--all")
+		err := SaveExporter(st, prev, ex, data, director)
+		now := testgit.Run(t, r.Dir, "rev-list", "--count", "--all")
+		if (err != nil) != (was == now) {
+			t.Errorf("%s: %v, and %s commits after %s", ex.ID, err, now, was)
+		}
+		return err
+	}
+	want := func(when string, list ...string) {
+		t.Helper()
+		if got := files(); got != strings.Join(list, "\n") {
+			t.Errorf("%s:\n%s", when, got)
+		}
+	}
+
+	a, b := script("a", "sum.sh"), script("b", "sum.sh")
+	if err := save(nil, a, []byte("#!/bin/sh\n")); err != nil {
+		t.Fatal(err)
+	}
+	want("a script", "100644 .yars/exporters/a.yaml", "100755 .yars/exporters/sum.sh")
+	if err := save(nil, b, nil); err != nil {
+		t.Fatal(err)
+	}
+	a2 := script("a", "new.sh")
+	if err := save(&a, a2, []byte("#!/bin/sh\necho\n")); err != nil {
+		t.Fatal(err)
+	}
+	want("another script, the old one in use", "100644 .yars/exporters/a.yaml", "100644 .yars/exporters/b.yaml", "100755 .yars/exporters/new.sh", "100755 .yars/exporters/sum.sh")
+	if err := DeleteExporter(st, "b", director); err != nil {
+		t.Fatal(err)
+	}
+	want("its last exporter deleted", "100644 .yars/exporters/a.yaml", "100755 .yars/exporters/new.sh")
+
+	doc := Exporter{ID: "a", Name: "a", Type: "pandoc", Format: "docx", Template: "firm.docx", Statuses: []string{"complete"}}
+	if err := save(&a2, doc, []byte("PK")); err != nil {
+		t.Fatal(err)
+	}
+	want("a script turned into a document", "100644 .yars/exporters/a.yaml", "100644 .yars/exporters/firm.docx")
+
+	// an exporter that does not read may name the file
+	if err := st.EditSettings("x", director, func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+		return []store.SettingsFile{{Path: ".yars/exporters/broken.yaml", Data: []byte("template: firm.docx\nx: [\n")}}, nil
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	plain := doc
+	plain.Template = ""
+	if err := save(&doc, plain, nil); err != nil {
+		t.Fatal(err)
+	}
+	want("beside a broken one", "100644 .yars/exporters/a.yaml", "100644 .yars/exporters/broken.yaml", "100644 .yars/exporters/firm.docx")
+
+	for _, name := range []string{"", "..", "../x.sh", "lib/x.sh", ".hidden", "a.yaml", "b.yml", "a b.sh"} {
+		var no *Refused
+		if err := save(nil, script("c", name), []byte("x")); !errors.As(err, &no) {
+			t.Errorf("a script %q: %v", name, err)
+		}
+	}
+	// nor is a file of another kind of exporter taken
+	html := Exporter{ID: "c", Name: "c", Type: "confluence", Statuses: []string{"complete"}}
+	var no *Refused
+	if err := save(nil, html, []byte("x")); !errors.As(err, &no) {
+		t.Errorf("a file for a Confluence page: %v", err)
+	}
+	// a name that leads out of the folder removes nothing
+	if err := os.WriteFile(filepath.Join(r.Dir, "keep.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit([]string{"keep.txt"}, "keep", director.GitAuthor()); err != nil {
+		t.Fatal(err)
+	}
+	out := script("c", "../../keep.txt")
+	if err := save(nil, out, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteExporter(st, "c", director); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(r.Dir, "keep.txt")); err != nil {
+		t.Error(err)
 	}
 }

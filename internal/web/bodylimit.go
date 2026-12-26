@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -79,6 +80,22 @@ func badForm(w http.ResponseWriter, r *http.Request, err error) bool {
 	}
 	http.Error(w, "the form could not be read", code)
 	return true
+}
+
+// formFile is the file sent with a form as field, whose size the form's own
+// limit bounds: its name, without a folder, and its bytes. nil: none was
+// chosen; an empty file is not nil.
+func formFile(r *http.Request, field string) (name string, data []byte, err error) {
+	file, head, err := r.FormFile(field)
+	if errors.Is(err, http.ErrMissingFile) || errors.Is(err, http.ErrNotMultipart) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	defer file.Close()
+	data, err = io.ReadAll(file)
+	return filepath.Base(head.Filename), data, err
 }
 
 // ownBodyLimit: the request goes to a handler that caps its body itself.

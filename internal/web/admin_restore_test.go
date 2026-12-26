@@ -26,17 +26,7 @@ import (
 // uploadFile posts one file as the multipart field.
 func (e *env) uploadFile(t *testing.T, user, path, field, name string, data []byte) *httptest.ResponseRecorder {
 	t.Helper()
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	fw, _ := mw.CreateFormFile(field, name)
-	fw.Write(data)
-	mw.Close()
-	req := httptest.NewRequest("POST", path, &buf)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
-	rec := httptest.NewRecorder()
-	e.h.ServeHTTP(rec, req)
-	return rec
+	return e.postFile(t, user, path, nil, field, name, data)
 }
 
 // restored lists the folders a restore made beside the data folder.

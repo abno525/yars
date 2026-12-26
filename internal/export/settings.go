@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -12,14 +13,16 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// The folders of the brands and of the exporters in the main repository.
+// The folders of the brands, their languages and the exporters in the main
+// repository.
 const (
 	brandsRel    = ".yars/brands/"
+	languagesRel = ".yars/languages/"
 	exportersRel = ".yars/exporters/"
 )
 
-// Refused is why a brand or an exporter is not saved or deleted, in words for
-// whoever edits it.
+// Refused is why a brand, a language or an exporter is not saved or deleted, in
+// words for whoever edits it.
 type Refused struct{ Msg string }
 
 func (e *Refused) Error() string { return e.Msg }
@@ -133,10 +136,70 @@ func DeleteBrand(st *store.Store, id string, who store.Actor) error {
 	}, nil)
 }
 
+// SaveLanguage writes the file of a language, <code>.yaml, as who, a director,
+// over the one it has. A *Refused says why a report could not use it.
+func SaveLanguage(st *store.Store, file string, data []byte, who store.Actor) error {
+	if _, err := ParseLanguage(file, data); err != nil {
+		return &Refused{err.Error()}
+	}
+	if data == nil {
+		data = []byte{} // no word is a language too; nil would remove the file
+	}
+	return st.EditSettings("languages: save "+strings.TrimSuffix(file, ".yaml"), who, func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+		return []store.SettingsFile{{Path: languagesRel + file, Data: data}}, nil
+	}, nil)
+}
+
+// DeleteLanguage removes the language code as who, a director. A brand that is
+// in it refuses that (a *Refused); so does one that does not read, which might
+// be.
+func DeleteLanguage(st *store.Store, code string, who store.Actor) error {
+	return st.EditSettings("languages: delete "+code, who, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+		if !languageRe.MatchString(code) {
+			return nil, store.ErrNotFound
+		}
+		file := languagesRel + code + ".yaml"
+		if _, err := read(file); errors.Is(err, fs.ErrNotExist) {
+			return nil, store.ErrNotFound
+		} else if err != nil {
+			return nil, err
+		}
+		brands, errs := LoadBrands(BrandsDir(st.Repo().Dir))
+		if len(errs) > 0 {
+			return nil, &Refused{errs[0].Error()}
+		}
+		var used []string
+		for _, b := range brands {
+			if b.Language == code {
+				used = append(used, b.ID)
+			}
+		}
+		if len(used) > 0 {
+			return nil, &Refused{"still used by: " + store.FirstUses(used)}
+		}
+		return []store.SettingsFile{{Path: file}}, nil
+	}, nil)
+}
+
+// ownFile is the name of the file an exporter brings along in the exporters
+// folder: the script it runs, or the template of a document. "" for none.
+func (e Exporter) ownFile() string {
+	switch e.Type {
+	case "script":
+		return e.Script
+	case "pandoc":
+		return e.Template
+	}
+	return ""
+}
+
 // SaveExporter writes ex as u, a director, in place of prev or as a new
-// exporter (nil). Where a service sends the keys and the findings is an
-// admin's (NeedsAdmin). A *Refused says why ex cannot be saved.
-func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, u config.User) error {
+// exporter (nil), and own, when it is not nil, as the script or the template ex
+// names. A file that prev named and no exporter names any more goes in the same
+// commit. Where a service sends the keys and the findings is an admin's
+// (NeedsAdmin). A *Refused says why ex cannot be saved.
+func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u config.User) error {
+	name := ex.ownFile()
 	switch {
 	case !IDRe.MatchString(ex.ID):
 		return &Refused{"id: lowercase letters, digits, - and _"}
@@ -144,6 +207,8 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, u config.User) e
 		return &Refused{"name is required"}
 	case NeedsAdmin(prev, ex) && !u.IsAdmin:
 		return &Refused{AdminOnly}
+	case own != nil && (!store.ValidID(name) || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")):
+		return &Refused{"invalid file name"}
 	}
 	data, err := yaml.Marshal(ex)
 	if err != nil {
@@ -156,7 +221,14 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, u config.User) e
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
-		return []store.SettingsFile{{Path: file, Data: data}}, nil
+		files := []store.SettingsFile{{Path: file, Data: data}}
+		if own != nil {
+			files = append(files, store.SettingsFile{Path: exportersRel + name, Data: own, Exec: ex.Type == "script"})
+		}
+		if prev != nil && prev.ownFile() != name {
+			files = dropOwnFile(st, *prev, files)
+		}
+		return files, nil
 	}, func() error {
 		_, errs := Load(filepath.Join(st.Repo().Dir, filepath.FromSlash(exportersRel)))
 		for _, e := range errs {
@@ -168,9 +240,35 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, u config.User) e
 	})
 }
 
-// DeleteExporter removes the exporter id as who, a director.
+// DeleteExporter removes the exporter id as who, a director, and its script or
+// template unless another one names that.
 func DeleteExporter(st *store.Store, id string, who store.Actor) error {
-	return st.EditSettings("exporters: delete "+id, who, func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		return []store.SettingsFile{{Path: exportersRel + id + ".yaml"}}, nil
+	return st.EditSettings("exporters: delete "+id, who, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+		file := id + ".yaml"
+		files := []store.SettingsFile{{Path: exportersRel + file}}
+		if b, err := read(exportersRel + file); err == nil {
+			if ex, err := Parse(file, b); err == nil {
+				files = dropOwnFile(st, ex, files)
+			}
+		}
+		return files, nil
 	}, nil)
+}
+
+// dropOwnFile adds the removal of the file ex brought along to files. It stays
+// when another exporter names it, or may name it because it does not read, and
+// when it is in no commit: git refuses to remove a file it never had.
+func dropOwnFile(st *store.Store, ex Exporter, files []store.SettingsFile) []store.SettingsFile {
+	name := ex.ownFile()
+	if !store.ValidID(name) || strings.HasSuffix(name, ".yaml") {
+		return files // also a path that leaves the folder
+	}
+	all, errs := Load(filepath.Join(st.Repo().Dir, filepath.FromSlash(exportersRel)))
+	if len(errs) > 0 || slices.ContainsFunc(all, func(o Exporter) bool { return o.ID != ex.ID && o.ownFile() == name }) {
+		return files
+	}
+	if _, err := st.Repo().Show("HEAD", exportersRel+name); err != nil {
+		return files
+	}
+	return append(files, store.SettingsFile{Path: exportersRel + name})
 }

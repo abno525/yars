@@ -28,7 +28,7 @@
     </table>
   </section>
   {{with .ExportV.Setup.Form}}
-  <form class="panel compact destform" method="post" action="/e/{{$.Eng.ID}}/export/setup">
+  <form class="panel compact destform" method="post" action="/e/{{$.Eng.ID}}/export/setup" enctype="multipart/form-data">
     <div class="panelhead"><h2>{{if .New}}New destination{{else}}Edit destination{{end}}</h2><span class="mono fname" title="{{.ID}}.yaml">{{if .ID}}{{.ID}}.yaml{{end}}</span></div>
     {{if .New}}<input type="hidden" name="new" value="1">{{end}}
     {{/* the kind the Marks reported box is shown for; app.js keeps both in step with the type and the address */}}
@@ -44,6 +44,7 @@
           <label class="rf">Format<select name="format">{{$f := .Format}}{{range $.ExportV.Setup.Formats}}<option{{if eq . $f}} selected{{end}}>{{.}}</option>{{end}}</select></label>
           <label class="rf">Template<input class="monoin" name="template" value="{{.Template}}"></label>
         </div>
+        <div class="rf"><span>Upload template</span><div class="scriptrow"><input type="file" name="template_file" aria-label="Upload template"></div></div>
       </div>
       <div class="t t-service">
         <label class="rf">Address<input class="monoin" name="base_url" value="{{.BaseURL}}"{{if not $.CanAdmin}} readonly{{end}}></label>
@@ -63,6 +64,7 @@
           <label class="rf">Script<input class="monoin" name="script" value="{{.Script}}"></label>
           <label class="rf">Extension<input class="monoin" name="extension" value="{{.Extension}}"></label>
         </div>
+        <div class="rf"><span>Upload script</span><div class="scriptrow"><input type="file" name="script_file" aria-label="Upload script"></div></div>
       </div>
       <div class="t t-data">
         <div class="rgrid">

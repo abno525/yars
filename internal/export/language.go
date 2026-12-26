@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/abno525/yars/internal/store"
 )
 
 // Language is a language of reports: .yars/languages/<code>.yaml, the texts of
@@ -64,8 +66,8 @@ func (b Brand) date(iso string) string {
 // LanguagesDir is where a data folder keeps its languages.
 func LanguagesDir(dataDir string) string { return filepath.Join(dataDir, ".yars", "languages") }
 
-// ParseLanguage reads one language file (<code>.yaml); a git push of one is held
-// to the same checks. An error names the key it is about.
+// ParseLanguage reads one language file (<code>.yaml); an upload and a git push
+// of one are held to the same checks. An error names the key it is about.
 func ParseLanguage(file string, b []byte) (Words, error) {
 	code, ok := strings.CutSuffix(file, ".yaml")
 	switch {
@@ -148,6 +150,28 @@ func LoadLanguages(dir string) ([]Language, []error) {
 	}
 	slices.SortFunc(out, func(a, b Language) int { return strings.Compare(a.Code, b.Code) }) // de before de-at
 	return out, errs
+}
+
+// LanguageFile is the file of the language code in a data folder. English, which
+// is built in, is written out: every word in the order of the report, to
+// translate. A language that is not there is store.ErrNotFound.
+func LanguageFile(dataDir, code string) ([]byte, error) {
+	if code == englishCode {
+		text := func(s string) *yaml.Node { return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: s} }
+		doc := yaml.Node{Kind: yaml.MappingNode}
+		for _, w := range words {
+			doc.Content = append(doc.Content, text(string(w.Key)), text(w.English))
+		}
+		return yaml.Marshal(&doc)
+	}
+	if !languageRe.MatchString(code) {
+		return nil, store.ErrNotFound
+	}
+	b, err := os.ReadFile(filepath.Join(LanguagesDir(dataDir), code+".yaml"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, store.ErrNotFound
+	}
+	return b, err
 }
 
 // withWords is the brand b with the words of its language, from the folder

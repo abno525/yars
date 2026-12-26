@@ -15,6 +15,12 @@ What changed for people who run or use YARS. Newest first.
 - A token made before keeps its actions. An assistant that calls one of the removed MCP tools is told that there is no such tool.
 - `yars useradd --email` refuses what is not an address, as the website does. A script that gave something else there has to give an address or leave the option out. The accounts you have stay as they are.
 
+### Added
+
+- Reports in another language without a push: Export › Brands has a panel Languages, where a director downloads the English words, uploads them translated, and deletes a language that no brand is in ([docs/git.md](docs/git.md#languages)).
+- Export › Destinations takes the script of a script destination and the template of a pandoc destination as a file. The old file is deleted when no other destination names it ([docs/exporters.md](docs/exporters.md#script-destinations)).
+- The rule editor has the field Engagements: the rule runs in those only ([docs/rules.md](docs/rules.md#rules-for-some-engagements)).
+
 ### Removed
 
 - The Scans tab, its key `z`, and the import of files of Nessus, Burp Suite, Nmap, Nuclei, SARIF and CSV. The exports stay, SARIF and CSV too, and so does the import of rules.

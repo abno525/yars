@@ -2319,7 +2319,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .dltable th.c-events { width: 220px; }
 .hooktable th.c-last { width: 168px; }
 .hooktable th.c-flag { width: 104px; }
-.hooktable th.c-acts { width: 240px; }
+:is(.hooktable, .langtable) th.c-acts { width: 240px; }
 .dltable th.c-state { width: 152px; }
 .dltable th.c-num { width: 96px; }
 .tag.dl-ok { background: var(--green); color: var(--bg); }

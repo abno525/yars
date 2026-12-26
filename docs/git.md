@@ -115,7 +115,13 @@ An engagement picks its brand on its **Settings** tab. It is the key `brand` in 
 
 ### Languages
 
-A report has fixed words of its own, such as `Executive summary` or `Severity`. They are English. For another language, push the file `.yars/languages/<code>.yaml` and name its code in a brand. YARS comes with no language but English. A director (in the simple workflow, every account) writes the file; there is no page for it.
+A report has fixed words of its own, such as `Executive summary` or `Severity`. They are English. YARS comes with no other language. To add one as a director (in the simple workflow, with every account):
+
+1. Under **Export › Brands**, download `en.yaml` in the panel Languages. It has every word.
+2. Translate the texts and name the file for the language, such as `de.yaml`.
+3. Upload it, and pick the language in a brand.
+
+An upload takes the place of the file the language has. A language that a brand is in cannot be deleted. The file is `.yars/languages/<code>.yaml`:
 
 ```yaml
 chapter.summary: Zusammenfassung
@@ -125,7 +131,7 @@ chapter.findings: Befunde
 - The code is two or three small letters, and a part after a `-` when it needs one: `de`, `pt-br`. `en` is built in.
 - Each text is one line of at most 80 characters. A severity has at most 12, since its tag is small. The words of a version (`issue.…`) have at most 20, since they are at the top of each page. Put a text that has `: ` or ` #` in it, or starts with a sign, in quotes.
 - A word the file does not have is printed in English. **Export › Brands** says how many are missing, and `yars check` names them.
-- Push the file and the brand that names it in one commit, or the file first. Each commit is checked alone.
+- In a push, the file comes in the same commit as the brand that names it, or in an earlier one. Each commit is checked alone.
 - What the team writes is printed as it is written: the findings, the names of the sections and the details, and a severity you added.
 - The names of the tests in the chapter Test coverage are the guide's, in English.
 - The website and Jira, script and data destinations stay in English.
