@@ -3,6 +3,7 @@ package auth
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -29,9 +30,22 @@ type Tokens struct {
 
 func NewTokens(d *db.DB) *Tokens { return &Tokens{db: d, now: time.Now} }
 
+// ErrNotOwn refuses a token for another person: what it writes would stand
+// under their name. An MCP account gets its tokens from an admin.
+var ErrNotOwn = errors.New("a token for another person is made on the command line only")
+
 // Create makes a token for user as actor, stores its hash and returns the
-// secret (shown once) with what was stored.
+// secret (shown once) with what was stored. The actor is user itself, or who
+// makes one for an MCP account (ErrNotOwn), or "cli": whoever has the shell
+// makes them for all.
 func (t *Tokens) Create(actor, user string, spec db.TokenSpec) (string, db.TokenInfo, error) {
+	if actor != user && actor != "cli" {
+		if u, ok, err := t.db.User(user); err != nil {
+			return "", db.TokenInfo{}, err
+		} else if ok && !u.MCP {
+			return "", db.TokenInfo{}, ErrNotOwn
+		}
+	}
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", db.TokenInfo{}, err

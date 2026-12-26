@@ -55,6 +55,19 @@ func TestCLIMCPAccount(t *testing.T) {
 	}
 }
 
+// It is not the first account: /setup is for a server without one, and nobody
+// could sign in then.
+func TestCLIMCPAccountNotFirst(t *testing.T) {
+	dir := accounts(t, false)
+	code, out, e := yars(t, "", "useradd", "--data", dir, "--mcp", "bot")
+	if code != 1 || out != "" || !strings.HasSuffix(e, "an MCP account cannot be the first one: make that of an admin before it (yars useradd --admin)\n") {
+		t.Errorf("useradd --mcp: %d %q %q", code, out, e)
+	}
+	if n, err := openDB(t, dir).UserCount(); err != nil || n != 0 {
+		t.Errorf("%d accounts %v", n, err)
+	}
+}
+
 // In the simple workflow it has no role to name either.
 func TestCLIMCPAccountSimple(t *testing.T) {
 	dir := accounts(t, true, "--admin anna")

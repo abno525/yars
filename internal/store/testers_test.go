@@ -253,6 +253,44 @@ func TestTestersSimple(t *testing.T) {
 	}
 }
 
+// An assistant is no tester: the line that is worked out never has an MCP
+// account, whether it is on the team, wrote or found something. A typed line
+// may name anybody.
+func TestTestersWithoutMCPAccounts(t *testing.T) {
+	bot := config.User{Username: "bot", Role: "pentester", MCP: true}
+	s, _ := withEngagement(t)
+	accounts(t, s, []config.User{uAlice, uDora, bot}, "alice", "bot")
+	simple, _ := newSimpleStore(t)
+	accounts(t, simple, []config.User{sAnna, sBen, bot}, "anna", "bot")
+	for _, c := range []struct {
+		what         string
+		s            *Store
+		typ          string
+		authors      []string
+		finders, co  []string
+		typed, wants string
+	}{
+		{"on the team", s, "pentest", nil, nil, nil, "", "alice"},
+		{"an author, a finder, a co-author", s, "pentest", []string{"bot"}, []string{"bot"}, []string{"bot"}, "", "alice"},
+		{"a retest", s, "retest", []string{"bot", "dora"}, []string{"bot"}, []string{"bot"}, "", "dora"},
+		{"a retest it wrote alone", s, "retest", []string{"bot"}, nil, nil, "", ""},
+		{"the simple workflow", simple, "pentest", []string{"bot"}, []string{"bot"}, nil, "", "anna"},
+		{"a typed line", s, "pentest", nil, nil, nil, "Alice, bot", "Alice, bot"},
+	} {
+		e := Engagement{ID: eng, Type: c.typ, Testers: NameLine(c.typed)}
+		if got, err := c.s.Testers(e, c.authors, c.finders, c.co...); err != nil || got != c.wants {
+			t.Errorf("%s: %q %v, want %q", c.what, got, err, c.wants)
+		}
+	}
+	// nobody else to name: not even then
+	if err := s.db.RemoveMember(eng, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Testers(Engagement{ID: eng, Type: "pentest"}, []string{"bot"}, nil); err != nil || got != "" {
+		t.Errorf("it alone: %q %v", got, err)
+	}
+}
+
 // A retest starts with its source's team, and one person may have done it: it
 // names the authors of its copies. The line its source has is not its own.
 func TestTestersRetest(t *testing.T) {

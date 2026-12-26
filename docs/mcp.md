@@ -39,7 +39,10 @@ yars token add --data /srv/yars --scopes create,edit,comment claude
 - It has no password and never logs in. Its tokens work at once.
 - It has a role and is put on teams as every account, and the same rules hold for it. It cannot be an admin.
 - Only an admin makes its tokens: **New token** in its row, which asks for the admin's own password, or `yars token add`. Admin › Tokens lists and revokes them.
-- The notice that a token ends soon goes to the account itself, so nobody reads it on the website. Admin › Tokens shows the day.
+- The notice that a token ends soon goes to the account itself, so nobody reads it on the website, and no mail goes to its email address. Admin › Tokens shows the day.
+- The Testers line that YARS works out for a report leaves it out ([git.md](git.md#testers)).
+- As Lead of an engagement it can approve, but what waits for a Lead stays in the directors' Inbox too.
+- It cannot be the first account of a server.
 - It stays an MCP account, and a person's account cannot become one.
 
 ## Simple workflow

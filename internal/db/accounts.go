@@ -60,6 +60,10 @@ func (e userExists) Is(target error) bool { return target == ErrUserExists }
 // ErrMCPAccount refuses an MCP account (config.User.MCP) what it never has.
 var ErrMCPAccount = errors.New("an MCP account has no password and no admin flag")
 
+// ErrMCPFirst: AddUser found nobody who could sign in. With one account there
+// is no first run any more (UserCount), and an MCP account opens no page.
+var ErrMCPFirst = errors.New("an MCP account cannot be the first one: make that of an admin before it (yars useradd --admin)")
+
 // notMCP returns ErrMCPAccount when name is an MCP account. It runs in the
 // transaction of the write it guards.
 func notMCP(tx *Tx, name string) error {
@@ -102,6 +106,14 @@ func (d *DB) AddUser(u config.User, line ...Line) error {
 		}
 		if err := emailFree(tx, u.Username, u.Email); err != nil {
 			return err
+		}
+		if u.MCP {
+			var people int
+			if err := tx.QueryRow("SELECT count(*) FROM users WHERE mcp_account = 0").Scan(&people); err != nil {
+				return err
+			} else if people == 0 {
+				return ErrMCPFirst
+			}
 		}
 		_, err = tx.Exec("INSERT INTO users(username, email, role, password_hash, created, is_admin, disabled, theme, must_change, keys_off, mcp_account) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			u.Username, u.Email, u.Role, u.PasswordHash, d.stamp(), b2i(u.IsAdmin), b2i(u.Disabled), u.Theme, b2i(u.MustChange), b2i(u.KeysOff), b2i(u.MCP))

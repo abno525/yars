@@ -150,16 +150,16 @@ func teamRoles(q querier, eng string) (map[string]string, error) {
 }
 
 // MembersWithRole are the enabled accounts that have role on a team, by
-// engagement and in the order of their names: Username and Role only.
+// engagement and in the order of their names: Username, Role and MCP only.
 func (d *DB) MembersWithRole(role string) (map[string][]config.User, error) {
 	out := map[string][]config.User{}
 	if err := each(d, func(r scanner) error {
 		var eng string
 		var u config.User
-		err := r.Scan(&eng, &u.Username, &u.Role)
+		err := r.Scan(&eng, &u.Username, &u.Role, &u.MCP)
 		out[eng] = append(out[eng], u)
 		return err
-	}, `SELECT m.eng, u.username, u.role FROM engagement_members m JOIN users u ON u.username = m.username
+	}, `SELECT m.eng, u.username, u.role, u.mcp_account FROM engagement_members m JOIN users u ON u.username = m.username
 		WHERE m.role = ? AND u.disabled = 0 ORDER BY m.eng, u.username`, role); err != nil {
 		return nil, err
 	}

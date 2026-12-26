@@ -57,13 +57,15 @@ func (e Engagement) TypedTesters() string {
 // source's, and in a clone, which has no team; elsewhere the authors only when
 // nobody else is named, and the finders always, whatever their role: it is their
 // credit. A finder or co-author no account has or had is left out where there
-// are accounts: an older version took any word there.
+// are accounts: an older version took any word there. An MCP account is left
+// out everywhere: an assistant is no tester.
 func (s *Store) Testers(e Engagement, authors, finders []string, coAuthors ...string) (string, error) {
 	if l := e.TypedTesters(); l != "" {
 		return l, nil
 	}
+	mcp := map[string]bool{}
 	line := func(names []string) string {
-		names = slices.DeleteFunc(slices.Sorted(slices.Values(names)), func(n string) bool { return n == "" })
+		names = slices.DeleteFunc(slices.Sorted(slices.Values(names)), func(n string) bool { return n == "" || mcp[n] })
 		return strings.Join(slices.Compact(names), ", ")
 	}
 	if s.db == nil {
@@ -75,7 +77,7 @@ func (s *Store) Testers(e Engagement, authors, finders []string, coAuthors ...st
 	}
 	roles := map[string]string{}
 	for _, u := range users {
-		roles[u.Username] = u.Role
+		roles[u.Username], mcp[u.Username] = u.Role, u.MCP
 	}
 	known := func(names []string) (out []string, err error) {
 		for _, n := range slices.Compact(slices.Sorted(slices.Values(names))) {

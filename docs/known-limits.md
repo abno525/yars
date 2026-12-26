@@ -23,7 +23,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The Windows binary is built, not tested | It is for the machine that keeps the backup key, not for the server ([deploy.md](deploy.md#install)). |
 | The Docker image has no pandoc and no xelatex | The PDF and Word downloads are off, and pandoc destinations fail. Rule and exporter scripts have `sh` only. An image of your own adds them ([deploy.md](deploy.md#docker)). |
 | MCP and Git tokens are not asked for a code when their account has two-factor login | They work without a person there, also while an account still has to set it up. Revoke them when somebody leaves or a laptop is lost (Settings › Tokens, Admin › Tokens). |
-| Nobody is told on the website that the token of an MCP account ends soon | The notice goes to the account. Admin › Tokens shows the day ([mcp.md](mcp.md#an-mcp-account)). |
+| Nobody is told that the token of an MCP account ends soon | The notice goes to the account, and no mail is sent. Admin › Tokens shows the day ([mcp.md](mcp.md#an-mcp-account)). |
+| The Testers line names an MCP account that was deleted | Without the account it looks like a person who left. Disable it instead, or type the line ([git.md](git.md#testers)). |
 | **Admins see every engagement** on Off is no wall | An admin can still reach every text: with a backup, a webhook with the full payload, a rule script, a new password for somebody else, a token of an MCP account, or the director role for themselves. Only the last one is told to the directors; all but what a script reads are in Admin › Activity ([deploy.md](deploy.md#what-admins-see)). |
 
 ## Checks and rules

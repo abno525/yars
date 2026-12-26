@@ -20,10 +20,15 @@ func TestMCPAccount(t *testing.T) {
 			t.Errorf("made with %s: %v", what, err)
 		}
 	}
-	if err := d.AddUser(config.User{Username: "bot", Role: "pentester", MCP: true}); err != nil {
-		t.Fatal(err)
+	// the first account closes /setup, and nobody could sign in to this one
+	bot := config.User{Username: "bot", Role: "pentester", MCP: true}
+	if err := d.AddUser(bot); !errors.Is(err, ErrMCPFirst) {
+		t.Fatalf("the first account: %v", err)
 	}
 	if err := d.AddUser(config.User{Username: "bob", Role: "pentester", PasswordHash: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddUser(bot); err != nil {
 		t.Fatal(err)
 	}
 	if u, _, _ := d.User("bob"); u.MCP {
@@ -38,6 +43,9 @@ func TestMCPAccount(t *testing.T) {
 		if !errors.Is(err, ErrMCPAccount) {
 			t.Errorf("%s: %v", what, err)
 		}
+	}
+	if err := d.SetTwoFactor(bot, "enc", 0, nil, ""); !errors.Is(err, ErrAccountChanged) {
+		t.Errorf("a second factor: %v", err)
 	}
 	u, ok, err := d.User("bot")
 	if err != nil || !ok || !u.MCP || u.PasswordHash != "" || u.IsAdmin || u.MustChange {

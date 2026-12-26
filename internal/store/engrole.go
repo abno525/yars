@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -64,8 +65,8 @@ func (s *Store) InEach(u config.User) (func(eng string) config.User, error) {
 }
 
 // Led are the leads of each engagement that has any, as In gives them there.
-// Only enabled accounts: what waits for a lead who cannot sign in waits for
-// every director.
+// Only enabled accounts of people: what waits for a lead who cannot sign in
+// waits for every director.
 func (s *Store) Led() (map[string][]config.User, error) {
 	if s.db == nil || s.Flow().Simple {
 		return nil, nil
@@ -74,10 +75,16 @@ func (s *Store) Led() (map[string][]config.User, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, leads := range led {
+	for eng, leads := range led {
+		leads = slices.DeleteFunc(leads, func(u config.User) bool { return u.MCP })
+		if len(leads) == 0 {
+			delete(led, eng)
+			continue
+		}
 		for i := range leads {
 			leads[i].EngRole = EngRole(MemberLead)
 		}
+		led[eng] = leads
 	}
 	return led, nil
 }
