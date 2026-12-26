@@ -205,6 +205,15 @@ func actionIn(f workflow.Flow, t tool, a args) string {
 	return act
 }
 
+// alsoIn is the second action a call needs in workflow f ("" = none): the
+// tool's, and for a new finding with reviewers the one that assigns them.
+func alsoIn(f workflow.Flow, t tool, a args) string {
+	if t.name == "create_finding" && f.HasReviewers() && len(usernames(a.str("reviewers"))) > 0 {
+		return "reviewers"
+	}
+	return t.also
+}
+
 var actionLabel = map[string]string{"read": "read", "create": "create findings", "edit": "edit findings",
 	"comment": "comment or resolve", "submit": "submit findings", "sign_off": "sign off findings", "approve": "approve findings",
 	"status": "change status", "reviewers": "assign reviewers", "checks": "run checks", "export": "export",

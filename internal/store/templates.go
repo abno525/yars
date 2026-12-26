@@ -337,61 +337,11 @@ func (s *Store) CreateFindingFrom(engID, title, slug string, a gitrepo.Author) (
 // its placeholders filled. It records the version it took (TemplateSource). A
 // value that breaks a section is a *SectionError.
 func (s *Store) CreateFindingFilled(engID, title, slug string, fill TemplateFill, a gitrepo.Author) (FindingRef, error) {
-	return s.createFilled(engID, title, slug, fill, nil, a)
+	return s.makeFinding(engID, NewFinding{Title: title, Template: slug, Fill: fill}, a)
 }
 
 // CreateFindingFound is CreateFindingFilled, or with slug "" CreateFinding, of
-// a finding that somebody else found: finders are enabled accounts, held to
-// what SetFinders holds them to. The author alone is no name to write down. An
-// account that makes one has to be on the team (onTeam).
+// a finding that somebody else found (NewFinding.Finders).
 func (s *Store) CreateFindingFound(engID, title, slug string, fill TemplateFill, finders []string, who Actor) (FindingRef, error) {
-	if err := s.onTeam(who, engID); err != nil {
-		return FindingRef{}, err
-	}
-	a := who.GitAuthor()
-	list := cleanNames(finders)
-	if err := FinderList.Check(a.Name, list); err != nil {
-		return FindingRef{}, deniedValue(err)
-	}
-	if err := s.checkNew(FinderList, engID, nil, nil, list); err != nil {
-		return FindingRef{}, err
-	}
-	if len(list) == 1 && list[0] == a.Name {
-		list = nil
-	}
-	if slug != "" {
-		return s.createFilled(engID, title, slug, fill, list, a)
-	}
-	title = CleanTitle(title)
-	sections := s.Config().Sections
-	return s.createFinding(engID, title, a, func(id string) (*finding.Finding, error) {
-		f := finding.New(id, title, a.Name, sections)
-		return f, setNames(f, "found_by", list)
-	})
-}
-
-func (s *Store) createFilled(engID, title, slug string, fill TemplateFill, finders []string, a gitrepo.Author) (FindingRef, error) {
-	title = CleanTitle(title)
-	raw, commit, err := s.TemplateSource(slug)
-	if err != nil {
-		return FindingRef{}, err
-	}
-	if err := CheckTitle(title); err != nil {
-		return FindingRef{}, err
-	}
-	e, err := s.Engagement(engID)
-	if err != nil {
-		return FindingRef{}, err
-	}
-	build := func(id string) (*finding.Finding, error) {
-		f, err := FromTemplate(raw, slug, commit, id, title, a.Name, e, fill)
-		if err != nil {
-			return nil, err
-		}
-		return f, setNames(f, "found_by", finders)
-	}
-	if _, err := build("F-001"); err != nil { // before a number is spent
-		return FindingRef{}, err
-	}
-	return s.createFinding(engID, title, a, build)
+	return s.makeFinding(engID, NewFinding{Title: title, Template: slug, Fill: fill, Finders: finders}, who)
 }

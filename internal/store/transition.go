@@ -636,6 +636,27 @@ func (s *Store) cannotReview(tx *db.Tx, eng string, m finding.Meta, n string) (s
 	return "", nil
 }
 
+// newReviewers refuses the first of names that cannot review m, a finding of
+// eng that is about to be made, with SetReviewersFrom's words.
+func (s *Store) newReviewers(eng string, m finding.Meta, names []string) error {
+	if err := s.noReviewers(); err != nil {
+		return err
+	}
+	if s.db == nil {
+		return ErrNoDB
+	}
+	return s.db.Tx(func(tx *db.Tx) error {
+		for _, n := range names {
+			if why, err := s.cannotReview(tx, eng, m, n); err != nil {
+				return err
+			} else if why != "" {
+				return &workflow.Denied{Reason: why, Err: ErrInvalidValue}
+			}
+		}
+		return nil
+	})
+}
+
 // noReviewers refuses a change of the reviewer list in a workflow without
 // reviewers (the simple one).
 func (s *Store) noReviewers() error {

@@ -372,12 +372,17 @@ func (s *Store) UpdateSeverity(engID, dir, sev, base string, a Actor) error {
 		if _, err := cvss.Parse(f.Meta.CVSS); err == nil {
 			return "", fmt.Errorf("%w: severity is derived from the CVSS vector", ErrInvalidValue)
 		}
-		// a reason left in the file: it explained a rating that is gone
-		if err := f.SetMeta("severity_reason", nil); err != nil {
-			return "", err
-		}
-		return "set severity " + sev, f.SetMeta("severity", sev)
+		return plainSeverity(f, sev)
 	})
+}
+
+// plainSeverity sets the severity of f, which has no vector to rate it.
+func plainSeverity(f *finding.Finding, sev string) (string, error) {
+	// a reason left in the file: it explained a rating that is gone
+	if err := f.SetMeta("severity_reason", nil); err != nil {
+		return "", err
+	}
+	return "set severity " + sev, f.SetMeta("severity", sev)
 }
 
 // RowHash identifies one value (a details row, the CVSS vector, one CVSS

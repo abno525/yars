@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -427,39 +426,7 @@ var coreTools = []tool{
 			}
 			return listPage(a, out)
 		}},
-	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS, details and references). The template's placeholders are filled once: {{host}} and {{url}} from host and url, which are the finding's first affected asset too, {{client}}, {{engagement}} and {{title}} from the engagement and the title. One without a value stays in the text and must be replaced there before the finding can go on from draft (allowed_actions of read_finding names it). Pass idempotency_key so that a retry after a lost answer makes no second finding.",
-		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}, {"host", "affected host, for {{host}} (with template only)"}, {"url", "affected URL with its scheme, for {{url}} (with template only)"}, {"found_by", "comma-separated usernames of who found it, when that is not you alone"}, pKey},
-		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-			if err := a.need("engagement", "title"); err != nil {
-				return "", err
-			}
-			var ref store.FindingRef
-			var err error
-			fill, finders := store.TemplateFill{Host: a.str("host"), URL: a.str("url")}, usernames(a.str("found_by"))
-			if slug := a.str("template"); slug != "" {
-				ref, err = s.Store.CreateFindingFound(a.str("engagement"), a.str("title"), slug, fill, finders, u)
-				var sec *store.SectionError
-				if errors.As(err, &sec) && !s.ownSection(sec.Name) { // a heading written by hand
-					return "", refusal{"invalid", store.ErrInvalidBody.Error() + ": " + sec.Err.Error(), sec.Name}
-				}
-				if errors.Is(err, store.ErrNotFound) {
-					if _, eerr := s.Store.Engagement(a.str("engagement")); eerr == nil {
-						return "", refuse("not_found", fmt.Sprintf("unknown template %q; see list_templates", slug))
-					}
-				}
-			} else if fill != (store.TemplateFill{}) {
-				return "", refuse("invalid", "host and url need template")
-			} else {
-				ref, err = s.Store.CreateFindingFound(a.str("engagement"), a.str("title"), "", fill, finders, u)
-			}
-			if err != nil {
-				return "", err
-			}
-			return ok(struct {
-				ID  string `json:"id"`
-				Dir string `json:"dir"`
-			}{ref.F.Meta.ID, ref.Dir})
-		}},
+	createTool,
 	{name: "update_section", action: "edit", destructive: true, desc: "Replace the Markdown body of one ## section. Pass base (from read_finding) to refuse the edit if the section changed since you read it. Use ### or deeper headings inside the body.",
 		required: []param{pEng, pFinding, {"section", "section name, e.g. Impact"}, {"body", "new Markdown body"}},
 		optional: []param{{"base", "section base hash from read_finding"}},
@@ -471,16 +438,8 @@ var coreTools = []tool{
 			if err := a.need("section"); err != nil {
 				return "", err
 			}
-			// same rule as the web: a configured section or one already in the file
-			own := s.conf().Sections
-			var theirs []string // headings written by hand
-			for _, sct := range ref.F.Sections {
-				if !slices.Contains(own, sct.Name) && !slices.Contains(theirs, sct.Name) {
-					theirs = append(theirs, sct.Name)
-				}
-			}
-			if sec := a.str("section"); !slices.Contains(own, sec) && !slices.Contains(theirs, sec) {
-				return "", refusal{"invalid", fmt.Sprintf("unknown section %q; valid sections: %s", sec, strings.Join(own, ", ")), strings.Join(theirs, "\n")}
+			if err := s.knownSection(a.str("section"), ref.F.Sections); err != nil {
+				return "", err
 			}
 			if err := s.Store.UpdateSection(ref.EngID, ref.Dir, a.str("section"), a.str("body"), a.str("base"), u); err != nil {
 				return "", err
