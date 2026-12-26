@@ -102,7 +102,7 @@ type tplView struct {
 
 // canEditTemplates is the one place that decides who writes templates on
 // the website (create, change, delete, Save as template): every signed-in
-// account. A push to .yars/templates stays a director's (internal/policy).
+// account.
 func canEditTemplates(u config.User) bool { return u.Username != "" }
 
 func (s *Server) routesTemplates(mux *http.ServeMux) {

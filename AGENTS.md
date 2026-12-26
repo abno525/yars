@@ -11,7 +11,6 @@ Read [README.md](README.md) for what it does and [CONTRIBUTING.md](CONTRIBUTING.
 | `cmd/yars` | The commands. `usageText` in `main.go` lists them, `serve.go` starts the server, the accounts are in `users.go`, and most others have a file of their name. |
 | `internal/store` | Every change to an engagement or a finding: rights, locks, commit and database in one place. The website, MCP and the commands all go through it. |
 | `internal/workflow` | The states of a finding and who may move it. |
-| `internal/policy` | What a git push may change. |
 | `internal/gitserve`, `internal/gitrepo` | Clones over HTTP, and the wrapper around the `git` command. |
 | `internal/db` | SQLite and its migrations (`migrations.go`). |
 | `internal/finding`, `internal/index` | One `finding.md`, and the table of all of them in memory. |
