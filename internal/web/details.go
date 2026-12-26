@@ -22,7 +22,7 @@ type detailsView struct {
 	Rows, Other               []detailsRow
 	Base, Error               string
 	Locked                    bool
-	ReadOnly                  bool // no Comment: an archived engagement, or a template
+	NoChat, ReadOnly          bool // no Comment (a template), or it is off (an archived engagement)
 	ViewURL, EditURL, SaveURL string
 	LiveURL                   string // the read panel's live refresh ("" = none: a template)
 	OutOfBand                 bool   // sent out of band (Save all's answer)
@@ -51,7 +51,7 @@ func (s *Server) detailsFor(x subject, typed map[string]string) detailsView {
 	d := x.F.Meta.Details
 	base := x.url() + "/details"
 	v := detailsView{Base: store.DetailsHash(x.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base,
-		ReadOnly: s.noComment(x), LiveURL: s.liveOf(base, x)}
+		NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base, x)}
 	known := map[string]bool{}
 	for _, name := range s.conf().DetailsRows {
 		val := d[name]

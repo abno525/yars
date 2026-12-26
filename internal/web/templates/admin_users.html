@@ -5,7 +5,7 @@
   <div class="copyrow flush">
     <span class="idchip">{{.User}}</span>
     <code id="{{.ID}}">{{.Secret}}</code>
-    <button type="button" class="btn save w96" data-copy="{{.ID}}">Copy</button>
+    <button type="button" class="btn save sm w96" data-copy="{{.ID}}">Copy</button>
   </div>
 </div>
 {{end}}
@@ -66,7 +66,7 @@
           <td class="mono">{{.CreatedOn}}</td>
           <td>{{if .TwoFactor}}On{{else}}<span class="muted">—</span>{{end}}</td>
           <td class="num">{{.Tokens}}</td>
-          <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w112" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w112" disabled>Unlock</button>{{end}}{{if .MCP}}<a class="btn ghost sm w112" href="/admin/users/{{.Username}}/tokens/new" aria-keyshortcuts="T">New token</a>{{else}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form>{{end}}{{if and .TwoFactor (not .Self)}}<form method="post" action="/admin/users/{{.Username}}/two-factor/reset"><button class="btn ghost sm w112" data-confirm="Reset the two-factor login of {{.Username}}?">Reset 2FA</button></form>{{else}}<button type="button" class="btn ghost sm w112" disabled>Reset 2FA</button>{{end}}</div></td>
+          <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w112" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w112" disabled>Unlock</button>{{end}}{{if .MCP}}<a class="btn ghost sm w112" href="/admin/users/{{.Username}}/tokens/new" aria-keyshortcuts="T">New token</a>{{else}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form>{{end}}{{if and .TwoFactor (not .Self)}}<form method="post" action="/admin/users/{{.Username}}/two-factor/reset"><button class="btn danger sm w112" data-confirm="Reset the two-factor login of {{.Username}}?">Reset 2FA</button></form>{{else}}<button type="button" class="btn danger sm w112" disabled>Reset 2FA</button>{{end}}</div></td>
         </tr>
         {{end}}
       </tbody>

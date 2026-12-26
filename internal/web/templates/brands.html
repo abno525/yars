@@ -57,7 +57,7 @@
     <div class="pfoot flush">
       {{if .New}}<span class="slot w112"></span>{{else}}<button class="btn danger sm w112" form="brand-delete" data-confirm="{{.Ask}}">Delete</button>{{end}}
       <span class="grow"></span>
-      <button class="btn primary sm w128">Save</button>
+      <button class="btn save sm w128">Save</button>
     </div>
   </form>
   {{if not .New}}<form id="brand-delete" method="post" action="/e/{{$.Eng.ID}}/export/brands/delete" hidden><input type="hidden" name="id" value="{{.ID}}"></form>{{end}}
@@ -65,7 +65,7 @@
 </div>
 {{with .ExportV.Brands}}{{$url := printf "/e/%s/export/brands/languages" $.Eng.ID}}
 <section class="panel sys" id="languages">
-  <div class="panelhead"><h2>Languages</h2><form class="actions" method="post" action="{{$url}}" enctype="multipart/form-data"><span class="pstate error" title="{{.LangError}}">{{.LangError}}</span><input class="restorefile" type="file" name="file" accept=".yaml" required aria-label="Language file"{{if .LangError}} autofocus{{end}}><button class="btn primary sm w128">Upload</button></form></div>
+  <div class="panelhead"><h2>Languages</h2><form class="actions" method="post" action="{{$url}}" enctype="multipart/form-data"><span class="pstate error" title="{{.LangError}}">{{.LangError}}</span><input class="restorefile" type="file" name="file" accept=".yaml" required aria-label="Language file"{{if .LangError}} autofocus{{end}}><button class="btn save sm w128">Upload</button></form></div>
   <table class="table stable langtable" data-arrows>
     <thead><tr><th>Language</th><th class="c-num">Missing</th><th class="c-num">Brands</th><th class="c-acts">Action</th></tr></thead>
     <tbody>

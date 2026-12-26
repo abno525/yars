@@ -26,6 +26,14 @@ type orderRow struct {
 	First, Last         bool
 }
 
+// Cols is how many columns the panel has: one is for the buttons.
+func (v orderView) Cols() int {
+	if v.ReadOnly {
+		return 3
+	}
+	return 4
+}
+
 // orderPanel reads the panel of engagement eng. An order that does not parse
 // is an error on the panel, with the findings by severity: a save or a reset
 // repairs it.

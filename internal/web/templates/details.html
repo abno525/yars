@@ -3,7 +3,7 @@
   <div class="panelhead">
     <h2 id="s-details">Details</h2>
     <div class="panel-tools">
-      {{if .ReadOnly}}<span class="slot w96"></span>{{else}}<button class="btn ghost sm w96" type="button" data-comment="Details" data-kskip>Comment</button>{{end}}
+      {{template "comment_tool" (comment .NoChat .ReadOnly "Details")}}
       {{template "edit_tool" (tool .Locked false .EditURL "#details")}}
     </div>
   </div>

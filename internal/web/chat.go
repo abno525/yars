@@ -99,7 +99,7 @@ type chatView struct {
 	Error, Text, Section string
 	ListError            string
 	ReplyTo, ReplyText   string // a refused reply: its thread and its text, back in that box
-	ReadOnly             bool   // archived engagement: no composer, replies or resolving
+	ReadOnly             bool   // archived engagement: the composer is off, no replies or resolving
 }
 
 var eventText = map[string]string{

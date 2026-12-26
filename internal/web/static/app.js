@@ -454,7 +454,7 @@ document.addEventListener('submit', function (evt) {
       if (!f.isConnected) return;
       yarsLeaving = true;
       f.requestSubmit(by);
-    }, true, function () { yarsChoiceBack(f); });
+    }, true, function () { yarsChoiceBack(f); }, true);
     return;
   }
   // its own text is what it saves: the browser does not ask about it
@@ -491,8 +491,8 @@ function yarsComment(section) {
 // in) falls back to the browser's. safe: the question came up while typing
 // (the team board's search) or by an Enter that may be pressed twice (a
 // plain form), so the next key lands on Cancel, not OK. no, if given, runs
-// on Cancel or Esc.
-function yarsConfirm(text, ok, done, safe, no) {
+// on Cancel or Esc. calm: nothing is lost by it, so OK is not red.
+function yarsConfirm(text, ok, done, safe, no, calm) {
   var d = document.getElementById('confirm');
   if (!d || !d.showModal) {
     if (window.confirm(text)) done(); else if (no) no();
@@ -502,12 +502,19 @@ function yarsConfirm(text, ok, done, safe, no) {
   d.querySelector('[data-confirm-text]').textContent = text;
   var b = d.querySelector('[data-confirm-ok]');
   b.textContent = ok || 'OK';
+  b.className = 'btn ' + (calm ? 'save' : 'danger') + ' w128';
   d.returnValue = '';
   d.onclose = function () { d.onclose = null; if (d.returnValue === 'ok') done(); else if (no) no(); };
   // after the event that asked: an Esc that cancelled an editor would close
   // a dialog opened during it
   var f = safe ? d.querySelector('button[value=cancel]') || b : b;
   setTimeout(function () { d.showModal(); f.focus(); }, 0);
+}
+// yarsCalm: el, the button that asks, is not a red one: it deletes nothing. A
+// form asks for its button.
+function yarsCalm(el) {
+  var b = el && el.tagName === 'FORM' ? el.querySelector('button:not([type=button])') : el;
+  return !!b && !b.classList.contains('danger');
 }
 // yarsAsking: the dialog asks. A live refresh of the workflow bar waits for
 // the answer, which may send the form that was pressed there; one that was
@@ -536,7 +543,7 @@ document.addEventListener('click', function (evt) {
   if (!c) return;
   if (c.yarsConfirmed) { c.yarsConfirmed = false; return; }
   evt.preventDefault();
-  yarsConfirm(c.getAttribute('data-confirm'), c.textContent.trim(), function () { c.yarsConfirmed = true; c.click(); });
+  yarsConfirm(c.getAttribute('data-confirm'), c.textContent.trim(), function () { c.yarsConfirmed = true; c.click(); }, false, null, yarsCalm(c));
 });
 // The findings list refreshes itself on a live event only while idle
 // (nothing ticked, no extra rows loaded): see yarsListIdle.
@@ -998,10 +1005,10 @@ function yarsBulkReason(form, item) {
   dlg.setAttribute('data-verb', verb);
   if (go) {
     go.value = item.getAttribute('data-act'); go.textContent = verb;
-    // red for Return and Withdraw, secondary for a Revert (as on the bar)
+    // red for Return and Withdraw, navy for a Revert (as in the bar's panels)
     var red = verb !== 'Revert';
     go.classList.toggle('danger', red);
-    go.classList.toggle('secondary', !red);
+    go.classList.toggle('save', !red);
   }
   dlg.hidden = false;
   yarsBulkHead(form);
@@ -1415,7 +1422,9 @@ document.addEventListener('htmx:confirm', function (evt) {
   // a picked severity shows its saved value again unless confirmed
   var sel = el && el.querySelector && el.tagName === 'FORM' ? el.querySelector('select[data-choose]') : null, chosen = sel ? sel.value : '';
   if (sel) yarsSelectReset(sel);
-  yarsConfirm(q, ok, function () { if (sel) sel.value = chosen; evt.detail.issueRequest(true); }, typing);
+  // text that is typed is lost with Discard, whatever button asks
+  var calm = yarsCalm(el) && q.indexOf('Discard') !== 0;
+  yarsConfirm(q, ok, function () { if (sel) sel.value = chosen; evt.detail.issueRequest(true); }, typing, null, calm);
 });
 // yarsBoardDiscard is the team board while its Discard changes? is asked.
 // The request that follows is the confirmed one: the reply or new lead it

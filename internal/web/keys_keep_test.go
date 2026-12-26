@@ -170,7 +170,7 @@ func TestBoardBackAsks(t *testing.T) {
 	e := setup(t)
 	app := script(t, "app.js")
 	wantAll(t, "app.js", app,
-		"function yarsConfirm(text, ok, done, safe, no) {",
+		"function yarsConfirm(text, ok, done, safe, no, calm) {",
 		"if (window.confirm(text)) done(); else if (no) no();",
 		"d.onclose = function () { d.onclose = null; if (d.returnValue === 'ok') done(); else if (no) no(); };",
 		"var yarsHere = location.href;",

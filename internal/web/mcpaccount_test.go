@@ -106,7 +106,7 @@ func TestMCPAccountToken(t *testing.T) {
 	e := setup(t)
 	e.bot(t)
 	b := e.do(t, "dora", "GET", botToken, nil, nil).Body.String()
-	wantAll(t, "the form", b, `<form class="panel" method="post" action="`+botToken+`">`,
+	wantAll(t, "the form", b, `<form id="new-token" class="panel" method="post" action="`+botToken+`">`,
 		`<nav class="crumbs"><a href="/admin/users">Users</a><span class="sep" aria-hidden="true">/</span><span class="idchip">bot</span></nav>`,
 		`<a class="btn secondary w128" href="/admin/users">Cancel</a>`, `&lt;engagement&gt; · bot · yars_…`, `<a class="on" href="/admin">`,
 		`<span class="flabel">Your password</span><input class="w360" type="password" name="password" autocomplete="current-password" required>`)

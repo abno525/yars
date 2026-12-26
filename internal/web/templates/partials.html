@@ -16,7 +16,7 @@
     {{end}}
   </div>
   {{if .Bulk.On}}
-  <form class="fbulkform" hx-post="{{.Bulk.URL}}" hx-target="#findings" hx-swap="outerHTML" hx-disabled-elt="find button">
+  <form class="fbulkform" hx-post="{{.Bulk.URL}}" hx-target="#findings" hx-swap="outerHTML" hx-disabled-elt=".fbulkform button">
   {{template "bulkbar" .Bulk}}
   {{end}}
   <table class="table findings{{if .RetestCol}} retested{{end}}" data-arrows>
@@ -50,7 +50,7 @@
       <button type="button" class="btn secondary sm w152" data-bulk-menu aria-haspopup="true" aria-expanded="false"{{if not .Selected}} disabled{{end}}>Assign reviewers</button>
       <div class="bmenu bpicker" hidden>
         <div class="bplist">{{range .Users}}<label><input type="checkbox" name="reviewer" value="{{.}}"><span>{{.}}</span></label>{{end}}</div>
-        <div class="bpfoot"><button class="btn primary sm w96" name="action" value="reviewers">Assign</button></div>
+        <div class="bpfoot"><button class="btn save sm w96" name="action" value="reviewers">Assign</button></div>
       </div>
     </div>
     {{else}}<span class="slot w152"></span>{{end}}
@@ -61,13 +61,13 @@
     <section class="bdlg" role="dialog" aria-labelledby="bulk-reason-head" hidden>
       <h2 id="bulk-reason-head" data-bulk-head>{{/* the entry that opens the panel names its verb (app.js); until then the simple workflow, which has no Return, says Revert */}}{{$verb := "Return"}}{{if simple}}{{$verb = "Revert"}}{{end}}{{$verb}} {{.Selected}} findings</h2>
       <label><span>Reason <span class="req">Required</span></span><textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
-      <div class="acts"><button class="btn {{if simple}}secondary{{else}}danger{{end}} w112" name="action" value="{{if simple}}reopen{{else}}return{{end}}" data-bulk-go aria-keyshortcuts="Control+Enter">{{$verb}}</button><button type="button" class="btn secondary w112" data-bulk-cancel>Cancel</button></div>
+      <div class="acts"><button type="button" class="btn secondary w112" data-bulk-cancel>Cancel</button><button class="btn {{if simple}}save{{else}}danger{{end}} w112" name="action" value="{{if simple}}reopen{{else}}return{{end}}" data-bulk-go aria-keyshortcuts="Control+Enter">{{$verb}}</button></div>
     </section>
     {{with .Withdraw}}<section class="bdlg" data-for="withdraw" role="dialog" aria-labelledby="bulk-withdraw-head" hidden>
       <h2 id="bulk-withdraw-head" data-bulk-head>Withdraw {{$.Selected}} findings</h2>
       {{template "withdraw_fields" .}}
       <label><span>Reason <span class="req">Required</span></span><textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
-      <div class="acts"><button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button><button type="button" class="btn secondary w112" data-bulk-cancel>Cancel</button></div>
+      <div class="acts"><button type="button" class="btn secondary w112" data-bulk-cancel>Cancel</button><button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button></div>
     </section>{{end}}
   </div>
 {{end}}
@@ -222,6 +222,10 @@ diffParts): History and Compare */}}
 nobody may edit, off when the panel cannot be edited here. */}}
 {{define "edit_tool"}}{{if .Locked}}<span class="slot w96 lockslot">{{template "lock"}}</span>{{else if .Off}}<button type="button" class="btn ghost sm w96" disabled>Edit</button>{{else}}<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="{{.URL}}" hx-target="{{.Target}}" hx-swap="outerHTML">Edit</button>{{end}}{{end}}
 
+{{/* comment_tool is Comment beside Edit (comment): an empty place where there is no
+chat, off when nobody may write in it. */}}
+{{define "comment_tool"}}{{if .None}}<span class="slot w96"></span>{{else if .Off}}<button type="button" class="btn ghost sm w96" disabled>Comment</button>{{else}}<button class="btn ghost sm w96" type="button" data-comment="{{.Section}}" data-kskip>Comment</button>{{end}}{{end}}
+
 {{/* editor_foot ends an editor (footArgs). app.js writes the draft's time and
 "Session expired · not saved" where the message stands (data-pstate), and shows
 Restore in its place; an editor that keeps no draft has a slot there. */}}
@@ -292,7 +296,7 @@ Restore in its place; an editor that keeps no draft has a slot there. */}}
     <div class="panelname" title="{{.Name}}"><h2>{{.Name}}</h2>{{with .Tag}}<span class="tag off">{{.}}</span>{{end}}{{if .Open}}<span class="open-count">{{.Open}}</span>{{end}}</div>
     <span class="panel-tools">
       {{if .Presence.URL}}{{template "presence" .Presence}}{{end}}
-      {{if .ReadOnly}}<span class="slot w96"></span>{{else}}<button class="btn ghost sm w96" type="button" data-comment="{{.Name}}" data-kskip>Comment</button>{{end}}
+      {{template "comment_tool" (comment .NoChat .ReadOnly .Name)}}
       {{template "edit_tool" (tool (not .EditURL) false .EditURL (print "#s-" .Anchor))}}
     </span>
   </div>

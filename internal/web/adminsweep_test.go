@@ -119,7 +119,7 @@ func TestRuleBenchLikeTheRuleForm(t *testing.T) {
 	for _, want := range []string{
 		`<label class="rf flush">Rule<select name="rule">`,
 		`<div class="rgrid flush">`,
-		`<div class="benchrun flush"><button class="btn secondary sm w176">Try</button><button class="btn primary sm w176" name="all" value="1">Run on engagement</button></div>`,
+		`<div class="benchrun flush"><button class="btn secondary sm w176">Try</button><button class="btn save sm w176" name="all" value="1">Run on engagement</button></div>`,
 	} {
 		if !strings.Contains(form, want) {
 			t.Errorf("bench form lacks %s:\n%s", want, form)

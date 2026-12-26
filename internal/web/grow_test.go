@@ -99,7 +99,6 @@ func TestGrowsWithThePage(t *testing.T) {
 	for _, sel := range []string{".panel.checks.empty", ".panel.checks.strip > .checkbody", ".checks .checkbody", ".side .dups .dscroll", ".mscroll", ".tplscroll", ".tpllist"} {
 		css.never(t, sel, fixed...)
 	}
-	css.want(t, ".tpltable input[type=radio]", "vertical-align: middle") // on the text's line, as the tick boxes
 	// the merge page: a severity tag keeps its room to the panel's edge, a CVSS
 	// vector breaks instead of widening the page
 	css.want(t, ".mtable th.c-tag:last-child", "width: 160px")

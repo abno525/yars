@@ -363,7 +363,7 @@ func TestRestorePanelLayout(t *testing.T) {
 	e := setup(t)
 	before := restorePanel(t, e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String())
 	wantAll(t, "the panel", before,
-		`<div class="actions"><span class="pstate error" title=""></span><button class="btn primary sm w128">Restore</button></div>`,
+		`<div class="actions"><span class="pstate error" title=""></span><button class="btn save sm w128">Restore</button></div>`,
 		`<label class="sfield"><span class="sl">Backup key</span><input class="restorefile" type="file" name="backupkey"></label>`,
 		`<label class="sfield"><span class="sl">Backup</span><input class="restorefile" type="file" name="backup" accept=".zip,.age" required></label>`)
 	if k, b := strings.Index(before, `name="backupkey"`), strings.Index(before, `name="backup"`); k > b || strings.Count(before, "<input") != 2 {

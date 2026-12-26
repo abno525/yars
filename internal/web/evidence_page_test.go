@@ -49,7 +49,7 @@ func TestEvidenceRowActions(t *testing.T) {
 	e := setup(t)
 	e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
 	e.addEvidence(t, "r.pdf", fileWith(pdfHead, 5000))
-	base := `<a class="btn ghost sm w96" href="` + fshort + `/attachments/`
+	base, red := `<a class="btn ghost sm w96" href="`+fshort+`/attachments/`, `<a class="btn danger sm w96" href="`+fshort+`/attachments/`
 	row := func(user, name, size, first, second string) {
 		t.Helper()
 		want := `<td class="mono">` + size + `</td><td class="acts"><div class="actions">` + first + second + `</div></td>`
@@ -57,7 +57,7 @@ func TestEvidenceRowActions(t *testing.T) {
 			t.Errorf("%s: %s\nlacks %s", user, got, want)
 		}
 	}
-	download, purge := base+`cap.pcap" download>Download</a>`, base+`cap.pcap/purge">Purge</a>`
+	download, purge := base+`cap.pcap" download>Download</a>`, red+`cap.pcap/purge">Purge</a>`
 	row("dora", "cap.pcap", "5 KB", download, purge)
 	row("alice", "cap.pcap", "5 KB", download, slot96)
 	row("bob", "cap.pcap", "5 KB", download, slot96)
@@ -67,7 +67,7 @@ func TestEvidenceRowActions(t *testing.T) {
 	row("dora", "cap.pcap", "—", slot96, slot96)
 	row("alice", "cap.pcap", "—", slot96, slot96)
 	// the other file is as it was; on an archived engagement nothing is purged
-	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, base+`r.pdf/purge">Purge</a>`)
+	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, red+`r.pdf/purge">Purge</a>`)
 	if rec := e.do(t, "dora", "POST", "/e/acme/archive", url.Values{}, nil); rec.Code >= 400 {
 		t.Fatalf("archive %d", rec.Code)
 	}
@@ -79,7 +79,7 @@ func TestEvidenceRowActions(t *testing.T) {
 func TestEvidenceRowWithHistory(t *testing.T) {
 	e := setup(t)
 	e.bothKinds(t)
-	purge := `<a class="btn ghost sm w96" href="` + fshort + `/attachments/shot.png/purge">Purge</a>`
+	purge := `<a class="btn danger sm w96" href="` + fshort + `/attachments/shot.png/purge">Purge</a>`
 	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, ` download>Download</a>`+purge+`</div></td>`) {
 		t.Errorf("held: %s", got)
 	}

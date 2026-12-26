@@ -156,11 +156,12 @@ func TestTakeBackEventColour(t *testing.T) {
 	css.want(t, ".dot.ev-take_back", "background: var(--bar-draft)")
 }
 
-// The buttons disabled while a run is out are the form's own.
+// The buttons disabled while a run is out are the form's own, all of them: with
+// "find button" it is the first one, Set state.
 func TestBulkDisabledScoped(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String()
-	if !strings.Contains(b, `hx-disabled-elt="find button"`) {
+	if !strings.Contains(b, `hx-disabled-elt=".fbulkform button"`) {
 		t.Fatalf("form:\n%s", between(b, `<form class="fbulkform"`, ">"))
 	}
 }

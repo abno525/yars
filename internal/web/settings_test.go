@@ -232,7 +232,7 @@ func TestTokenNeedsPassword(t *testing.T) {
 	for name, f := range map[string]url.Values{"no password": form(), "empty password": form(""), "wrong password": form("not-the-password")} {
 		rec := e.do(t, "alice", "POST", "/settings/tokens/new", f, nil)
 		body := rec.Body.String()
-		if rec.Code != http.StatusBadRequest || !strings.Contains(body, `title="Password is wrong">Password is wrong</span>`) {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(body, `<p class="error" title="Password is wrong">Password is wrong</p>`) {
 			t.Fatalf("%s: %d\n%s", name, rec.Code, body)
 		}
 		if secretRe.MatchString(body) || strings.Contains(body, "not-the-password") || len(tokens.ListFor("alice")) != 0 {

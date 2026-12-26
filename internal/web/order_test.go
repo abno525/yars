@@ -144,7 +144,8 @@ func TestReportOrderPanel(t *testing.T) {
 	}
 	wantAll(t, "a broken file", p, `value="reset">Reset</button>`, `value="save" aria-keyshortcuts="Control+S">Save</button>`)
 
-	// archived: the same rows and an empty place for each button
+	// archived: the same rows without the buttons, which nobody has; the
+	// problem of the file still shows
 	if err := e.srv.Store.Archive("acme", wDora); err != nil {
 		t.Fatal(err)
 	}
@@ -152,8 +153,20 @@ func TestReportOrderPanel(t *testing.T) {
 	if strings.Contains(p, "<form") || strings.Contains(p, "<button") || strings.Contains(p, "<input") {
 		t.Errorf("archived, it can be changed:\n%s", p)
 	}
-	wantAll(t, "archived", p, `<span class="lock" title="Locked"`, `<td class="fid">F-002</td>`,
-		`<td class="ordmv"><span class="slot"></span><span class="slot"></span></td>`, `<span class="slot w96"></span><span class="slot w96"></span>`)
+	wantAll(t, "archived", p, `<span class="lock" title="Locked"`, `<td class="fid">F-002</td>`)
+	if got := headsOf(t, "archived", p); !slices.Equal(got, []string{"ID", "Title", "Severity"}) {
+		t.Errorf("archived: %q", got)
+	}
+	styleSheet(t).want(t, ".ordert th.c-osev:last-child", "width: 112px") // off the panel's edge
+	if s, bad := orderState(t, p); s != "findings is not a list" || !bad {
+		t.Errorf("archived, a broken file says %q", s)
+	}
+	if err := os.Remove(e.orderFile()); err != nil {
+		t.Fatal(err)
+	}
+	if p = page("dora"); strings.Contains(p, "pfoot") || strings.Contains(p, "slot w96") {
+		t.Errorf("archived, it ends in an empty bar:\n%s", p)
+	}
 }
 
 // An engagement without a finding has the panel with one empty row.

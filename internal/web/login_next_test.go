@@ -175,7 +175,7 @@ func TestReasonFormsThroughHtmx(t *testing.T) {
 	e.toVerification(t)
 	b := e.do(t, "bob", "GET", fshort, nil, nil).Body.String()
 	tag := between(b, `<form method="post" action="`+fshort+`/action/return"`, ">")
-	for _, want := range []string{`hx-post="` + fshort + `/action/return"`, `hx-swap="none"`, `hx-disabled-elt="find button"`, `class="wfpanel return"`, `id="wf-return-reason"`} {
+	for _, want := range []string{`hx-post="` + fshort + `/action/return"`, `hx-swap="none"`, `hx-disabled-elt="find button:not([type=button])"`, `class="wfpanel return"`, `id="wf-return-reason"`} {
 		if !strings.Contains(tag, want) {
 			t.Errorf("the Return panel's form lacks %s: %s", want, tag)
 		}

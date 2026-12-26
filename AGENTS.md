@@ -53,6 +53,8 @@ go test -run TestSaveShortcut ./internal/web/
 
 - Labels and values only. No sentence that explains the page; that is what `docs/` is for.
 - Nothing moves. A button that does not apply is disabled in its place, a message has a place of its own, and buttons of one row have one width.
+- A button's colour says what it does: orange (`primary`) is the page's one main step, navy (`save`) saves or sends a panel, red (`danger`) deletes or drops something, an outline is the rest. Cancel stands left of the action.
+- A column or a place that no one on the page can use is left out; one whose button comes and goes stays.
 - Only the page scrolls, not a panel in it.
 - Square corners, the colour tokens at the top of `static/style.css`, light and dark. No colour is written outside the token blocks.
 - No inline style and no inline script: the content security policy refuses them.

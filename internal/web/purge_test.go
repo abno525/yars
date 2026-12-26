@@ -40,7 +40,7 @@ func rowOf(t *testing.T, panel, name string) string {
 	return panel[i : i+strings.Index(panel[i:], "</tr>")]
 }
 
-const purgeLink = `<a class="btn ghost sm w96" href="/e/acme/f/001/attachments/shot.png/purge">Purge</a>`
+const purgeLink = `<a class="btn danger sm w96" href="/e/acme/f/001/attachments/shot.png/purge">Purge</a>`
 
 // D28: a director sees Purge in the second slot of a marked row; other rows
 // and other roles keep the empty slot.

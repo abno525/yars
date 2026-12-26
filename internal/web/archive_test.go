@@ -73,7 +73,7 @@ func TestArchivedPageNoEditForms(t *testing.T) {
 		t.Fatal("New finding or New lead works on an archived board")
 	}
 	b = e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
-	for _, bad := range []string{"/action/", `/edit"`, `class="composer"`, `name="reply"`, `name="resolves"`, `hx-post="` + fpath + `/checks"`, "yarsComment"} {
+	for _, bad := range []string{"/action/", `/edit"`, `<form class="composer"`, `name="reply"`, `name="resolves"`, `hx-post="` + fpath + `/checks"`, "yarsComment"} {
 		if strings.Contains(b, bad) {
 			t.Errorf("archived finding page has %q", bad)
 		}

@@ -82,7 +82,8 @@ type wfView struct {
 	Returned    *finding.Returned
 	Withdrawn   *wfWithdrawn    // who withdrew the finding, as what and why
 	IsWithdrawn bool            // no step is current or done
-	ReadOnly    bool            // the engagement is archived: no actions
+	ReadOnly    bool            // the engagement is archived: every button is off
+	AssignOff   bool            // … and so is the one that changes its people, for who had it
 	withdraw    *withdrawFields // of the Withdraw panel; nil when the viewer may not
 
 	// The bar as drawn: the first chips, how many more, the fixed button
@@ -103,7 +104,7 @@ type wfView struct {
 // wfCheck is the Check button of the bar (152 px) and the slot before it:
 // stale checks, a rule that failed, AI checks that failed, rule file errors.
 type wfCheck struct {
-	On, Show        bool // checks configured; the button is shown (not archived)
+	On, Show        bool // checks configured; the button works (not archived)
 	URL             string
 	Running, Queued bool // Queued: the run waits for a slot (Running too)
 	Busy            bool // a fix runs: Check waits (disabled)
@@ -126,7 +127,10 @@ func checkOf(v checksView) wfCheck {
 	switch {
 	case v.Running:
 	case v.State == "stale":
-		c.Class, c.Flag, c.FlagTag = "primary", "Checks stale", true
+		c.Flag, c.FlagTag = "Checks stale", true
+		if c.Show {
+			c.Class = "primary"
+		}
 	case v.ConfigErrors > 0:
 		c.Flag, c.FlagClass = plural(v.ConfigErrors, "config error"), "bad text"
 	case failed > 0:
@@ -250,7 +254,7 @@ func (v *wfView) arrange(u config.User, m finding.Meta) {
 		sl.URL = base + name
 		if a, ok := have[name]; ok {
 			sl.wfAction, sl.Present = a, true
-		} else if m.Status == "verification" && !v.ReadOnly {
+		} else if m.Status == "verification" {
 			// kept in place, disabled: an earlier sign-off, or Approve
 			// waiting for one
 			switch {
@@ -259,7 +263,7 @@ func (v *wfView) arrange(u config.User, m finding.Meta) {
 				sl.Present = true
 			case sp.act == workflow.Approve && director:
 				sl.wfAction = wfAction{Name: name, Label: workflow.Label(sp.act), URL: sl.URL, Disabled: true}
-				sl.Present, needsSignOff = true, true
+				sl.Present, needsSignOff = true, !v.ReadOnly
 			}
 		}
 		if sl.Present {
@@ -274,15 +278,15 @@ func (v *wfView) arrange(u config.User, m finding.Meta) {
 			default:
 				sl.Class = "primary"
 			}
-			if workflow.NeedsReason(sp.act) {
-				// a reason panel under the bar; its button takes the slot's
-				// class (the slot's button is wf-<slot>)
+			if sp.act == workflow.Reopen || sp.act == workflow.Unreport {
+				sl.Title = f.RevertName(sp.act) // both read "Revert": the title says which
+			}
+			if workflow.NeedsReason(sp.act) && !v.ReadOnly {
+				// a reason panel under the bar; its button is red as the slot's,
+				// or navy (the slot's button is wf-<slot>)
 				sl.PanelID = "wf-" + name + "-reason"
 				sl.PanelHead = map[workflow.Action]string{workflow.Return: "Return to draft", workflow.Withdraw: "Withdraw finding",
-					workflow.Reopen: f.RevertName(workflow.Reopen), workflow.Unreport: f.RevertName(workflow.Unreport)}[sp.act]
-				if sp.act == workflow.Reopen || sp.act == workflow.Unreport {
-					sl.Title = sl.PanelHead // both read "Revert": the title says which
-				}
+					workflow.Reopen: sl.Title, workflow.Unreport: sl.Title}[sp.act]
 				if sp.act == workflow.Withdraw {
 					sl.Fields = v.withdraw
 				}
@@ -327,6 +331,28 @@ func (v *wfView) arrange(u config.User, m finding.Meta) {
 	}
 }
 
+// oneMain leaves one orange button on the bar, the finding's main step now:
+// Check while the checks are stale, else the last step that can be taken
+// (Approve comes after Sign off), else the last one that waits. The other steps
+// are navy. Run it after arrange, with the Check button set.
+func (v *wfView) oneMain() {
+	check := v.Check.Class == "primary"
+	if check && v.Check.Busy {
+		check, v.Check.Class = false, "secondary"
+	}
+	main := -1
+	for i, sl := range v.Slots {
+		if sl.Class == "primary" && (main < 0 || !sl.Disabled || v.Slots[main].Disabled) {
+			main = i
+		}
+	}
+	for i := range v.Slots {
+		if v.Slots[i].Class == "primary" && (check || i != main) {
+			v.Slots[i].Class = "save"
+		}
+	}
+}
+
 func plural(n int, word string) string {
 	if n == 1 {
 		return "1 " + word
@@ -355,7 +381,8 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 	base := findingURL(ref.EngID, ref.Dir)
 	archived := s.Store.Archived(ref.EngID)
 	f := s.flow()
-	v := wfView{Status: m.Status, Shown: workflow.Shown(m), Steps: f.ShownSteps(), CanAssign: f.HasReviewers() && workflow.CanAssign(u, m) && !archived,
+	assign, people := f.HasReviewers() && workflow.CanAssign(u, m), workflow.CanSetCoAuthors(u, m)
+	v := wfView{Status: m.Status, Shown: workflow.Shown(m), Steps: f.ShownSteps(), CanAssign: assign && !archived, AssignOff: archived && (assign || f.Simple && people),
 		ReviewersURL: base + "/reviewers", ReviewersBase: store.ReviewersHash(m), URL: base + "/workflow", Seen: ref.Full, Returned: m.Returned, Withdrawn: s.withdrawnView(ref.EngID, m.Withdrawn, auth.UserFrom(r.Context())),
 		IsWithdrawn: m.Status == workflow.Withdrawn, ReadOnly: archived, Simple: f.Simple, Author: m.Author}
 	if v.IsWithdrawn {
@@ -366,7 +393,7 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 	}
 	// the bar is drawn at every refresh of every open page: one read of the team
 	// for all its lists
-	if people := workflow.CanSetCoAuthors(u, m) && !archived; people || v.CanAssign {
+	if (assign || people) && !archived {
 		team := s.team(ref.EngID)
 		if v.CanAssign {
 			v.Candidates = s.reviewerBoxes(team, m)
@@ -376,11 +403,16 @@ func (s *Server) wfFor(ref store.FindingRef, r *http.Request) wfView {
 		}
 	}
 	for _, a := range f.Actions() {
-		if archived || f.Check(u, m, a) != nil {
+		if f.Check(u, m, a) != nil {
 			continue
 		}
 		act := wfAction{Name: string(a), Label: workflow.Label(a), URL: base + "/action/" + string(a),
 			NeedsReason: workflow.NeedsReason(a)}
+		if archived { // off, in its place: what else keeps it waiting is not asked
+			act.Disabled = true
+			v.Actions = append(v.Actions, act)
+			continue
+		}
 		if workflow.Gated(a) {
 			act.Gated, v.HasGated = true, true
 			if v.Gate = workflow.Gate(m, s.conf()); len(v.Gate) > 0 {
@@ -464,7 +496,7 @@ func (s *Server) wfGated(r *http.Request, ref store.FindingRef) (wfView, checksV
 	// a director gets clean findings only: any open check (warnings too)
 	// keeps Sign off and Approve disabled until it is fixed or dismissed
 	// (the store's own source: Store.OpenChecks)
-	signs := slices.ContainsFunc(wf.Actions, func(a wfAction) bool {
+	signs := !wf.ReadOnly && slices.ContainsFunc(wf.Actions, func(a wfAction) bool {
 		act, _ := workflow.ParseAction(a.Name)
 		return store.SignsOff(act)
 	})
@@ -521,6 +553,7 @@ func (s *Server) wfGated(r *http.Request, ref store.FindingRef) (wfView, checksV
 	}
 	wf.arrange(s.in(r, ref.EngID), ref.F.Meta)
 	wf.Check = checkOf(checks)
+	wf.oneMain()
 	return wf, checks
 }
 

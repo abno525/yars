@@ -22,8 +22,8 @@ func TestAdminResetsTwoFactor(t *testing.T) {
 	row := func(user string) string {
 		return between(e.do(t, "dora", "GET", "/admin/users", nil, nil).Body.String(), `id="row-user-`+user+`"`, "</tr>")
 	}
-	const off = `<button type="button" class="btn ghost sm w112" disabled>Reset 2FA</button>`
-	if r := row("alice"); !strings.Contains(r, "<td>On</td>") || !strings.Contains(r, `action="/admin/users/alice/two-factor/reset"><button class="btn ghost sm w112" data-confirm="Reset the two-factor login of alice?">Reset 2FA</button>`) {
+	const off = `<button type="button" class="btn danger sm w112" disabled>Reset 2FA</button>`
+	if r := row("alice"); !strings.Contains(r, "<td>On</td>") || !strings.Contains(r, `action="/admin/users/alice/two-factor/reset"><button class="btn danger sm w112" data-confirm="Reset the two-factor login of alice?">Reset 2FA</button>`) {
 		t.Errorf("alice's row:\n%s", r)
 	}
 	if r := row("bob"); !strings.Contains(r, `<td><span class="muted">—</span></td>`) || !strings.Contains(r, off) {

@@ -242,10 +242,10 @@ func TestBulkRevertOneReason(t *testing.T) {
 // R4: the bulk reason panel names the revert's verb.
 func TestAppJSBulkVerbs(t *testing.T) {
 	js := script(t, "app.js")
-	// and its go button is red for Return and Withdraw, secondary for a
-	// Revert, as on the bar
+	// and its go button is red for Return and Withdraw, navy for a Revert, as
+	// in the bar's panels
 	for _, want := range []string{`'return': 'Return'`, `'withdraw': 'Withdraw'`, `'reopen': 'Revert'`, `'unreport': 'Revert'`,
-		`go.classList.toggle('danger', red);`, `go.classList.toggle('secondary', !red);`} {
+		`go.classList.toggle('danger', red);`, `go.classList.toggle('save', !red);`} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js lacks %s", want)
 		}

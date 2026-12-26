@@ -219,7 +219,7 @@ func (s *Server) templateCreate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tplPanel(t store.Template, name string, edit bool) panel {
 	body, _ := t.F.Section(name)
 	p := s.sectionPanel("/templates/"+t.Slug, name, body)
-	p.ReadOnly, p.PreviewURL = true, "/preview"
+	p.NoChat, p.PreviewURL = true, "/preview"
 	if !edit {
 		p.EditURL = ""
 	}

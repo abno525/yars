@@ -204,7 +204,7 @@ func TestReportPictureSimple(t *testing.T) {
 	}
 }
 
-const reportPurge = `<a class="btn ghost sm w96" href="/e/acme/report/attachments/shot.png/purge">Purge</a>`
+const reportPurge = `<a class="btn danger sm w96" href="/e/acme/report/attachments/shot.png/purge">Purge</a>`
 
 // The purge of a report picture has the page a finding's has, for a director.
 func TestReportPicturePurgePage(t *testing.T) {
@@ -395,7 +395,7 @@ func TestFindingAttachmentsMarkup(t *testing.T) {
   <div class="pfoot">
     <span class="pstate error" role="alert" data-redact-error></span>
     <button type="button" class="btn secondary sm w96" data-redact-cancel>Cancel</button>
-    <button type="button" class="btn primary sm w96" data-redact-save>Save</button>
+    <button type="button" class="btn save sm w96" data-redact-save>Save</button>
   </div>
 `
 	if got := between(b, `<dialog class="redact"`, "</dialog>"); got != dialog {

@@ -1032,7 +1032,7 @@ func TestCtrlEnterButtons(t *testing.T) {
 	// the Checks strip's and the team board's Dismiss reason forms, and the
 	// board's Make finding with its writer
 	for f, ws := range map[string][]string{"checks.html": {`<button class="btn save sm w120" aria-keyshortcuts="Control+Enter">{{if eq .Level "error"}}`},
-		"team_board.html": {`<button class="btn danger sm w112" aria-keyshortcuts="Control+Enter">Dismiss</button>`, `<button class="btn primary sm w136" aria-keyshortcuts="Control+Enter">Make finding</button>`}} {
+		"team_board.html": {`<button class="btn danger sm w112" aria-keyshortcuts="Control+Enter">Dismiss</button>`, `<button class="btn save sm w136" aria-keyshortcuts="Control+Enter">Make finding</button>`}} {
 		src, err := templateFS.ReadFile("templates/" + f)
 		if err != nil {
 			t.Fatal(err)

@@ -46,7 +46,7 @@ type checksView struct {
 	State, StateLabel, Error string
 	Refused                  string // why the Dismiss or Restore just pressed was refused
 	Running, Queued          bool   // Queued: Running too
-	ReadOnly                 bool   // archived engagement: no Check, no Dismiss
+	ReadOnly                 bool   // archived engagement: Check is off, no Dismiss
 	Done, Total              int    // rules done of the run's rules
 	Progress                 string
 	Steps, AIFailed          []stepRow // AI rules that failed are grouped
@@ -164,7 +164,7 @@ func where(target string) string {
 // what the viewer may dismiss; the latest run's state and steps.
 func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	base := findingURL(ref.EngID, ref.Dir) + "/checks"
-	v := checksView{URL: base, DismissURL: base + "/dismiss", UndismissURL: base + "/undismiss", RetryURL: base + "/retry"}
+	v := checksView{URL: base, DismissURL: base + "/dismiss", UndismissURL: base + "/undismiss", RetryURL: base + "/retry", ReadOnly: s.Store.Archived(ref.EngID)}
 	if s.Rules == nil {
 		return v
 	}
@@ -229,7 +229,6 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 		}
 	}
 	v.StateLabel = checkStateLabel[v.State]
-	v.ReadOnly = s.Store.Archived(ref.EngID)
 	v.Fixing = s.Store.FixRunning(ref.EngID, ref.F.Meta.ID)
 	if st.HasRun {
 		v.Done, v.Total = st.Run.Done, st.Run.Total
@@ -298,10 +297,11 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	m := ref.F.Meta
 	v.FixURL = base + "/fix"
 	// an approved or withdrawn finding is not fixed, not even by a director
-	if v.FixShow = !v.ReadOnly && workflow.CanEdit(u, m) && store.FixOpen(m.Status); v.FixShow {
+	if v.FixShow = workflow.CanEdit(u, m) && store.FixOpen(m.Status); v.FixShow {
 		v.Fixable = store.FixCount(st)
-		// an engagement that takes no AI keeps the button in its slot, disabled
-		v.CanFix = s.Store.AICanFix() && rules.AIOff(ref.F) == "" && v.Fixable > 0 && !v.Running && !v.Fixing
+		// an engagement that takes no AI, or is archived, keeps the button in
+		// its slot, disabled
+		v.CanFix = !v.ReadOnly && s.Store.AICanFix() && rules.AIOff(ref.F) == "" && v.Fixable > 0 && !v.Running && !v.Fixing
 	}
 	// a check is stopped by anyone who sees the finding (they can start one),
 	// a fix by those who may edit it; in an archived engagement too, since a

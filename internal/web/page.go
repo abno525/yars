@@ -66,6 +66,13 @@ var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "rete
 			Locked, Off bool
 			URL, Target string
 		}{locked, off, url, target}
+	},
+	// what comment_tool is given: section is what the comment is on
+	"comment": func(none, off bool, section string) any {
+		return struct {
+			None, Off bool
+			Section   string
+		}{none, off, section}
 	}}
 
 // footArgs is what editor_foot is given: the editor's message, the address its

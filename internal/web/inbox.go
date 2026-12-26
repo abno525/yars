@@ -39,7 +39,7 @@ type inboxRow struct {
 	WhatURL            string // What is a link (the diff since the viewer's sign-off); "" = text
 	At                 time.Time
 	Act, ActURL        string
-	Primary            bool
+	Main               bool      // Act moves the finding on: its button is filled
 	NoteID             int64     // a notice (Notifications): Open posts to it
 	row                index.Row // the finding (bulk menu, refresh after a run)
 	place              int       // the finding's place among all of the user's, in the queues' order
@@ -217,7 +217,7 @@ func findingRow(f workflow.Flow, k workflow.Inbox, u config.User, r index.Row, e
 	ir.At = r.Since
 	switch k {
 	case workflow.InboxReturned:
-		ir.Act, ir.Primary = "Fix", true
+		ir.Act, ir.Main = "Fix", true
 		if m.Returned != nil {
 			ir.Who, ir.What = m.Returned.By, excerpt(m.Returned.Reason)
 		}
@@ -233,7 +233,7 @@ func findingRow(f workflow.Flow, k workflow.Inbox, u config.User, r index.Row, e
 			ir.What = "edited after your review"
 		}
 	case workflow.InboxApprove:
-		ir.Act, ir.Primary, ir.What = "Approve", true, "signed off"
+		ir.Act, ir.Main, ir.What = "Approve", true, "signed off"
 		if ev, ok := lastEvent(r, string(workflow.Clear), func(n string) bool { return n != u.Username && slices.Contains(m.ClearedBy, n) }); ok {
 			ir.Who, ir.At = ev.User, ev.TS
 		} else {
@@ -250,7 +250,7 @@ func findingRow(f workflow.Flow, k workflow.Inbox, u config.User, r index.Row, e
 		if f.Simple {
 			by, what = workflow.Complete, "completed"
 		}
-		ir.Act, ir.Primary, ir.What = "Mark reported", true, what
+		ir.Act, ir.Main, ir.What = "Mark reported", true, what
 		if ev, ok := lastEvent(r, string(by), anyone); ok {
 			ir.Who, ir.At = ev.User, ev.TS
 		} else {

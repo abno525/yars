@@ -27,7 +27,7 @@ type panel struct {
 	Open                                            int // open chat threads anchored here
 	HTML, Current                                   template.HTML
 	Conflict                                        bool // saved meanwhile by someone else: Current is theirs
-	ReadOnly                                        bool // archived engagement: no Comment either
+	NoChat, ReadOnly                                bool // no Comment (the report, a template), or it is off (an archived engagement)
 	Presence                                        presView
 	Attach                                          *attachView
 	Diff                                            *conflictDiff

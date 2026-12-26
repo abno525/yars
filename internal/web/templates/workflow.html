@@ -1,4 +1,5 @@
 {{define "plus_icon"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>{{end}}
+{{define "check_icon"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>{{end}}
 
 {{/* people_forms (a wfPeople) are beside the reviewers', and alone in the simple workflow */}}
 {{define "people_forms"}}{{range $l := .Lists}}
@@ -22,7 +23,7 @@
             </div>
             <div class="pickfoot">
               <span class="slot w96"></span>
-              <button class="btn primary sm w96" aria-keyshortcuts="Control+Enter"{{if not .HandTo}} disabled{{end}}>Hand over</button>
+              <button class="btn save sm w96" aria-keyshortcuts="Control+Enter"{{if not .HandTo}} disabled{{end}}>Hand over</button>
             </div>
           </form>{{end}}
 
@@ -46,7 +47,7 @@
           {{- template "people_forms" .}}
         </div>
       </details>
-      {{else}}<span class="slot plus"></span>{{end}}
+      {{else}}{{if .AssignOff}}<button type="button" class="btn plus" aria-label="Change writers and finders" disabled>{{template "plus_icon"}}</button>{{else}}<span class="slot plus"></span>{{end}}{{end}}
       {{- else}}
       <span class="rl">Reviewers</span>
       <span class="chips">{{range .Chips}}<span class="rev{{if .Cleared}} cleared{{end}}" title="{{.Name}}"><span class="name">{{.Name}}</span>{{if .Cleared}}<span class="sr"> (signed off)</span>{{end}}</span>{{else}}<span class="none">None</span>{{end}}</span>
@@ -76,6 +77,7 @@
           {{- with .People}}{{template "people_forms" .}}{{end}}
         </div>
       </details>
+      {{else if .AssignOff}}<button type="button" class="btn plus" aria-label="Change reviewers, writers and finders" disabled>{{template "plus_icon"}}</button>
       {{end}}
       {{- end}}
     </div>
@@ -84,15 +86,16 @@
     {{with .Check}}{{if .On}}
     <div class="wfcheck">
       <span class="checkslot">{{if .Flag}}{{if .FlagTag}}<span class="tag check-stale">{{.Flag}}</span>{{else}}<span class="checkflag {{.FlagClass}}">{{.Flag}}{{if .FlagN}} <span class="mono">{{.FlagN}}</span>{{end}}</span>{{end}}{{end}}</span>
-      {{if not .Show}}<span class="slot w152"></span>
+      {{if not .Show}}<button type="button" class="btn {{.Class}} w152" disabled>{{template "check_icon"}}Check</button>
       {{else if .Running}}<button type="button" class="btn {{.Class}} w152 checking" disabled aria-busy="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>{{if .Queued}}Queued{{else}}Checking <span class="mono">{{.Done}}/{{.Total}}</span>{{end}}<progress value="{{.Done}}" max="{{.Total}}"></progress></button>
-      {{else}}<button type="button" class="btn {{.Class}} w152" hx-post="{{.URL}}" hx-target="#workflow" hx-swap="outerHTML" data-slot="check" id="wf-check" aria-keyshortcuts="Shift+C"{{if .Busy}} disabled{{end}}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg>Check</button>
+      {{else}}<button type="button" class="btn {{.Class}} w152" hx-post="{{.URL}}" hx-target="#workflow" hx-swap="outerHTML" data-slot="check" id="wf-check" aria-keyshortcuts="Shift+C"{{if .Busy}} disabled{{end}}>{{template "check_icon"}}Check</button>
       {{end}}
     </div>
     {{end}}{{end}}
     <div class="wf-actions">
       {{range .Slots}}
       {{if not .Present}}<span class="slot {{.Width}}" data-slot="{{.Slot}}"></span>
+      {{else if $.ReadOnly}}<button type="button" class="btn {{.Width}} {{.Class}}" data-slot="{{.Slot}}" title="{{.Title}}" disabled>{{.Label}}</button>
       {{else if .PanelID}}<button type="button" class="btn {{.Width}} {{.Class}}" id="wf-{{.Slot}}"{{with .Key}} aria-keyshortcuts="{{.}}"{{end}} data-slot="{{.Slot}}" data-action="{{.Name}}"{{if .Disabled}} disabled{{end}} title="{{.Title}}" aria-controls="{{.PanelID}}" aria-expanded="{{if .Open}}true{{else}}false{{end}}" data-reason-toggle>{{.Label}}</button>
       {{else}}<form method="post" action="{{.URL}}" class="wf-action" data-slot="{{.Slot}}">{{if or (eq .Slot "clear") (eq .Slot "approve") (eq .Slot "complete")}}<input type="hidden" name="seen" value="{{$.Seen}}"><input type="hidden" name="seenfiles" value="{{$.SeenFiles}}">{{end}}<button class="btn {{.Width}} {{.Class}}" id="wf-{{.Slot}}"{{with .Key}} aria-keyshortcuts="{{.}}"{{end}} data-action="{{.Name}}"{{if .Disabled}} disabled{{end}} title="{{.Title}}"{{with .DescribedBy}} aria-describedby="{{.}}"{{end}}>{{.Label}}</button></form>
       {{end}}
@@ -101,15 +104,15 @@
   </div>
   {{range .Panels}}
   {{/* sent by htmx: with an expired session the answer is a toast and the reason stays in its box */}}
-  <form method="post" action="{{.URL}}" hx-post="{{.URL}}" hx-swap="none" hx-disabled-elt="find button" class="wfpanel {{.Slot}}" id="{{.PanelID}}"{{if not .Open}} hidden{{end}}>
+  <form method="post" action="{{.URL}}" hx-post="{{.URL}}" hx-swap="none" hx-disabled-elt="find button:not([type=button])" class="wfpanel {{.Slot}}" id="{{.PanelID}}"{{if not .Open}} hidden{{end}}>
     <div class="panelhead"><h2>{{.PanelHead}}</h2></div>
     {{with .Fields}}{{template "withdraw_fields" .}}{{end}}
     <label class="reason"><span>Reason <span class="req">Required</span></span>
       <textarea name="reason" required rows="4" maxlength="4000">{{.Reason}}</textarea>
     </label>
     <div class="pfoot">
-      <button class="btn {{.Class}} sm w96" aria-keyshortcuts="Control+Enter">{{.Label}}</button>
       <button type="button" class="btn secondary sm w96" data-reason-cancel="{{.PanelID}}">Cancel</button>
+      <button class="btn {{if eq .Class "danger"}}danger{{else}}save{{end}} sm w96" aria-keyshortcuts="Control+Enter">{{.Label}}</button>
     </div>
   </form>
   {{end}}

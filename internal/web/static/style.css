@@ -77,10 +77,8 @@
   --head-strong: #FFFFFF;    /* the header's bright text */
   --toggle-knob: #FFFFFF;
   --toast-shadow: rgba(0, 0, 0, 0.2);
-  --redact-scrim: rgba(15, 23, 42, 0.72);
   --dialog-shadow: rgba(10, 20, 38, 0.35);
   --menu-shadow: rgba(15, 23, 42, 0.16);
-  --float-shadow: rgba(15, 23, 42, 0.18);
 
   color-scheme: light;
 }
@@ -220,7 +218,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   height: 100%; margin: 0 12px 0 0; padding: 0 12px; border: 0; border-right: 1px solid var(--field-line);
   background: var(--panel); color: var(--ink); font: 600 13px var(--sans); cursor: pointer;
 }
-input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+/* one box and one dot, in every form and table */
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; vertical-align: middle; }
 /* the browser's own grey is too faint in the dark theme */
 ::placeholder { color: var(--muted); opacity: 1; }
 label { font-size: 13px; font-weight: 600; }
@@ -439,7 +438,8 @@ table.kv { width: 100%; border-collapse: collapse; }
 .kv th, .kv td { padding: 12px 24px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line-soft); }
 .kv tr:last-child th, .kv tr:last-child td { border-bottom: 0; }
 .kv th { color: var(--muted); font-weight: 600; }
-.kv thead th { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; background: var(--panel); }
+/* its head is any table's */
+.kv thead th { height: 44px; padding: 0 24px; vertical-align: middle; font: 700 12px/1 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; background: var(--panel); color: var(--muted); }
 .kv td.text { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* the value starts where the editor's field does: 24 + 200 + 16, less the cell's own 24 */
 .kv.details th:first-child { width: 216px; }
@@ -463,10 +463,9 @@ table.kv { width: 100%; border-collapse: collapse; }
 .seg.fseg { flex: 0 1 auto; min-width: 0; }
 .seg.fseg > a { --seg-w: 112px; flex: 0 1 112px; min-width: 0; white-space: nowrap; overflow: hidden; }
 @media (width < 1440px) { .seg.fseg > a { padding: 0; font-size: 12px; } }
-.clonebar { height: 48px; padding-left: 16px; border: 1px solid var(--line); display: flex; align-items: center; gap: 16px; }
+.clonebar { height: 48px; padding: 0 7px 0 16px; border: 1px solid var(--line); display: flex; align-items: center; gap: 16px; }
 .clonebar .label { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); flex: none; }
 .clonebar code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.clonebar .btn { height: 46px; border: 0; border-left: 1px solid var(--line); background: var(--panel); font-size: 13px; }
 .panel pre { margin: 16px 24px; padding: 12px 16px; background: var(--code-bg); overflow-x: auto; }
 .panel .md pre { margin: 16px 0; }
 
@@ -686,7 +685,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .pop[open] > .btn.plus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .btn.plus svg { width: 14px; height: 14px; }
 .slot.plus { width: 28px; min-height: 28px; }
-.poplist, .picker { position: absolute; z-index: 5; top: 36px; left: 0; background: var(--surface); border: 1px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); }
+.poplist, .picker { position: absolute; z-index: 5; top: 36px; left: 0; background: var(--surface); border: 1px solid var(--ink); box-shadow: 0 6px 16px var(--menu-shadow); }
 .poplist { width: 260px; margin: 0; padding: 4px 0; list-style: none; font-size: 14px; }
 .poplist li { height: 36px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .poplist .name, .picklist .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1072,7 +1071,7 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .neteamlist .nemember { margin: 0 -1px -1px 0; border: solid var(--line-soft); border-width: 0 1px 1px 0; }
 .nemember { height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line-soft); font-size: 15px; cursor: pointer; }
 .nemember:last-child { border-bottom: 0; }
-.nemember input { width: 18px; height: 18px; accent-color: var(--ink); flex: none; }
+.nemember input { flex: none; }
 .nemember .strong { width: 120px; flex: none; }
 .nemember .muted { font-size: 13px; font-weight: 400; text-transform: capitalize; }
 .nemember.me { background: var(--panel); cursor: default; }
@@ -1096,12 +1095,11 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .inbox { display: flex; flex-direction: column; gap: 16px; }
 .q { border: 1px solid var(--line); background: var(--surface); }
 .qh { height: 48px; padding: 0 20px; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
-.qh h2 { display: flex; align-items: center; gap: 10px; font: 700 12px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.qh h2 { display: flex; align-items: center; gap: 10px; font: 700 13px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .qcnt { min-width: 22px; height: 22px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; font: 700 12px/1 var(--sans); letter-spacing: 0; background: var(--accent); color: var(--on-accent); }
 .qcnt.zero { background: var(--badge0-bg); color: var(--on-fill); }
 /* the head's stale number, up to four digits: Led by others beside it stays where it is */
 .qslot { width: 44px; flex: none; display: flex; justify-content: flex-end; }
-.inboxt thead th { height: 40px; padding: 0 8px; text-align: left; font: 700 12px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); white-space: nowrap; }
 /* every queue: [pick 40] | title | tag 152 | engagement · ID 170 | who · what 260 | time 72 | action 128 (Mark reported); 16 between, 20 at the ends */
 .table.inboxt { border: 0; table-layout: fixed; }
 .inboxt th, .inboxt td { padding: 0 8px; }
@@ -1120,7 +1118,7 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .inboxt td.title a { color: var(--text); font-weight: 600; }
 .c-eng .engid, .resline .engid { display: inline-block; max-width: 96px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .inboxt td.c-what { font-size: 14px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.inboxt .c-pick input { width: 20px; height: 20px; accent-color: var(--ink); vertical-align: middle; cursor: pointer; }
+.inboxt .c-pick input { cursor: pointer; }
 .table.inboxt tbody tr.sel td { background: var(--pick-bg); }
 .table.inboxt tbody tr.skip td { background: var(--panel); }
 .bulk-result tr.ok, .bulk-result tr.denied { color: var(--text); }
@@ -1220,7 +1218,7 @@ form.flag { margin: 0; display: flex; }
 .ruleform:has(input[name=mode][value=forbid]:checked) .regexopts .matchonly { color: var(--muted); }
 .opts { display: flex; flex-direction: column; border: 1px solid var(--line); }
 .opt {
-  min-height: 56px; padding: 8px 14px; display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 12px; align-items: center;
+  min-height: 56px; padding: 8px 14px; display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 12px; align-items: center;
   border-bottom: 1px solid var(--line-soft); font-weight: 400; cursor: pointer;
 }
 .opt:last-child { border-bottom: 0; }
@@ -1252,7 +1250,6 @@ form.flag { margin: 0; display: flex; }
 .table.benchall th.c-quote { width: 160px; }
 .benchall th.c-hits, .benchall td.c-hits { width: 64px; text-align: right; }
 .benchall th.c-fp, .benchall td.c-fp { width: 96px; text-align: center; }
-.benchall td.c-fp input { width: 20px; height: 20px; accent-color: var(--ink); }
 .benchall tr.fp td { background: var(--panel); color: var(--muted); }
 .benchall tr.fp td.c-hits, .benchall tr.fp td code { text-decoration: line-through; }
 .btn.ghost[aria-expanded=true], .btn.ghost[aria-pressed=true] { background: var(--save-bg); color: var(--save-fg); border-color: var(--save-bg); }
@@ -1417,7 +1414,6 @@ a.who.on { box-shadow: inset 0 -3px 0 var(--accent); }
 form.inline { display: flex; gap: 8px; align-items: center; margin: 0; }
 form.inline input, form.inline select { height: 32px; font-size: 14px; }
 .conntable td { height: 56px; }
-.notifytable td.c-ch input { width: 20px; height: 20px; }
 
 /* new token */
 .sidegrid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; align-items: start; }
@@ -1497,7 +1493,6 @@ form.addrow { padding: 12px 20px; gap: 32px; border-top: 1px solid var(--line); 
 .sfield { display: flex; flex-direction: column; gap: 8px; }
 .sfc { min-height: 32px; display: flex; align-items: center; gap: 24px; }
 .sfc .chk { min-height: 32px; font-size: 15px; font-weight: 400; }
-.sfc .chk input { width: 18px; height: 18px; accent-color: var(--ink); }
 .healthtable th.c-check { width: 240px; }
 .healthtable th.c-result { width: 360px; }
 .healthtable th.c-time { width: 192px; }
@@ -1526,7 +1521,6 @@ form.addrow { padding: 12px 20px; gap: 32px; border-top: 1px solid var(--line); 
 
 /* the picker (export, new retest): the head comes first; the server renders its count of ticked findings and app.js keeps it current */
 .pickpanel { display: flex; flex-direction: column; }
-.picktable input[type=checkbox] { width: 20px; height: 20px; }
 .picktable td { height: 56px; }
 .table th.c-pick { width: 60px; }
 .table th.c-fid { width: 104px; }
@@ -1744,7 +1738,6 @@ form.addrow { padding: 12px 20px; gap: 32px; border-top: 1px solid var(--line); 
 .table th.c-key { width: 80px; }
 .desttable th.c-key { width: 136px; } /* Server key, not a metric's */
 .table th.c-metric { width: 240px; }
-.endrow { justify-content: flex-end; }
 .seg-withdrawn { fill: var(--off-fg); background: var(--off-fg); }
 .hbar { display: block; width: 100%; height: 12px; }
 
@@ -1763,6 +1756,8 @@ a.etab:hover { color: var(--ink); background: var(--panel); }
    one place whatever it says */
 .ordert th { padding: 0; }
 .ordert th.c-oid { width: 84px; padding-left: 20px; } .ordert th.c-osev { width: 104px; } .ordert th.c-omv { width: 92px; padding-left: 4px; }
+/* an archived engagement's ends with the tag: 92, and the panel's 20 */
+.ordert th.c-osev:last-child { width: 112px; }
 .ordert td { padding: 0 0 0 20px; }
 .ordert td.title { max-width: none; width: auto; padding: 0 12px 0 0; }
 .ordert tr:not(.emptyrow) td:not(.fid):not(.title) { padding: 0; }
@@ -1799,7 +1794,6 @@ a.etab:hover { color: var(--ink); background: var(--panel); }
 .tpltable td.title label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .tpltable tr.picked td { background: var(--pick-bg); }
 .tpltable tr.picked td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
-.tpltable input[type=radio] { width: 18px; height: 18px; vertical-align: middle; }
 /* new finding: the list and the preview are as high as what they show; nothing stands under them */
 .newf { display: flex; flex-direction: column; gap: 16px; }
 .newgrid { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 24px; align-items: start; }
@@ -1822,7 +1816,6 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .striplist { display: flex; flex-direction: column; }
 /* Save as template: one row per field to strip (not the Checks strip) */
 .striplist > .strip { min-height: 56px; padding: 0 24px; display: grid; grid-template-columns: 20px 200px minmax(0, 1fr); gap: 14px; align-items: center; border-bottom: 1px solid var(--line-soft); font-size: 14px; font-weight: 400; cursor: pointer; }
-.striplist > .strip input { width: 18px; height: 18px; }
 .panel .tsub { margin: 0; }
 
 /* history: events left, the selected change right */
@@ -1914,7 +1907,7 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .sused { width: 40px; flex: none; text-align: right; font-size: 12px; }
 /* Report sections have a box in the count's place */
 .sapp { width: 96px; flex: none; display: flex; align-items: center; gap: 8px; }
-.sitem .sapp input { flex: none; height: 16px; }
+.sitem .sapp input { flex: none; height: 18px; }
 .sitem .lock { margin-left: 0; }
 .btn.icon.rm { color: var(--red); }
 .sadd { min-height: 56px; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 8px; background: var(--panel); }
@@ -2017,6 +2010,8 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
    findings only), so the title keeps room; the chat below gets what is left */
 .side .dups .num, .side .dups th.c-pct { display: none; }
 .side .dups th:nth-child(3), .side .dups td:nth-child(3) { display: none; }
+/* without Merge the severity ends the row: 16 + 120, and the panel's 20 */
+.side .dtable:not(:has(.c-go)) th:nth-child(4) { width: 156px; }
 .side .dups { flex: none; }
 /* the finding's attachments: Name | Type 96 | Size 96 | Action 236, two
    96 px slots 8 apart (Open or Download, then Purge; either may be empty) */
@@ -2131,9 +2126,15 @@ form.dirty .dirtydot { visibility: visible; }
 /* "Add file", or how much of a large file is sent: one width for both */
 .addtext { width: 72px; text-align: center; white-space: nowrap; }
 
+/* every dialog: one frame, one shadow, one backdrop */
+dialog {
+  max-width: calc(100vw - 64px); padding: 0; border: 1px solid var(--ink); background: var(--surface); color: var(--text);
+  box-shadow: 0 16px 48px var(--dialog-shadow);
+}
+dialog::backdrop { background: var(--scrim); }
+
 /* redact */
-dialog.redact { width: 1040px; max-width: calc(100vw - 64px); padding: 0; border: 1px solid var(--ink); background: var(--surface); color: var(--text); }
-dialog.redact::backdrop { background: var(--redact-scrim); }
+dialog.redact { width: 1040px; }
 .redact .panelhead h2 { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .redact .panelhead .mono { font-size: 13px; font-weight: 500; }
 .rcount { width: 88px; align-self: center; text-align: right; white-space: nowrap; }
@@ -2177,17 +2178,9 @@ kbd {
   .goto kbd { display: none; }
 }
 
-dialog.gotodlg {
-  width: 760px; max-width: calc(100vw - 64px); margin: 120px auto auto; padding: 0; border: 0; background: var(--surface); color: var(--text);
-  box-shadow: 0 16px 48px var(--dialog-shadow);
-}
-dialog.gotodlg::backdrop { background: var(--scrim); }
+dialog.gotodlg { width: 760px; margin: 120px auto auto; }
 /* the page's confirmation (Discard changes?, Delete template?): never the browser's */
-dialog.confirmdlg {
-  width: 440px; max-width: calc(100vw - 64px); margin: 160px auto auto; padding: 0; border: 0; border-top: 2px solid var(--accent);
-  background: var(--surface); color: var(--text); box-shadow: 0 16px 48px var(--dialog-shadow);
-}
-dialog.confirmdlg::backdrop { background: var(--scrim); }
+dialog.confirmdlg { width: 440px; margin: 160px auto auto; }
 .confirmdlg form { padding: 24px; display: flex; flex-direction: column; gap: 24px; }
 .confirmdlg p { margin: 0; font: 600 16px/1.4 var(--sans); overflow-wrap: anywhere; }
 .confirmdlg .acts { display: flex; justify-content: flex-end; gap: 8px; }
@@ -2356,7 +2349,6 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .hookscope { display: flex; align-items: flex-end; gap: 12px; }
 .hookengs { width: 360px; height: 122px; overflow-y: auto; border: 1px solid var(--field-line); background: var(--bg); }
 .hookengs .nemember { font: 500 14px var(--mono); }
-.hookengs .nemember input { width: 16px; height: 16px; accent-color: var(--accent); } /* as the form's event boxes */
 .hookscope > .chk { width: 176px; flex: none; }
 .hookscope select[name=payload] { width: 160px; }
 .hookform:has(input[name=all]:checked) .hookengs { opacity: 0.4; }
@@ -2379,7 +2371,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 }
 .bmenu[hidden] { display: none; }
 .bmenu > button {
-  height: 40px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border: 0; background: transparent;
+  height: 36px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border: 0; background: transparent;
   color: var(--text); font: 600 14px var(--sans); text-align: left; white-space: nowrap; cursor: pointer;
 }
 .bmenu > button .v { font-weight: 400; color: var(--muted); }
@@ -2402,7 +2394,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
    its type in a dialog of its own), under Set state */
 .bdlg {
   position: absolute; top: 52px; left: 149px; z-index: 6; width: 560px; padding: 20px; display: flex; flex-direction: column; gap: 16px;
-  background: var(--surface); border: 1px solid var(--ink); box-shadow: 0 8px 24px var(--float-shadow);
+  background: var(--surface); border: 1px solid var(--ink); box-shadow: 0 6px 16px var(--menu-shadow);
 }
 .bdlg[hidden] { display: none; }
 .bdlg h2 { font-size: 18px; font-weight: 600; line-height: 24px; }
@@ -2410,7 +2402,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .bdlg textarea { min-height: 96px; height: 96px; font: 400 15px/1.5 var(--sans); color: var(--text); resize: none; }
 .bdlg .acts { display: flex; justify-content: flex-end; gap: 12px; }
 .findings th.col-pick, .findings td.c-pick { width: 40px; padding: 0 4px 0 16px; }
-.findings th.col-pick input, .findings td.c-pick input { width: 20px; height: 20px; accent-color: var(--ink); vertical-align: middle; cursor: pointer; }
+.findings th.col-pick input, .findings td.c-pick input { cursor: pointer; }
 .table.findings tbody tr.sel td { background: var(--pick-bg); }
 .table.findings tbody tr.skip td { background: var(--panel); }
 
@@ -2429,14 +2421,14 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .tbsearch input[type=search] { width: 100%; min-width: 0; }
 .tbscroll { flex: 1; min-height: 0; overflow-y: auto; border: 1px solid var(--line); background: var(--surface); }
 .table.tbtable { border: 0; table-layout: fixed; font-size: 14px; }
-.tbtable th { height: 40px; padding: 0 8px; position: sticky; top: 0; z-index: 1; }
+.tbtable th { padding: 0 8px; position: sticky; top: 0; z-index: 1; }
 .tbtable th:first-child, .tbtable td:first-child { padding-left: 12px; }
 .tbtable th:last-child, .tbtable td:last-child { padding-right: 12px; }
 .tbtable th.c-lid { width: 72px; }
 .tbtable th.c-lstate { width: 136px; }
 .tbtable th.c-lby { width: 68px; }
 .tbtable th.c-lrep { width: 76px; text-align: right; }
-.tbtable th.c-lact { width: 88px; text-align: right; color: var(--ink); }
+.tbtable th.c-lact { width: 88px; text-align: right; }
 .tbtable td { height: 56px; padding: 0 8px; }
 .tbtable tbody tr { cursor: pointer; }
 .tbtable tbody tr.sel td { background: var(--panel); }
@@ -2521,7 +2513,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 
 .tbcomposer { flex: none; margin: 0; padding: 12px 20px; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); }
 .tbcomposer textarea { height: 64px; min-height: 64px; padding: 8px 12px; resize: none; font: 400 15px/1.4 var(--sans); }
-.tbcomposer textarea:disabled { border-color: var(--line-soft); background: var(--surface); }
+.composer textarea:disabled, .composer select:disabled, .tbcomposer textarea:disabled { border-color: var(--line-soft); background: var(--surface); }
 .tbcrow { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 .tberr { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

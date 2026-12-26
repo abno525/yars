@@ -105,7 +105,7 @@ func TestAdminRulesPage(t *testing.T) {
 	// the editor for one rule, the bench beside it
 	ed := e.do(t, "dora", "GET", "/admin/rules?edit=title-word", nil, nil).Body.String()
 	for _, want := range []string{`name="old" value="title-word"`, `name="pattern"`, `value="injection"`, `name="kind" value="pattern" checked`,
-		`<option value="title" selected>`, `class="btn primary sm w128">Save</button>`, `class="btn danger sm w112"`, `id="bench"`, `<option value="acme" selected>`, `value="` + fdir + `"`} {
+		`<option value="title" selected>`, `class="btn save sm w128">Save</button>`, `class="btn danger sm w112"`, `id="bench"`, `<option value="acme" selected>`, `value="` + fdir + `"`} {
 		if !strings.Contains(ed, want) {
 			t.Fatalf("editor lacks %s:\n%s", want, ed)
 		}
@@ -302,7 +302,7 @@ func TestAdminRuleBenchEngagement(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := e.do(t, "dora", "GET", "/admin/rules", nil, nil).Body.String()
-	if !regexp.MustCompile(`<button class="btn primary sm w176" name="all" value="1"[^>]*>Run on engagement</button>`).MatchString(page) {
+	if !regexp.MustCompile(`<button class="btn save sm w176" name="all" value="1"[^>]*>Run on engagement</button>`).MatchString(page) {
 		t.Fatalf("no Run on engagement:\n%s", page)
 	}
 	rec := e.bench(t, "title-word", fdir, true)
