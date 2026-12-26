@@ -331,6 +331,9 @@ type User struct {
 	// MustChange: the password is a temporary one an admin gave (Add user,
 	// Reset password); the user sets a new one before anything else.
 	MustChange bool `yaml:"-"`
+	// MCP: an account for an assistant. It has no password and never logs in;
+	// what it does comes through its tokens, which an admin makes.
+	MCP bool `yaml:"-"`
 	// KeysOff: the account switched the keyboard shortcuts off (Settings ›
 	// Preferences); Ctrl+S, Ctrl+Enter, Ctrl+K and Esc still work, as does
 	// the Redact dialog's own Ctrl+Z.

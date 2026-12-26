@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/notify"
 	"github.com/abno525/yars/internal/secret"
+	"github.com/abno525/yars/internal/store"
 )
 
 // settingsView is the account's own settings page and the New token page.
@@ -56,8 +58,10 @@ type notifyRow struct {
 	Cells        []option // Value "<event>.<channel>", On = chosen
 }
 
-// tokenForm is the New token form; the created token is shown on Settings.
+// tokenForm is the New token form; the created token is shown on Settings, one
+// of an MCP account on Admin › Users.
 type tokenForm struct {
+	For                               config.User // whose token it makes
 	Name, Kind, Access, Engs, Expires string
 	Actions, EngOpts                  []option
 	Error                             string
@@ -140,8 +144,11 @@ func (s *Server) routesSettings(mux *http.ServeMux) {
 	mux.HandleFunc("POST /settings/password", s.settingsPassword)
 	mux.HandleFunc("POST /settings/prefs", s.settingsPrefs)
 	s.routesTwoFactor(mux)
-	mux.HandleFunc("GET /settings/tokens/new", s.tokenNewPage)
-	mux.HandleFunc("POST /settings/tokens/new", s.tokenCreate)
+	own := func(h tokenHandler) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { h(w, r, auth.UserFrom(r.Context())) }
+	}
+	mux.HandleFunc("GET /settings/tokens/new", own(s.tokenNewPage))
+	mux.HandleFunc("POST /settings/tokens/new", own(s.tokenCreate))
 	mux.HandleFunc("POST /settings/tokens/{id}/revoke", s.tokenRevoke)
 	mux.HandleFunc("POST /settings/connections", s.connSave)
 	mux.HandleFunc("POST /settings/connections/{service}/remove", s.connRemove)
@@ -385,18 +392,45 @@ func (s *Server) settingsPrefs(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
-// tokenFormFor fills the New token form's choices: the actions, and the
-// engagements the user can see (archived ones included).
-func (s *Server) tokenFormFor(r *http.Request, p *page, f tokenForm, picked []string) error {
-	var err error
-	vis, err := s.Store.Visible(p.User)
+// tokenHandler answers for the New token form of the account whose token it is:
+// the signed-in one, or an MCP account an admin makes a token for.
+type tokenHandler func(w http.ResponseWriter, r *http.Request, whose config.User)
+
+// tokenBase is the New token page's common data: it belongs to Settings, and
+// for an MCP account to Admin.
+func (s *Server) tokenBase(r *http.Request, whose config.User) (*page, error) {
+	p, err := s.base(r, "")
 	if err != nil {
-		return err
+		return nil, err
+	}
+	p.Nav = "settings"
+	if whose.MCP {
+		p.Nav = "admin"
+	}
+	return p, nil
+}
+
+// tokenEngs are the engagements a token of whose can be limited to: those the
+// account sees, archived ones included, less those that maker does not see. An
+// admin without an engagement's name does not learn it from an MCP account.
+func (s *Server) tokenEngs(maker, whose config.User) ([]store.Engagement, error) {
+	vis, err := s.Store.Visible(whose)
+	if err != nil {
+		return nil, err
 	}
 	seen, err := s.Index.EngagementsFor(vis)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	if vis, err = s.Store.Visible(maker); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(seen, func(e store.Engagement) bool { return !vis.Has(e.ID) }), nil
+}
+
+// tokenFormFor fills the New token form's choices: the actions, and the
+// engagements (tokenEngs).
+func (s *Server) tokenFormFor(r *http.Request, p *page, f tokenForm, seen []store.Engagement, picked []string) {
 	f.Actions = nil
 	for _, a := range s.tokenActions() {
 		f.Actions = append(f.Actions, option{Value: a, Label: s.tokenActionLabel(a), On: slices.Contains(picked, a)})
@@ -409,35 +443,34 @@ func (s *Server) tokenFormFor(r *http.Request, p *page, f tokenForm, picked []st
 	f.MCPURL = s.gitBase(r) + "/mcp"
 	f.GitURL = s.gitBase(r) + "/git/e/"
 	p.Settings.Token = f
-	return nil
 }
 
-func (s *Server) tokenNewPage(w http.ResponseWriter, r *http.Request) {
-	p, err := s.base(r, "")
+func (s *Server) tokenNewPage(w http.ResponseWriter, r *http.Request, whose config.User) {
+	p, err := s.tokenBase(r, whose)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	p.Nav = "settings"
-	r.ParseForm()
-	if err := s.tokenFormFor(r, p, tokenForm{Kind: db.TokenMCP, Access: "read", Engs: "all", Expires: "90"}, nil); err != nil {
+	engs, err := s.tokenEngs(p.User, whose)
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
+	r.ParseForm()
+	s.tokenFormFor(r, p, tokenForm{For: whose, Kind: db.TokenMCP, Access: "read", Engs: "all", Expires: "90"}, engs, nil)
 	s.render(w, "token_new.html", p)
 }
 
-// tokenCreate makes a scoped token for the user and shows its secret once.
-// The form carries the account's password.
-func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
-	p, err := s.base(r, "")
+// tokenCreate makes a scoped token of the account whose and shows its secret
+// once. The form carries the password of the one who makes it.
+func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose config.User) {
+	p, err := s.tokenBase(r, whose)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	p.Nav = "settings"
 	r.ParseForm()
-	f := tokenForm{Name: strings.TrimSpace(r.FormValue("name")), Kind: r.FormValue("kind"), Access: r.FormValue("access"),
+	f := tokenForm{For: whose, Name: strings.TrimSpace(r.FormValue("name")), Kind: r.FormValue("kind"), Access: r.FormValue("access"),
 		Engs: r.FormValue("engs"), Expires: r.FormValue("expires")}
 	if f.Kind == db.TokenGit {
 		f.Access = "read" // a clone is for reading, and the page has Access off
@@ -449,7 +482,7 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 			picked = append(picked, a)
 		}
 	}
-	vis, err := s.Store.Visible(p.User)
+	engs, err := s.tokenEngs(p.User, whose)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -473,7 +506,7 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 		case "all":
 		case "selected":
 			for _, e := range r.Form["eng"] {
-				if _, ok := s.Index.Engagement(e); !ok || !vis.Has(e) {
+				if !slices.ContainsFunc(engs, func(x store.Engagement) bool { return x.ID == e }) {
 					f.Error = "Unknown engagement " + e
 					break
 				}
@@ -498,8 +531,8 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 			f.Error = "Expires: 30 days, 90 days, 1 year or never"
 		}
 	}
-	// The account's password, asked last: a session alone (a stolen one)
-	// makes no token, and a mistake in the form costs no login attempt. It
+	// The signed-in account's password, asked last: a session alone (a stolen
+	// one) makes no token, and a mistake in the form costs no login attempt. It
 	// is a login check (Auth.Confirm counts it towards the lockout), so the
 	// form is no unlimited oracle for the password. It never goes back into
 	// the form.
@@ -511,20 +544,22 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if f.Error != "" {
-		if err := s.tokenFormFor(r, p, f, picked); err != nil {
-			s.fail(w, err)
-			return
-		}
+		s.tokenFormFor(r, p, f, engs, picked)
 		s.renderStatus(w, http.StatusBadRequest, "token_new.html", p)
 		return
 	}
-	tok, _, err := s.Tokens.Create(p.User.Username, p.User.Username, spec)
+	tok, _, err := s.Tokens.Create(p.User.Username, whose.Username, spec)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	// POST-redirect-GET: a reload doesn't make a second token; the list
 	// shows the secret once
+	if whose.MCP {
+		s.flash.put(r, "mcptoken", whose.Username+" "+tok)
+		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
+		return
+	}
 	s.flash.put(r, "token", tok)
 	http.Redirect(w, r, "/settings#tokens", http.StatusSeeOther)
 }

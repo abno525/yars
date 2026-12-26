@@ -270,8 +270,8 @@ function yarsBulkFire(key) {
 
 // yarsRowFire: a key of the focused row's own buttons, in a row marked
 // data-rowkeys (the engagements list: a Archive, r Reopen; Admin › Users: u
-// Unlock, r Reset pass, d Disable); never another row's, so with no row
-// focused the key does nothing.
+// Unlock, r Reset pass, t New token, d Disable); never another row's, so with
+// no row focused the key does nothing.
 function yarsRowFire(key) {
   var row = yarsRowOf(document.activeElement);
   var tr = row && row.closest ? row.closest('tr[data-rowkeys]') : null;

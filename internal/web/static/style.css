@@ -1327,11 +1327,16 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .usertable th.c-flag { width: 80px; }
 .usertable th.c-2fa { width: 64px; }
 .usertable th.c-acts { width: 392px; }
+/* what an MCP account has none of is off while its box is ticked; "generated"
+   would name a password it does not get */
+.usersgrid .vfields input:disabled { background: var(--panel); border-color: var(--line-soft); }
+.usersgrid .vfields input:disabled::placeholder { color: transparent; }
+.usersgrid .vfields .chk:has(input:disabled) { color: var(--off-fg); cursor: not-allowed; }
 @media (width < 1600px) {
   .sidegrid.usersgrid { grid-template-columns: minmax(0, 1fr); }
   .usersgrid > .sidecol { order: -1; }
-  .usersgrid .vfields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px minmax(0, 1fr); align-items: end; }
-  .usersgrid .vfields:has(> fieldset) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 288px 80px minmax(0, 1fr); }
+  .usersgrid .vfields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px 128px minmax(0, 1fr); align-items: end; }
+  .usersgrid .vfields:has(> fieldset) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 288px 80px 128px minmax(0, 1fr); }
   .usersgrid .vfields > .chk { height: 40px; }
 }
 

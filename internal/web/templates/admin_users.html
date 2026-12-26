@@ -1,11 +1,11 @@
 {{define "admin_users"}}
-{{with .Temp}}
+{{with .Once}}
 <div class="once panel compact" role="status">
-  <div class="panelhead"><h2>Temporary password</h2><span class="tag shown">Shown once</span></div>
+  <div class="panelhead"><h2>{{.Title}}</h2><span class="tag shown">Shown once</span></div>
   <div class="copyrow flush">
     <span class="idchip">{{.User}}</span>
-    <code id="temp-pw">{{.Password}}</code>
-    <button type="button" class="btn save w96" data-copy="temp-pw">Copy</button>
+    <code id="{{.ID}}">{{.Secret}}</code>
+    <button type="button" class="btn save w96" data-copy="{{.ID}}">Copy</button>
   </div>
 </div>
 {{end}}
@@ -40,9 +40,9 @@
       <thead><tr><th>User</th>{{if not simple}}<th class="c-role">Role</th>{{end}}<th class="c-flag">Admin</th><th class="c-flag">Disabled</th><th class="c-date">Created</th><th class="c-2fa">2FA</th><th class="c-num">Tokens</th><th class="c-acts">Action</th></tr></thead>
       <tbody>
         {{range .Rows}}
-        {{/* the name is the row the keys move to; u, r, d act on that row only (keys.js yarsRowFire); its id keeps it focused through the reload */}}
+        {{/* the name is the row the keys move to; u, r, t, d act on that row only (keys.js yarsRowFire); its id keeps it focused through the reload */}}
         <tr{{if .Disabled}} class="off"{{end}} data-rowkeys>
-          <td class="stack"><span class="strong" title="{{.Username}}" tabindex="0" data-nav id="row-user-{{.Username}}">{{.Username}}</span><span class="muted" title="{{.Email}}">{{if .Email}}{{.Email}}{{else}}—{{end}}</span></td>
+          <td class="stack"><span class="strong" title="{{.Username}}" tabindex="0" data-nav id="row-user-{{.Username}}">{{.Username}}</span><span class="muted" title="{{.Under}}">{{or .Under "—"}}</span></td>
           {{- if not simple}}
           <td>
             <form method="post" action="/admin/users/{{.Username}}/role">
@@ -54,7 +54,7 @@
           <td>
             <form class="flag" method="post" action="/admin/users/{{.Username}}/admin">
               <input type="hidden" name="on" value="{{if .IsAdmin}}0{{else}}1{{end}}">
-              <button class="toggle{{if .IsAdmin}} on{{end}}" role="switch" aria-checked="{{if .IsAdmin}}true{{else}}false{{end}}" aria-label="Admin {{.Username}}"{{if and .Self .IsAdmin}} disabled{{end}}><span></span></button>
+              <button class="toggle{{if .IsAdmin}} on{{end}}" role="switch" aria-checked="{{if .IsAdmin}}true{{else}}false{{end}}" aria-label="Admin {{.Username}}"{{if or .MCP (and .Self .IsAdmin)}} disabled{{end}}><span></span></button>
             </form>
           </td>
           <td>
@@ -66,7 +66,7 @@
           <td class="mono">{{.CreatedOn}}</td>
           <td>{{if .TwoFactor}}On{{else}}<span class="muted">—</span>{{end}}</td>
           <td class="num">{{.Tokens}}</td>
-          <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w112" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w112" disabled>Unlock</button>{{end}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form>{{if and .TwoFactor (not .Self)}}<form method="post" action="/admin/users/{{.Username}}/two-factor/reset"><button class="btn ghost sm w112" data-confirm="Reset the two-factor login of {{.Username}}?">Reset 2FA</button></form>{{else}}<button type="button" class="btn ghost sm w112" disabled>Reset 2FA</button>{{end}}</div></td>
+          <td><div class="actions">{{if .Locked}}<form method="post" action="/admin/users/{{.Username}}/unlock"><button class="btn secondary sm w112" title="Locked out until {{.Locked}}" aria-keyshortcuts="U">Unlock</button></form>{{else}}<button type="button" class="btn secondary sm w112" disabled>Unlock</button>{{end}}{{if .MCP}}<a class="btn ghost sm w112" href="/admin/users/{{.Username}}/tokens/new" aria-keyshortcuts="T">New token</a>{{else}}<form method="post" action="/admin/users/{{.Username}}/reset"><button class="btn ghost sm w112" data-confirm="Reset the password of {{.Username}}?" aria-keyshortcuts="R">Reset pass</button></form>{{end}}{{if and .TwoFactor (not .Self)}}<form method="post" action="/admin/users/{{.Username}}/two-factor/reset"><button class="btn ghost sm w112" data-confirm="Reset the two-factor login of {{.Username}}?">Reset 2FA</button></form>{{else}}<button type="button" class="btn ghost sm w112" disabled>Reset 2FA</button>{{end}}</div></td>
         </tr>
         {{end}}
       </tbody>
@@ -83,6 +83,7 @@
       </fieldset>
       {{- end}}
       <label class="chk"><input type="checkbox" name="admin" value="1"{{if eq (.Form.Get "admin") "1"}} checked{{end}}>Admin</label>
+      <label class="chk"><input type="checkbox" name="mcp" value="1"{{if eq (.Form.Get "mcp") "1"}} checked{{end}}>MCP account</label>
       <label>Temporary password<input class="monoin" name="password" autocomplete="new-password" minlength="{{minPassword}}" placeholder="generated"></label>
     </div>
     <div class="pfoot flush"><button class="btn primary w128">Add user</button></div>

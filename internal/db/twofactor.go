@@ -88,10 +88,10 @@ func endSessions(tx *Tx, name, keep string) error {
 // StartSession stores a session of u if the account is still enabled and has
 // u's password hash and u's TwoFactor; false when not. A password check takes
 // long, so a login that began before one of them changed would else make its
-// session after the change ended all of them.
+// session after the change ended all of them. An MCP account never gets one.
 func (d *DB) StartSession(hash string, u config.User) (bool, error) {
 	res, err := d.Exec(`INSERT INTO sessions(hash, username, created, last_seen)
-		SELECT ?, username, ?, ? FROM users WHERE username = ? AND disabled = 0 AND password_hash = ? AND `+hasFactor+` = ?`,
+		SELECT ?, username, ?, ? FROM users WHERE username = ? AND disabled = 0 AND mcp_account = 0 AND password_hash = ? AND `+hasFactor+` = ?`,
 		hash, d.stamp(), d.stamp(), u.Username, u.PasswordHash, b2i(u.TwoFactor))
 	if err != nil {
 		return false, err

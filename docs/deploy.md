@@ -62,7 +62,7 @@ An account with the admin flag can add a rule script, and any director can uploa
 The accounts from the shell. These commands work while the server runs:
 
 ```sh
-sudo -u yars yars users --data /srv/yars            # name, role, admin, disabled, created, 2fa
+sudo -u yars yars users --data /srv/yars            # name, role, admin, disabled, created, 2fa, mcp
 sudo -u yars yars disable --data /srv/yars bob
 sudo -u yars yars enable --data /srv/yars bob
 sudo -u yars yars admin --data /srv/yars bob on     # or off
@@ -72,6 +72,8 @@ sudo -u yars yars userdel --data /srv/yars bob
 `yars disable` is the usual way to take access away. The account cannot log in, its sessions end at once and its tokens are refused. Its name and its work stay, and `yars enable` brings it back. `yars userdel` deletes the account for good: its name stays taken and no new account gets it. What the account did stays under its name: sign-offs, chat, dismissals and check runs. It is taken off the drafts and the findings in verification it had not signed off yet. The command prints how many, and the IDs of the findings in verification that now have no reviewer. Their author or a director assigns another. It also prints the findings in verification that only deleted accounts signed off: such a sign-off stays, but an edit voids it, and then nobody can sign off again. Assign another reviewer there too.
 
 One admin who can sign in always remains. `yars admin <user> off`, `yars disable` and `yars userdel` refuse the last one: `bob is the last admin: the admin flag stays`. Give another account the flag first. Admin › Users follows the same rule.
+
+`yars useradd --mcp` makes an account for an assistant: it has tokens and no password ([mcp.md](mcp.md#an-mcp-account)).
 
 For a solo reporter or a team of two, `sudo -u yars yars init --simple /srv/yars` sets up the simple workflow instead: draft → complete → reported, with no roles, reviewers or sign-off; `useradd` then takes no `--role` (`yars useradd --data /srv/yars --admin alice`), and `yars role` is refused. The workflow is fixed at init: it is written to `.yars/config.yaml` and the database, and `yars serve` does not start when the two disagree. In the simple workflow every account has a director's rights, so the Team panel does not limit who sees an engagement: every account sees them all.
 

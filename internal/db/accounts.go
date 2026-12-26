@@ -57,11 +57,28 @@ type userExists string
 func (e userExists) Error() string        { return string(e) }
 func (e userExists) Is(target error) bool { return target == ErrUserExists }
 
+// ErrMCPAccount refuses an MCP account (config.User.MCP) what it never has.
+var ErrMCPAccount = errors.New("an MCP account has no password and no admin flag")
+
+// notMCP returns ErrMCPAccount when name is an MCP account. It runs in the
+// transaction of the write it guards.
+func notMCP(tx *Tx, name string) error {
+	var n int
+	err := tx.QueryRow("SELECT count(*) FROM users WHERE username = ? AND mcp_account = 1", name).Scan(&n)
+	if err == nil && n > 0 {
+		return ErrMCPAccount
+	}
+	return err
+}
+
 // AddUser stores a new account, with its line in the audit log when it is given
 // one, as the changes of an account below.
 func (d *DB) AddUser(u config.User, line ...Line) error {
 	if !config.ValidRole(u.Role) {
 		return fmt.Errorf("invalid role %q (want %s)", u.Role, strings.Join(config.Roles, ", "))
+	}
+	if u.MCP && (u.PasswordHash != "" || u.MustChange || u.IsAdmin) {
+		return ErrMCPAccount
 	}
 	if !slices.Contains(Themes, u.Theme) {
 		return fmt.Errorf("invalid theme %q", u.Theme)
@@ -86,8 +103,8 @@ func (d *DB) AddUser(u config.User, line ...Line) error {
 		if err := emailFree(tx, u.Username, u.Email); err != nil {
 			return err
 		}
-		_, err = tx.Exec("INSERT INTO users(username, email, role, password_hash, created, is_admin, disabled, theme, must_change, keys_off) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			u.Username, u.Email, u.Role, u.PasswordHash, d.stamp(), b2i(u.IsAdmin), b2i(u.Disabled), u.Theme, b2i(u.MustChange), b2i(u.KeysOff))
+		_, err = tx.Exec("INSERT INTO users(username, email, role, password_hash, created, is_admin, disabled, theme, must_change, keys_off, mcp_account) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			u.Username, u.Email, u.Role, u.PasswordHash, d.stamp(), b2i(u.IsAdmin), b2i(u.Disabled), u.Theme, b2i(u.MustChange), b2i(u.KeysOff), b2i(u.MCP))
 		if err != nil {
 			return err
 		}
@@ -119,14 +136,14 @@ func (d *DB) UsernameClashes() ([]string, error) {
 		GROUP BY lower(username) HAVING count(*) > 1 ORDER BY lower(username)`)
 }
 
-const userCols = "username, email, role, password_hash, is_admin, disabled, theme, created, must_change, keys_off, " + hasFactor
+const userCols = "username, email, role, password_hash, is_admin, disabled, theme, created, must_change, keys_off, mcp_account, " + hasFactor
 
 // hasFactor is the SQL for whether a row of users has a second factor.
 const hasFactor = "EXISTS (SELECT 1 FROM two_factor t WHERE t.username = users.username)"
 
 func scanUser(sc interface{ Scan(...any) error }) (config.User, error) {
 	var u config.User
-	err := sc.Scan(&u.Username, &u.Email, &u.Role, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &u.Theme, &u.Created, &u.MustChange, &u.KeysOff, &u.TwoFactor)
+	err := sc.Scan(&u.Username, &u.Email, &u.Role, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &u.Theme, &u.Created, &u.MustChange, &u.KeysOff, &u.MCP, &u.TwoFactor)
 	return u, err
 }
 
@@ -391,7 +408,8 @@ func (d *DB) DeleteUserReport(name string, line ...Line) (Deleted, error) {
 
 // SetPassword changes the password and ends every session of the account
 // (a reset after a compromise must lock the old cookies out). API tokens
-// are kept; revoke them separately.
+// are kept; revoke them separately. An MCP account gets none, here and in the
+// two below (ErrMCPAccount).
 func (d *DB) SetPassword(name, hash string, line ...Line) error {
 	return d.setPassword(name, hash, "", line)
 }
@@ -410,6 +428,9 @@ func (d *DB) ChangePassword(name, hash string, line ...Line) error {
 
 func (d *DB) setPassword(name, hash, also string, line []Line) error {
 	return d.Tx(func(tx *Tx) error {
+		if err := notMCP(tx, name); err != nil {
+			return err
+		}
 		if err := tx.updateUser(name, line, "UPDATE users SET password_hash = ?"+also+" WHERE username = ?", hash, name); err != nil {
 			return err
 		}
@@ -428,13 +449,16 @@ func (d *DB) SetRole(name, role string, line ...Line) error {
 }
 
 // SetAdmin turns the admin flag on or off (the role is unchanged). The
-// last enabled admin keeps the flag (ErrLastAdmin).
+// last enabled admin keeps the flag (ErrLastAdmin), and an MCP account gets
+// none (ErrMCPAccount): nobody signs in to it to use the admin pages.
 func (d *DB) SetAdmin(name string, on bool, line ...Line) error {
 	return d.Tx(func(tx *Tx) error {
-		if !on {
-			if err := keepAnAdmin(tx, name); err != nil {
-				return err
-			}
+		guard := keepAnAdmin
+		if on {
+			guard = notMCP
+		}
+		if err := guard(tx, name); err != nil {
+			return err
 		}
 		return tx.updateUser(name, line, "UPDATE users SET is_admin = ? WHERE username = ?", b2i(on), name)
 	})

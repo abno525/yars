@@ -137,6 +137,8 @@ POST /admin/users/{name}/disabled admin
 POST /admin/users/{name}/reset admin
 POST /admin/users/{name}/unlock admin
 POST /admin/users/{name}/two-factor/reset admin
+GET /admin/users/{name}/tokens/new admin
+POST /admin/users/{name}/tokens/new admin
 GET /admin/webhooks admin
 POST /admin/webhooks admin
 POST /admin/webhooks/{id} admin
