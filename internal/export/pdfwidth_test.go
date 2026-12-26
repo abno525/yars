@@ -41,8 +41,17 @@ var overfull = regexp.MustCompile(`Overfull \\hbox \(([0-9.]+)pt too wide\)[^\n]
 // when it makes a PDF of the HTML, in dir.
 func tooWide(t *testing.T, dir, html string) []string {
 	t.Helper()
+	needTools(t, "xelatex")
+	return typeset(t, dir, themeTeX(t, dir, html))
+}
+
+// typeset is tooWide for the LaTeX itself.
+func typeset(t *testing.T, dir, tex string) []string {
+	t.Helper()
 	x := needTools(t, "xelatex")
-	themeTeX(t, dir, html)
+	if err := os.WriteFile(filepath.Join(dir, "report.tex"), []byte(tex), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, x, "-interaction=nonstopmode", "-halt-on-error", "report.tex")

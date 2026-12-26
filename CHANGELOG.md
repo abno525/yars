@@ -36,6 +36,8 @@ What changed for people who run or use YARS. Newest first.
 
 ### Fixed
 
+- The PDF is made without the LaTeX package soul too: struck text is then plain (before: it failed with `Illegal parameter number in definition of \reserved@a`).
+- A wide or high picture fits its page in the PDF of an older pandoc as well, such as 3.1 (before: it ran off the page, and a report could get a page for each strip of it).
 - A download or a file for a destination is refused when a report section, the order of the findings, the targets or the test coverage is there and cannot be read, and the page says which (before: the file was made without it, a destination could mark the findings reported, and only the service log said so). The preview still opens and names what is missing ([docs/exporters.md](docs/exporters.md#parts-that-cannot-be-read)).
 - An export that is over its time limit, or is cancelled, stops everything it started. Before, the LaTeX of a PDF or a program started by an export script could go on running. Not on Windows.
 - Ctrl-C ends `yars export` and `yars lint` together with the script or the pandoc they run.
