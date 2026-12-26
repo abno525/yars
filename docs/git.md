@@ -103,6 +103,7 @@ classification: ACME RESTRICTED
 | `classification` | Printed on the cover and at the top of each page: one line, at most 40 characters. Leave it out to print none |
 | `language` | The language of the report's fixed words, a code such as `de` or `pt-br` ([Languages](#languages)). Leave it out for English |
 | `date_format` | How the report prints a date: `YYYY-MM-DD`, `DD.MM.YYYY`, `DD/MM/YYYY` or `MM/DD/YYYY`. Leave it out for `YYYY-MM-DD` |
+| `page_per_finding` | `false`: the findings follow each other. Leave it out, and each finding starts a new page |
 
 The logo is a PNG of at most 1 MB and 4096 pixels on a side. Text takes another colour where the brand's would be hard to read.
 
@@ -353,7 +354,7 @@ After a purge (below) `git pull` stops, since the history is another one. Delete
 
 ## Changing a file on the server
 
-Some changes have no page: a few keys of [config.md](config.md), such as `base_url`, a list the website cannot save, a finding or an attachment that is to be deleted. An admin of the server makes them in the data folder.
+Some changes have no page: a few keys of [config.md](config.md), such as `base_url`, a list the website cannot save, a finding that is to be deleted. An admin of the server makes them in the data folder.
 
 1. Stop the service.
 2. Change the file as the service account. A setting is in `.yars/`, an engagement's file in `engagements/<id>/`.
@@ -368,17 +369,31 @@ sudo -u yars git -C /srv/yars -c user.name=alice -c user.email=alice@acme.exampl
   commit -m "base_url" .yars/config.yaml
 ```
 
-An attachment is deleted in the engagement's repository. A whole finding goes the same way, with `rm -r` and its folder. Its number stays used, except that of a draft without a chat, a check or a lead: a new finding can get that one.
+A finding is deleted in the engagement's repository, with its folder. Its number stays used, except that of a draft without a chat, a check or a lead: a new finding can get that one.
 
 ```sh
 cd /srv/yars/engagements/demo
-sudo -u yars git rm findings/F-005-sql-injection-in-report-export/attachments/old.png
-sudo -u yars git -c user.name=alice -c user.email=alice@acme.example commit -m "F-005: old.png deleted"
+sudo -u yars git rm -r findings/F-005-sql-injection-in-report-export
+sudo -u yars git -c user.name=alice -c user.email=alice@acme.example commit -m "F-005 deleted"
 ```
 
-The history keeps what was deleted. Purge an attachment first when it must be gone from there too.
+The history keeps what was deleted. [Purge](#purges-moves-and-evidence) the finding's attachments first when they must be gone from there too.
 
 ## Purges, moves and evidence
+
+### Deleting an attachment
+
+Whoever may edit a finding deletes its attachments: **Delete** in the panel Attachments on the finding page, or `delete_attachment` over [MCP](mcp.md). A picture of the report sections is deleted on the **Report** tab, by anyone on the team. Each is one commit, such as `F-005: delete old.png`. While the finding is in verification it drops the sign-offs, as every edit does.
+
+Delete is off while the file has to stay, and says why:
+
+| Delete says | Do this first |
+|---|---|
+| `The text uses old.png` | Take the picture or the link out of the section |
+| `An earlier version of old.png is in the history` | A director's Purge: without the file no page could purge that version any more |
+| `The server holds r.pdf` | A director's Purge. It is the last pointer to that [evidence](#evidence) |
+
+The history and every clone keep the deleted file. When a file must be gone from there too, **Redact** it, **Purge** the original, then delete it.
 
 ### Purge and redaction
 
@@ -406,6 +421,6 @@ The hash and the size name the file. A clone has the pointer, not the file: pres
 
 Add evidence on the website, or over MCP up to 10 MB ([mcp.md](mcp.md)).
 
-A director's **Purge from the server** (the file's Purge on the finding page) deletes the bytes for every finding of the engagement that has the same file, under any name. Its page lists the file's names in this finding and the other findings. It makes no commit. The pointers stay, and the file can no longer be downloaded. Deleting a pointer [on the server](#changing-a-file-on-the-server) does not delete the file: purge it first. Backups made before the purge still hold the file. When the same file is uploaded again, its pointers work again.
+A director's **Purge from the server** (the file's Purge on the finding page) deletes the bytes for every finding of the engagement that has the same file, under any name. Its page lists the file's names in this finding and the other findings. It makes no commit. The pointers stay, and the file can no longer be downloaded. Deleting a pointer does not delete the file, so the last one can go only after the purge. Backups made before the purge still hold the file. When the same file is uploaded again, its pointers work again.
 
 A retest holds its own copy. A purge leaves the copies in other engagements; its page lists the retests that have one. The one exception is a finding that was moved from another engagement: the purge also deletes the file there, unless another finding there has the same file. When that fails, nothing is deleted here, and Purge can be pressed again.

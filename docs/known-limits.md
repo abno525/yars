@@ -78,7 +78,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A clone is for reading: the server takes no push | Change a finding on the website or over MCP ([git.md](git.md#cloning-and-pulling)). |
 | There is no clone of all engagements | Each is cloned alone. A clone of everything that was made with an earlier version stays on its machine, with the IDs and the findings in it. |
 | A finding cannot be deleted on the website or over MCP | Withdraw it: it is then in no report. An admin of the server can delete its folder ([git.md](git.md#changing-a-file-on-the-server)). |
-| An attachment cannot be deleted on the website or over MCP | Take it out of the text, and the report does not show it. Redact hides a part of a picture, and Purge takes the earlier versions out of the history. An admin of the server can delete the file ([git.md](git.md#changing-a-file-on-the-server)). |
+| A deleted attachment stays in the git history and in every clone | Redact it and purge the original before you delete it ([git.md](git.md#deleting-an-attachment)). Restore in History puts back the text, not the file: a picture it shows is missing then. |
 | A save writes a section heading in its canonical form (`## Name`, spaces after it trimmed) | An unchanged save writes nothing, so only a real change rewrites the heading. |
 | A finding that was made from a template in a clone and pushed to an earlier version can have the template's name but no version | The clone had commits of its own, which the server does not know. A finding made on the website has the version. |
 | A merge of two changed copies of a template that was pushed to an earlier version is no version of it | Findings made from the template have no version until its next save. Until then an older finding is compared with one side's text, not the merged one, and Use takes that text. |
@@ -88,7 +88,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The number of a finding deleted before the upgrade to 1.1 can come back | Only when nothing in the database names it: a draft without chat, reviewers, a check or a lead. A number deleted since is kept. |
 | A lead whose deleted finding's number went to another finding before the upgrade to 1.1 is linked to that one, and stays read-only | Nothing in the database tells the two findings apart. Write a new lead. |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
-| Deleting the last pointer to an evidence file on the server leaves the file there, and no page can purge it | Purge it first, then delete the pointer. An admin of the server can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
+| Deleting a finding with the last pointer to an evidence file in the data folder leaves the file on the server, and no page can purge it | Purge it first, then delete the finding. The website and MCP refuse to delete the last pointer. An admin of the server can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
 | A retest archived before the upgrade has its results in the database only | The website, exports and MCP on the server show them; a clone does not. Reopen the engagement to write them into the files. |
 
 ## MCP

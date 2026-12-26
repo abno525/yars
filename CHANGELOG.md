@@ -14,6 +14,8 @@ What changed for people who run or use YARS. Newest first.
 - An assistant can have an account of its own that needs no first login: **MCP account** under Add user in Admin › Users, or `yars useradd --mcp`. It has no password and works with its tokens, which an admin makes: **New token** in its row (key `t`), or `yars token add` ([docs/mcp.md](docs/mcp.md#an-mcp-account)).
 - An assistant fetches the file of its export itself: `get_export` gives its address as `download`, and the MCP token opens it ([docs/mcp.md](docs/mcp.md#the-file-of-an-export)).
 - An assistant writes a whole finding in one call and one commit: `create_finding` takes `severity`, `cvss`, `details`, `sections`, `assets`, `references` and `reviewers` too ([docs/mcp.md](docs/mcp.md#a-finding-in-one-call)).
+- Attachments can be deleted: **Delete** in the panel Attachments of a finding and of the Report tab, and the MCP tool `delete_attachment`. A file that the text uses, one with an earlier version in the history, and the last pointer to evidence the server holds stay until that is settled; the button says which ([docs/git.md](docs/git.md#deleting-an-attachment)).
+- A brand has the box **Page per finding** (Export › Brands). It is on, as before: each finding starts a new page. Without it the findings follow each other in the PDF, the Word report and the preview ([docs/git.md](docs/git.md#brands)).
 
 ### Changed
 
