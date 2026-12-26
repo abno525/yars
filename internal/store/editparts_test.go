@@ -200,7 +200,7 @@ func TestEditPartsReferences(t *testing.T) {
 	}
 }
 
-// A section the file lacks is stored empty (the page shows it Empty): an
+// A section the file lacks is stored empty (the page shows it as "—"): an
 // empty text for it writes nothing, so no heading is added and no sign-off
 // is voided. A text in it is written.
 func TestEditPartsAbsentSectionEmpty(t *testing.T) {

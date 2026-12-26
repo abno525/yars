@@ -724,7 +724,7 @@ func TestRetestTrackerColumn(t *testing.T) {
 		if got, want := trackSlot(t, row("F-001")), tracks("PEN-1", " status-ok", "Done"); got != want {
 			t.Errorf("%s: F-001 has %s, want\n%s", c.user, got, want)
 		}
-		if got := trackSlot(t, row("F-002")); got != emptyTrack {
+		if got := trackSlot(t, row("F-002")); got != `<span class="trackslot">—</span>` {
 			t.Errorf("%s: F-002 has %s", c.user, got)
 		}
 		if n := strings.Count(b, " checked"); n != 2 || n != strings.Count(before, " checked") {

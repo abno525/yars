@@ -457,7 +457,7 @@ func TestSaveAllUnreadablePaste(t *testing.T) {
 	}
 }
 
-// A section the team configured after the finding was made is shown Empty,
+// A section the team configured after the finding was made is shown as "—",
 // and Edit all opens it. Left empty, Save all writes nothing for it: no
 // heading is added, so a reviewer's sign-off holds and the editors close.
 // Also where someone wrote the section since: the empty editor is the

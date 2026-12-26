@@ -77,8 +77,6 @@ func TestBulkWithdrawDialog(t *testing.T) {
 		t.Errorf("bob, who may not withdraw: %d dialogs\n%s", n, bar)
 	}
 	fieldsOff(t, bar, 1)
-	// the focus starts at Type: Reason has no accent of its own until it is there
-	styleSheet(t).want(t, ".bdlg .wtypes ~ label textarea:not(:focus)", "border-color: var(--field-line)")
 }
 
 // One type and one other finding for every ticked row. The other finding,

@@ -24,9 +24,11 @@
 
 {{/* the panel alone: its live refresh leaves the original beside it open */}}
 {{define "retest_result"}}
-  <section class="panel resultp{{if not .Result}} needs{{end}}" id="retest-result" data-kpanel hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:workflow" hx-swap="outerHTML" data-sse>
-    <div class="panelhead"><h2>Retest result</h2>{{if .Error}}<span class="pstate error" title="{{.Error}}">{{.Error}}</span>{{else}}<span class="req">{{if not .Result}}Needs result{{end}}</span>{{end}}</div>
-    {{if .Locked}}
+  <section class="panel resultp{{if not (or .Result .Locked)}} needs{{end}}" id="retest-result" data-kpanel hx-get="{{.LiveURL}}" hx-trigger="{{liveTrigger}}, sse:workflow" hx-swap="outerHTML" data-sse>
+    <div class="panelhead"><h2>Retest result</h2>{{if .Error}}<span class="pstate error" title="{{.Error}}">{{.Error}}</span>{{else}}<span class="req">{{if not (or .Result .Locked)}}Needs result{{end}}</span>{{end}}</div>
+    {{if and .Locked (not .Result)}}
+    <p class="muted">—</p>
+    {{else if .Locked}}
     <p>{{range .Options}}{{if .Checked}}<span class="tag result-{{.Code}}">{{.Label}}</span>{{end}}{{end}}</p>
     {{else}}
     {{/* the labels are the segments, not blocks of a panel's form: flush keeps the panel's margin off them */}}

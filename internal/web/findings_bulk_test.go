@@ -89,7 +89,7 @@ func TestFindingsBulkBar(t *testing.T) {
 	// (Withdraw: TestBulkWithdrawDialog)
 	for _, u := range []string{"alice", "bob", "dora"} {
 		dlg := between(pages[u], `class="bdlg"`, "</section>")
-		if !strings.Contains(dlg, `<textarea name="reason"`) || !strings.Contains(dlg, `class="btn danger w112"`) || !strings.Contains(dlg, `class="btn secondary w96" data-bulk-cancel`) {
+		if !strings.Contains(dlg, `<textarea name="reason"`) || !strings.Contains(dlg, `class="btn danger w112"`) || !strings.Contains(dlg, `class="btn secondary w112" data-bulk-cancel`) {
 			t.Fatalf("%s reason panel:\n%s", u, dlg)
 		}
 	}

@@ -491,32 +491,54 @@ func TestSavedTemplateKeepsVersion(t *testing.T) {
 	}
 }
 
-// With the switch the calculator's head is wider: beside the chat in a window
-// of 1280 the score, the rating and All reasons get narrower, and in the
-// narrowest window the switch takes two of the three columns. The widths on the
-// screen are checked in a browser.
-func TestSwitchFitsTheHead(t *testing.T) {
+// The calculator's head shows the vector whole. Beside the chat it had 90 px of
+// the 369 a vector of 3.1 needs: where the switch, the longest vector and the
+// three boxes do not fit on one line, the vector goes under them. In the
+// narrowest window it stands beside the title, over the boxes, and is cut. The
+// widths on the screen are checked in a browser.
+func TestCVSSEditorHeadShowsTheVector(t *testing.T) {
 	css := styleSheet(t)
 	css.want(t, ".verhead", "flex: none", "display: flex", "align-items: center", "gap: 12px")
 	css.want(t, ".verseg > button", "height: 32px")
-	narrow := css.below(t, ".verhead", "@container", 560)
-	css.wantIn(t, narrow, ".verhead", "grid-column: span 2")
-	css.wantIn(t, narrow, ".verhead + .scorehead .vector", "grid-column: 3")
-
-	mid, low, high := css.within(t, ".verhead + .scorehead .scorebox", "@container")
-	box := css.pxIn(t, mid, ".verhead + .scorehead .scorebox", "width")
-	for _, sel := range []string{".verhead + .scorehead .scorebox", ".verhead + .scorehead .tag", ".verhead + .scorehead .btn"} {
-		css.wantIn(t, mid, sel, fmt.Sprintf("width: %gpx", box), "padding: 0 4px")
-	}
-	// CVSS (about 50), the two buttons with their border; the vector gives way
+	// CVSS (about 50), the two buttons with their border
 	title := 50 + 12 + 2*css.px(t, ".verseg > button", "--seg-w") + 2
-	if head := 2*24 + title + 3*128 + 4*12; high < head {
-		t.Errorf("the head keeps its widths down to %gpx, it needs %gpx", high, head)
+	const char, box, gap = 8.4, 128, 12 // the vector's font is 14 px
+	longest := char * float64(len("CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"))
+	two, at := css.under(t, ".scorehead", "@container")
+	if line := 2*24 + title + gap + longest + 3*(gap+box); at < line {
+		t.Errorf("one line down to %gpx, it needs %gpx", at, line)
 	}
-	if head := 2*24 + title + 3*box + 4*12; low < head {
-		t.Errorf("the head is on one line down to %gpx, it needs %gpx", low, head)
+	css.wantIn(t, two, ".panel.cvss.editing .panelhead", "height: 104px", "flex-wrap: wrap", "align-content: center")
+	css.wantIn(t, two, ".scorehead", "display: contents")
+	least := 96.0
+	for _, sel := range []string{".scorehead .scorebox", ".scorehead .tag", ".scorehead .btn"} {
+		css.wantIn(t, two, sel, fmt.Sprintf("flex: 1 1 %gpx", least), "width: auto", fmt.Sprintf("max-width: %dpx", box), "padding: 0 4px")
 	}
-	if two := (326-2*12)/3.0*2 + 12; two < title {
-		t.Errorf("the switch needs %gpx of %gpx in the narrowest window", title, two)
+
+	// the vector has the second line, the boxes end the first
+	narrow, last := css.under(t, ".panel.cvss.editing .pfoot", "@container")
+	beside := fmt.Sprintf("@container (%gpx <= width < %gpx)", last, at)
+	css.wantIn(t, beside, ".scorehead .vector", "order: 1", "flex: 1 0 100%")
+	css.wantIn(t, beside, ".scorehead .scorebox", "margin-left: auto")
+	if line := 2*24 + title + 3*(gap+least); last < line {
+		t.Errorf("the boxes stand beside the title down to %gpx, they need %gpx", last, line)
 	}
+	if inside := 629 - 2*24.0; longest > inside {
+		t.Errorf("the vector needs %gpx of %gpx in a window of 1296", longest, inside)
+	}
+
+	// under that the title and the vector fill the first line: no box fits beside
+	// them, also where the title is the version alone (about 75)
+	const kept = 180
+	css.wantIn(t, narrow, ".scorehead .vector", fmt.Sprintf("flex: 1 1 calc(100%% - %dpx)", kept))
+	if title+gap > kept {
+		t.Errorf("the switch needs %gpx beside the vector, it has %d", title+gap, kept)
+	}
+	if left := kept - 75 - gap; float64(left) >= gap+least {
+		t.Errorf("a box fits in the %dpx beside the vector", left)
+	}
+	if line, inside := 3*least+2*gap, 326.0; line > inside {
+		t.Errorf("the boxes need %gpx of %gpx in the narrowest window", line, inside)
+	}
+	afterWide(t, css, two, ".panel.cvss.editing .panelhead", ".scorehead", ".scorehead .scorebox", ".scorehead .tag")
 }

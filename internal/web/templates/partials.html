@@ -61,13 +61,13 @@
     <section class="bdlg" role="dialog" aria-labelledby="bulk-reason-head" hidden>
       <h2 id="bulk-reason-head" data-bulk-head>{{/* the entry that opens the panel names its verb (app.js); until then the simple workflow, which has no Return, says Revert */}}{{$verb := "Return"}}{{if simple}}{{$verb = "Revert"}}{{end}}{{$verb}} {{.Selected}} findings</h2>
       <label><span>Reason <span class="req">Required</span></span><textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
-      <div class="acts"><button class="btn {{if simple}}secondary{{else}}danger{{end}} w112" name="action" value="{{if simple}}reopen{{else}}return{{end}}" data-bulk-go aria-keyshortcuts="Control+Enter">{{$verb}}</button><button type="button" class="btn secondary w96" data-bulk-cancel>Cancel</button></div>
+      <div class="acts"><button class="btn {{if simple}}secondary{{else}}danger{{end}} w112" name="action" value="{{if simple}}reopen{{else}}return{{end}}" data-bulk-go aria-keyshortcuts="Control+Enter">{{$verb}}</button><button type="button" class="btn secondary w112" data-bulk-cancel>Cancel</button></div>
     </section>
     {{with .Withdraw}}<section class="bdlg" data-for="withdraw" role="dialog" aria-labelledby="bulk-withdraw-head" hidden>
       <h2 id="bulk-withdraw-head" data-bulk-head>Withdraw {{$.Selected}} findings</h2>
       {{template "withdraw_fields" .}}
       <label><span>Reason <span class="req">Required</span></span><textarea name="reason" rows="3" maxlength="4000" required disabled></textarea></label>
-      <div class="acts"><button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button><button type="button" class="btn secondary w96" data-bulk-cancel>Cancel</button></div>
+      <div class="acts"><button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button><button type="button" class="btn secondary w112" data-bulk-cancel>Cancel</button></div>
     </section>{{end}}
   </div>
 {{end}}
@@ -266,7 +266,7 @@ Restore in its place; an editor that keeps no draft has a slot there. */}}
       </div>
     </div>
     {{else}}
-    <div class="theirs md flush" id="t-{{.Anchor}}">{{if .Current}}{{.Current}}{{else}}<p class="muted">Empty</p>{{end}}</div>
+    <div class="theirs md flush" id="t-{{.Anchor}}">{{if .Current}}{{.Current}}{{else}}<p class="muted">—</p>{{end}}</div>
     {{end}}
     {{else if .Error}}<p class="error editerr">{{.Error}}</p>{{end}}
     <input type="hidden" name="base" value="{{.Base}}">
@@ -296,6 +296,6 @@ Restore in its place; an editor that keeps no draft has a slot there. */}}
       {{template "edit_tool" (tool (not .EditURL) false .EditURL (print "#s-" .Anchor))}}
     </span>
   </div>
-  <div class="md">{{if .HTML}}{{.HTML}}{{else}}<p class="muted">Empty</p>{{end}}</div>
+  <div class="md">{{if .HTML}}{{.HTML}}{{else}}<p class="muted">—</p>{{end}}</div>
 </section>
 {{end}}

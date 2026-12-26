@@ -94,7 +94,7 @@
   <form class="msg-edit" id="editf-{{.ID}}" hidden hx-post="{{.EditURL}}" hx-target="#chat-list" hx-swap="outerHTML" hx-disabled-elt="find button" data-guard data-nodraft>
     {{if .All}}<input type="hidden" name="all" value="1">{{end}}
     <textarea name="text" id="edit-{{.ID}}" aria-label="Edit message">{{.Raw}}</textarea>
-    <div class="msg-tools"><button type="button" class="btn ghost sm w80" data-msg-edit="{{.ID}}">Cancel</button><button class="btn save sm w80" aria-keyshortcuts="Control+Enter">Save</button></div>
+    <div class="msg-tools"><button type="button" class="btn secondary sm w80" data-msg-edit="{{.ID}}">Cancel</button><button class="btn save sm w80" aria-keyshortcuts="Control+Enter">Save</button></div>
   </form>
   {{end}}
   {{end}}
