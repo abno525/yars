@@ -1,6 +1,6 @@
 # Config
 
-The settings are in `.yars/config.yaml` in the data folder. Admins change most of them under **Admin › Structure**, **AI** and **Rules**. The others are changed [in the file on the server](git.md#changing-a-file-on-the-server): `base_url`, `smtp`, `attachments` and `log`. A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
+The settings are in `.yars/config.yaml` in the data folder. Admins change most of them under **Admin › Structure**, **AI** and **Rules**. The others are changed [in the file on the server](git.md#changing-a-file-on-the-server): `base_url`, `smtp`, `attachments`, `log` and `ai.api_key_env`. **Admin › AI** saves into the database, not into this file: a provider, an address or a model saved there wins over the one here. A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
 
 | Key | Type | Default | Rule |
 |---|---|---|---|
@@ -85,7 +85,7 @@ A file that loaded before an upgrade can be refused after it: an unknown key was
 
 ## Environment variables
 
-`ai.api_key_env` and `smtp.password_env` name a variable of the server's environment. The name must start with `YARS_`, followed by capital letters, digits or underscores. The value is sent to `ai.base_url` or `smtp.host`, so no other variable of the server can be named.
+`ai.api_key_env` and `smtp.password_env` name a variable of the server's environment. The name must start with `YARS_`, followed by capital letters, digits or underscores. The value is sent to `ai.base_url` or `smtp.host`, so no other variable of the server can be named. The AI key is taken from the variable only while the provider and the address are those of this file. With another one saved under **Admin › AI**, YARS uses the key saved there.
 
 A file that names another variable is refused on Admin › Structure and at the start. `yars serve` then does not start and says which key to change. To fix a server that does not start:
 

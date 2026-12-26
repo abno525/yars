@@ -35,7 +35,7 @@ mark_reported: false
 
 ### stdout
 
-The file itself, saved as `<engagement id>.<extension>` (`application/octet-stream`).
+The file itself, saved as `<engagement id>.<extension>` and sent with the type of that extension, such as `text/csv` (`application/octet-stream` for one YARS does not know).
 
 ### Limits
 

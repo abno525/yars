@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 132" width="960" height="132" role="img" aria-label="Draft, verification, signed off, complete, reported">
+  <defs>
+    <style>
+      .box { fill: #13233F; }
+      .last { fill: #F26B1D; }
+      .state { fill: #FFFFFF; font-family: IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; text-anchor: middle; }
+      .dark { fill: #13233F; }
+      .who { fill: #0F172A; font-family: IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif; font-size: 16px; text-anchor: middle; }
+    </style>
+  </defs>
+  <rect width="960" height="132" fill="#FFFFFF"/>
+  <!-- the steps of a finding, as the bar on its page shows them, each with who takes it there -->
+  <rect class="box" x="0" y="8" width="188" height="56"/>
+  <rect class="box" x="193" y="8" width="188" height="56"/>
+  <rect class="box" x="386" y="8" width="188" height="56"/>
+  <rect class="box" x="579" y="8" width="188" height="56"/>
+  <rect class="last" x="772" y="8" width="188" height="56"/>
+  <text class="state" x="94" y="42">DRAFT</text>
+  <text class="state" x="287" y="42">VERIFICATION</text>
+  <text class="state" x="480" y="42">SIGNED OFF</text>
+  <text class="state" x="673" y="42">COMPLETE</text>
+  <text class="state dark" x="866" y="42">REPORTED</text>
+  <text class="who" x="94" y="98">The author writes</text>
+  <text class="who" x="287" y="98">A colleague reads</text>
+  <text class="who" x="480" y="98">The colleague agrees</text>
+  <text class="who" x="673" y="98">A director approves</text>
+  <text class="who" x="866" y="98">The client has it</text>
+</svg>

@@ -332,7 +332,7 @@ What changed for people who run or use YARS. Newest first.
 - A `yars init` that fails, for example because a hook of the project refuses its commit, takes back what it wrote. Before, half a data folder stayed, and `yars serve` there threw away the project's uncommitted work. `yars serve` also refuses a folder whose `.yars/config.yaml` is in no commit.
 - `yars migrate` refuses a git repository that is no data folder, and a clone with nothing to migrate, also one with an engagement that its main repository does not list (before: it made a database there).
 - A restore gives up the webhook deliveries that waited at the time of the backup (before: a restore drill sent them to the receivers a second time). `yars restore` and Admin › System › Restore show how many.
-- `yars restore` and Admin › System › Restore show when the restore migrated the database: `schema v38, migrated to v54`. An older YARS does not open such a folder.
+- `yars restore` and Admin › System › Restore show when the restore migrated the database: `schema v38, migrated to v55`. An older YARS does not open such a folder.
 - A git lock file left by a power loss or a killed server no longer stops the next start. The start removes it once it is 2 minutes old, and waits for that ([docs/deploy.md](docs/deploy.md)).
 - `yars migrate` finishes a data folder where an earlier run failed and `yars serve` was tried after it (before: every later run failed).
 - A stop while an engagement or a retest is made no longer keeps the server from starting (before: the start asked for `yars migrate`). The start finishes the engagement and logs it. A retest that misses copies of its findings is not listed, also one that 1.0 left: make it again under another ID ([docs/deploy.md](docs/deploy.md#logs)).
