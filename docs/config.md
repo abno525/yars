@@ -16,7 +16,7 @@ The settings are in `.yars/config.yaml` in the data folder. Admins change most o
 | `ai.base_url` | string | — | https; plain http only for localhost |
 | `ai.model` | string | — | — |
 | `ai.api_key_env` | string | — | name of the environment variable holding the key; must start with `YARS_` |
-| `base_url` | string | — | the server's address; links in webhooks and email, and the clone and MCP addresses on the pages; no email is sent without it |
+| `base_url` | string | — | the server's address; links in webhooks and email, the clone and MCP addresses on the pages, and the addresses `get_export` gives; no email is sent without it |
 | `smtp.host` | string | — | a host name or an address alone, no scheme and no port (IPv6 in `[ ]`); set with `smtp.from` to send notification email |
 | `smtp.port` | number | 25 | 1 to 65535 |
 | `smtp.from` | string | — | sender address alone, such as `yars@example.com`, no name in front |

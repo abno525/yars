@@ -148,6 +148,22 @@ func TestMCPExportFile(t *testing.T) {
 			t.Errorf("%s: %d, want %d", what, rec.Code, r.code)
 		}
 	}
+	// a mistake in the address or the method is an error, not the login's
+	// redirect, which a download would keep as the report
+	for _, c := range []struct {
+		method, path string
+		code         int
+	}{
+		{"GET", path + "/", http.StatusNotFound},
+		{"GET", "/mcp/export/acme", http.StatusNotFound},
+		{"GET", "/mcp/export/", http.StatusNotFound},
+		{"POST", path, http.StatusMethodNotAllowed},
+		{"DELETE", path, http.StatusMethodNotAllowed},
+	} {
+		if rec := e.do(t, "", c.method, c.path, nil, alice); rec.Code != c.code {
+			t.Errorf("%s %s: %d, want %d", c.method, c.path, rec.Code, c.code)
+		}
+	}
 	e.srv.exports.now = func() time.Time { return time.Now().Add(exportKeep + time.Minute) }
 	if rec := e.do(t, "", "GET", path, nil, alice); rec.Code != http.StatusNotFound {
 		t.Errorf("after its time: %d", rec.Code)

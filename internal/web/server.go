@@ -319,6 +319,15 @@ func (s *Server) Handler() http.Handler {
 	}
 	if s.MCPFile != nil {
 		root.Handle(mcp.ExportFileRoute, s.MCPFile) // Bearer tokens, no cookies
+		root.HandleFunc("/mcp/export/", func(w http.ResponseWriter, r *http.Request) {
+			// not the login's redirect: a download would keep it as the report
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			http.Error(w, "not found", http.StatusNotFound)
+		})
 	}
 	// Reject cross-origin state-changing requests (CSRF, incl. login CSRF).
 	// The request log is outermost: it sees the status of every layer (a
