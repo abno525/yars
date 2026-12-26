@@ -16,7 +16,7 @@ Each [release](https://github.com/abno525/yars/releases) has `yars` for Linux an
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing
-sudo install -m 0755 yars-v1.2.0-linux-amd64 /usr/local/bin/yars
+sudo install -m 0755 yars-v1.3.0-linux-amd64 /usr/local/bin/yars
 yars version
 ```
 
@@ -25,12 +25,12 @@ On macOS the check is `shasum -a 256 -c SHA256SUMS --ignore-missing`. The server
 To build it yourself:
 
 ```sh
-go build -ldflags "-X main.version=v1.2.0" -o yars ./cmd/yars
+go build -ldflags "-X main.version=v1.3.0" -o yars ./cmd/yars
 sudo install -m 0755 yars /usr/local/bin/yars
 yars version
 ```
 
-`yars version` prints the version, the database schema it writes and the Go release, for example `yars v1.2.0 (schema 58, go1.27.2)`. `yars --version` prints the same. `yars help` lists every command, and `yars <command> -h` a command's flags. Built in a clone without `-ldflags`, it shows the git revision; installed with `go install` without them, the release it installed, such as `v1.2.0`.
+`yars version` prints the version, the database schema it writes and the Go release, for example `yars v1.3.0 (schema 59, go1.27.2)`. `yars --version` prints the same. `yars help` lists every command, and `yars <command> -h` a command's flags. Built in a clone without `-ldflags`, it shows the git revision; installed with `go install` without them, the release it installed, such as `v1.3.0`.
 
 Without a clone, one command builds the newest release. The binary lands in `$(go env GOBIN)`, or in `$(go env GOPATH)/bin` when `GOBIN` is not set.
 
@@ -136,11 +136,11 @@ journalctl -u yars -f
 The `Dockerfile` builds an image with `yars`, git and nothing else. It runs as the account `yars` (uid and gid 10001), keeps the data folder in the volume `/data`, serves plain HTTP on port 8080 and checks `/healthz`. Build it in a clone of the release's tag:
 
 ```sh
-docker build --build-arg VERSION=v1.2.0 -t yars:v1.2.0 .
+docker build --build-arg VERSION=v1.3.0 -t yars:v1.3.0 .
 docker volume create yars-data
-docker run --rm -v yars-data:/data yars:v1.2.0 init /data
+docker run --rm -v yars-data:/data yars:v1.3.0 init /data
 docker run -d --name yars --restart unless-stopped --stop-timeout 75 \
-  -p 127.0.0.1:8080:8080 -v yars-data:/data yars:v1.2.0
+  -p 127.0.0.1:8080:8080 -v yars-data:/data yars:v1.3.0
 docker logs yars
 ```
 
@@ -154,15 +154,15 @@ Every command works this way, without `--data`: the image sets `YARS_DATA=/data`
 
 ```sh
 sudo install -d -o 10001 -g 10001 -m 0700 /backups
-docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.2.0 backup --out /backups/yars.zip
+docker run --rm -v yars-data:/data -v /backups:/backups yars:v1.3.0 backup --out /backups/yars.zip
 ```
 
 With [backup keys](#backup-keys) the volume needs room for the working copies of the backup. To have them elsewhere, mount another folder and name it with `--work`.
 
 - **Stop.** Docker gives a container 10 seconds to stop. YARS takes up to 30 for requests, 30 for checks and 10 for mail: `--stop-timeout 75` (Compose: `stop_grace_period: 75s`).
 - **A host folder** instead of a volume must belong to uid 10001 (`sudo install -d -o 10001 -g 10001 -m 0700 /srv/yars`). git refuses a repository owned by another account (`dubious ownership`).
-- **HTTPS.** Put a proxy in front, start the server with `--https` behind it (`docker run … yars:v1.2.0 serve --data /data --addr :8080 --https`), and set `base_url` ([HTTPS](#https)). The health check probes `http://127.0.0.1:8080/healthz`: a server started with another `--addr` or with `--tls-cert` needs its own `--health-cmd`.
-- **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP and Data downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.2.0`.
+- **HTTPS.** Put a proxy in front, start the server with `--https` behind it (`docker run … yars:v1.3.0 serve --data /data --addr :8080 --https`), and set `base_url` ([HTTPS](#https)). The health check probes `http://127.0.0.1:8080/healthz`: a server started with another `--addr` or with `--tls-cert` needs its own `--health-cmd`.
+- **What the image lacks.** It has no pandoc and no xelatex, so the PDF and Word downloads are off and pandoc destinations fail; the ZIP and Data downloads and the Confluence HTML destination work. It has `sh` and no other interpreter for rule and exporter scripts. Add what you need in an image of your own that starts `FROM yars:v1.3.0`.
 - **Updates.** The image takes the newest Go 1.27 and Alpine 3.24 of its build day: build it again for their fixes, stop and remove the container (`docker stop yars`, `docker rm yars`) and run it again with the same volume. The upgrade of the database happens at the start, as below ([Upgrade](#upgrade)).
 
 ## PDF and Word
@@ -566,6 +566,8 @@ At the start the database is brought up to the new schema. When the schema chang
 5. Start the service.
 
 Changes to the database made since the upgrade (chat, workflow state, accounts, the records of issued reports) are lost; findings in git are not. The files of the reports issued since then stay in `.yars/issued` without a record, and a later issue with the same version replaces the file: keep the copy of step 2. A newer database refuses to open with an older binary, so step 4 is needed.
+
+**From 1.3 to 1.2**, tick **Page per finding** in every [brand](git.md#brands) before you stop the service. 1.2 does not read a brand where it is off: it makes no report with that brand, and the error names the file. The line `page_per_finding: false` can also be taken out [on the server](git.md#changing-a-file-on-the-server).
 
 **From 1.1 to 1.0**, restore the backup made before the upgrade instead. With the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 must do the restore: a restore by 1.1, on the command line or in the Restore panel, migrates the database, and 1.0 does not open it then. `yars restore` of 1.1 says so with `schema v38, migrated to v54`.
 
