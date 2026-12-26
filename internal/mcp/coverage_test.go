@@ -166,12 +166,11 @@ func TestReadCoverageAccess(t *testing.T) {
 	}
 }
 
-// read_coverage works on a clone, and in the simple workflow.
-func TestReadCoverageOnCloneAndSimple(t *testing.T) {
-	for name, f := range map[string]*fx{"clone": cloneOf(t, newFx(t)), "simple": newSimpleFx(t)} {
-		f.covered("ATHN", store.CoverageRow{Test: "WSTG-ATHN-01", State: "not-applicable"})
-		if got := f.coverage(f.member(), "chapter", "ATHN"); len(got) != 1 || got[0].Tests[0].State != "not-applicable" {
-			t.Errorf("%s: %+v", name, got)
-		}
+// read_coverage works in the simple workflow.
+func TestReadCoverageSimple(t *testing.T) {
+	f := newSimpleFx(t)
+	f.covered("ATHN", store.CoverageRow{Test: "WSTG-ATHN-01", State: "not-applicable"})
+	if got := f.coverage(f.member(), "chapter", "ATHN"); len(got) != 1 || got[0].Tests[0].State != "not-applicable" {
+		t.Errorf("%+v", got)
 	}
 }

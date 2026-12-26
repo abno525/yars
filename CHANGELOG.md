@@ -6,11 +6,13 @@ What changed for people who run or use YARS. Newest first.
 
 ### Upgrade notes
 
-- The database schema is 57. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v56` when you come from 1.1.1 ([docs/deploy.md](docs/deploy.md#upgrade)).
+- The database schema is 58. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v56` when you come from 1.1.1 ([docs/deploy.md](docs/deploy.md#upgrade)).
 - Scan imports are gone. The upgrade deletes the imported issues with their hosts, the list of imports and the templates picked for issues. What you have not made a finding or a lead of is then in the copy only: go through Scans before you upgrade.
 - Findings and leads made of a scan stay as they are. Make finding on such a lead takes the lead's own host, no longer every host of the issue, and names who put it on the team board as who found it.
 - The copy of the old database still holds the scans. Delete it when you no longer need it.
-- To bring in findings of a scanner, let an assistant write them over MCP ([docs/mcp.md](docs/mcp.md#tools)), or write them with a script in a clone, with `yars new`, and push ([docs/git.md](docs/git.md#a-new-finding)).
+- To bring in findings of a scanner, let an assistant or a script of your own write them over MCP ([docs/mcp.md](docs/mcp.md#tools)).
+- An assistant works on the server only. One that is set up with `yars mcp` in a clone stops working when `yars` there is updated: push what it wrote, then connect it to the server's address with a token ([docs/mcp.md](docs/mcp.md#connect)).
+- The pre-commit hook of `yars hook install` checks nothing any more. With the new `yars` it prints an error at each commit and blocks none: delete the file `pre-commit` in the folder `hooks` of each clone's git folder.
 - A push to the main repository (the settings in `.yars`) takes a Git token with every action, or the password. If you push settings with a token that has some of them only, make a new one with all of them ticked (Settings › Tokens). Pushes to an engagement take what they took before ([docs/git.md](docs/git.md#push-rules)).
 - A token made before keeps its actions. An assistant that calls one of the removed MCP tools is told that there is no such tool.
 - `yars useradd --email` refuses what is not an address, as the website does. A script that gave something else there has to give an address or leave the option out. The accounts you have stay as they are.
@@ -27,6 +29,8 @@ What changed for people who run or use YARS. Newest first.
 - The MCP tools `list_scan_issues`, `read_scan_issue`, `take_scan_issues`, `skip_scan_issues` and `add_scan_assets`.
 - The page Imports of the docs, and the row Scan issues on the page that deletes an engagement.
 - The log lines `scan imported` and `scan refused`.
+- The commands `yars mcp`, `yars new`, `yars hook install` and `yars lint --staged`. MCP is on the server only, at `/mcp`, so the code `no_database` is gone from its answers.
+- Finding numbers reserved ahead, with their address `/git/e/<id>/reserve`, and the address `/git/e/<id>/lint`. The upgrade drops the reservations: a number that was kept for somebody is free again. Admin › Activity keeps its rows `finding.reserve`.
 
 ### Changed
 
@@ -198,9 +202,9 @@ What changed for people who run or use YARS. Newest first.
 - A Jira destination can upload the pictures and files that a finding's text uses to its issue: the box Attachments in Export › Destinations. The next send replaces what changed and deletes what the text no longer uses; files other people added stay. It was tried against a fake Jira only ([docs/exporters.md](docs/exporters.md#jira-attachments)).
 - A finding sent to Jira shows its issue and the issue's status, on its page, in New retest and over MCP (`tracker` in `read_finding`). It is read after each send and every 15 minutes, and never changes the finding's own status. It was tried against a fake Jira only ([docs/exporters.md](docs/exporters.md#jira-status)).
 - A clone of the main repository can leave out the engagements its owner is not on: Admin › System › Other engagements in clones, Shown or Hidden. With Hidden a pentester or reviewer gets the settings, their own engagements and the rules for them, and `git clone --recurse-submodules` works for everyone. New data folders start with Hidden. Text everybody gets, such as a destination's name or a template, can still name a client ([docs/git.md](docs/git.md#what-a-clone-still-says-about-other-engagements)).
-- `yars new "SQL injection in the export"` in an engagement's folder of a clone makes the finding's file under a number nobody else gets, with the team's sections or a template's (`--template`). `--count 5` reserves numbers only, `--id F-012` takes one without asking the server ([docs/git.md](docs/git.md#a-new-finding)).
-- `create_finding` of `yars mcp` on a clone takes a reserved number too. Without the server it takes the clone's next one, as before, and the answer has a `note` ([docs/mcp.md](docs/mcp.md#local-work-on-your-clone)).
-- The server reserves the finding numbers for `yars new`, `yars mcp` and programs of your own: `POST /git/e/<id>/reserve`. The website and everyone else skip a reserved number for 30 days, and a push of somebody else's finding under it is refused. An account can have 20 at a time in an engagement. Admin › Activity has `finding.reserve` ([docs/git.md](docs/git.md#reserved-numbers)).
+- `yars new "SQL injection in the export"` in an engagement's folder of a clone makes the finding's file under a number nobody else gets, with the team's sections or a template's (`--template`). `--count 5` reserves numbers only, `--id F-012` takes one without asking the server ([docs/git.md](https://github.com/abno525/yars/blob/v1.1.0/docs/git.md#a-new-finding)).
+- `create_finding` of `yars mcp` on a clone takes a reserved number too. Without the server it takes the clone's next one, as before, and the answer has a `note` ([docs/mcp.md](https://github.com/abno525/yars/blob/v1.1.0/docs/mcp.md#local-work-on-your-clone)).
+- The server reserves the finding numbers for `yars new`, `yars mcp` and programs of your own: `POST /git/e/<id>/reserve`. The website and everyone else skip a reserved number for 30 days, and a push of somebody else's finding under it is refused. An account can have 20 at a time in an engagement. Admin › Activity has `finding.reserve` ([docs/git.md](https://github.com/abno525/yars/blob/v1.1.0/docs/git.md#reserved-numbers)).
 - `yars backup --work <dir>` keeps the working copies of a backup off the backup disk ([docs/deploy.md](docs/deploy.md#backup)). The guide has a section on [disk encryption](docs/deploy.md#disk-encryption).
 - `yars keygen` makes a backup key, and `yars restore --backup-key <file>` opens a backup that was encrypted to it, by YARS or with the age program. A lost key means a lost backup ([docs/deploy.md](docs/deploy.md#backup-keys)).
 - Backups can be encrypted: an admin saves up to three public keys in Admin › System › Backup encryption, and from then on `yars backup` and Download backup write files that only the secret keys open. The working copies of `yars backup` are then in the data folder, so its disk needs the room, or name another folder with `--work`. Without keys nothing changes ([docs/deploy.md](docs/deploy.md#backup-keys)).

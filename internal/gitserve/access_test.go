@@ -68,12 +68,10 @@ func TestForeignEngagementIsNotFound(t *testing.T) {
 	for _, c := range []struct{ method, rest string }{
 		{"GET", "/info/refs?service=git-upload-pack"},
 		{"GET", "/info/refs?service=git-receive-pack"},
-		{"POST", "/lint"},
-		{"POST", "/reserve"},
 		{"GET", "/HEAD"},
 	} {
 		theirs, none := ask(c.method, "acme", c.rest), ask(c.method, "nosuch", c.rest)
-		if theirs != none || theirs.code != 404 || !strings.Contains(theirs.body, "no such engagement, or you are not on its team") {
+		if theirs != none || theirs.code != 404 || !strings.Contains(theirs.body, notThere) {
 			t.Errorf("%s %s: %+v, one that does not exist: %+v", c.method, c.rest, theirs, none)
 		}
 	}

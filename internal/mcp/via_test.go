@@ -45,7 +45,7 @@ func TestTokenWritesAreMarked(t *testing.T) {
 	if n := len(f.auditRows()); n != before {
 		t.Fatalf("a read and a refused call left %d audit rows", n-before)
 	}
-	// without a token (yars mcp over stdio): no mark
+	// without a token: no mark
 	f.ok(alice, "update_section", map[string]any{"engagement": "acme", "finding": "F-001", "section": "Impact", "body": "by hand"})
 	if got := f.trailer(); got != "" {
 		t.Fatalf("a call without a token has a trailer %q", got)

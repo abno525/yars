@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -12,7 +11,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -200,31 +198,8 @@ func TestListAttachmentsEvidence(t *testing.T) {
 	want(true)
 }
 
-// A clone holds pointers, not the bytes: evidence is added on the server
-// only, an image still goes into the clone, and the listing does not say
-// purged of bytes it cannot know about.
-func TestEvidenceOnClone(t *testing.T) {
-	f := newFx(t)
-	f.ok(alice, "add_attachment", upload("report.pdf", pdfOne))
-	files := f.held()
-	c := cloneOf(t, f)
-	out, isErr := c.call(alice, "add_attachment", upload("cap.zip", b64([]byte("PK\x03\x04\x14\x00\x00\x00"))))
-	if m := object(t, "add_attachment", out); !isErr || m["code"] != "no_database" {
-		t.Fatalf("evidence on a clone: %s", out)
-	}
-	if got := f.held(); !slices.Equal(got, files) {
-		t.Fatalf("files %v, then %v", files, got)
-	}
-	c.ok(alice, "add_attachment", upload("shot.png", b64(pngBytes(t))))
-	out = c.ok(alice, "list_attachments", f001())
-	if !strings.Contains(out, `"type":"evidence"`) || !strings.Contains(out, `"sha256"`) || !strings.Contains(out, `"shot.png"`) || strings.Contains(out, `"purged"`) {
-		t.Fatalf("list_attachments on a clone: %s", out)
-	}
-}
-
-// A file near 10 MB fits the request: over HTTP the body may then pass the
-// 2 MiB of any other call (which still gets 413), and over stdio the line
-// the 8 MiB it had.
+// A file near 10 MB fits the request: the body may then pass the 2 MiB of any
+// other call (which still gets 413).
 func TestAddAttachmentRequestSize(t *testing.T) {
 	f := newFx(t)
 	srv, tk, _ := f.httpServer(t)
@@ -254,12 +229,6 @@ func TestAddAttachmentRequestSize(t *testing.T) {
 	}
 	if c, _ := post(t, srv.URL, tok, call("add_attachment", upload("bigger.txt", big+strings.Repeat("A", 2<<20)))); c != 413 {
 		t.Fatalf("past the upload's cap: %d", c)
-	}
-	// stdio: one line of about 13.3 MiB
-	line := call("add_attachment", upload("stdio.txt", big))
-	var out bytes.Buffer
-	if err := f.s.ServeStdio(context.Background(), alice, strings.NewReader(line+"\n"), &out); err != nil || !strings.Contains(out.String(), `\"name\":\"stdio.txt\"`) {
-		t.Fatalf("stdio: %v %.300s", err, out.String())
 	}
 }
 

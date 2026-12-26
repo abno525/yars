@@ -17,17 +17,12 @@ import (
 )
 
 // cmdLint checks findings against the style rules. Exit code 1 when any
-// error-level violation is found. With --staged it asks the clone's server
-// to check the findings staged for a commit instead (the pre-commit hook);
-// the exit code is then notChecked (3) when the server could not be asked,
-// and always 0 with --warn-only.
+// error-level violation is found.
 func cmdLint(args []string, out io.Writer) (int, error) {
 	fs := flag.NewFlagSet("lint", flag.ContinueOnError)
 	data := dataFlag(fs)
 	fs.Bool("fast", true, "only regex and built-in rules (the default)")
-	all := fs.Bool("all", false, "also run script and AI rules (runs code from the repo and sends text to the AI provider); with --staged: ask the server for them")
-	staged := fs.Bool("staged", false, "ask the server to check the findings staged in the engagement clone in the current folder (or --data)")
-	warnOnly := fs.Bool("warn-only", false, "with --staged: always exit 0")
+	all := fs.Bool("all", false, "also run script and AI rules (runs code from the repo and sends text to the AI provider)")
 	if err := fs.Parse(args); err != nil {
 		return 2, err
 	}
@@ -36,32 +31,6 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 			return 2, fmt.Errorf("usage: yars lint [flags] [<engagement>[/<finding>]]: flags go before the scope; %q is after it", fs.Arg(1))
 		}
 		return 2, fmt.Errorf("usage: yars lint [flags] [<engagement>[/<finding>]]: one scope only; %q is a second", fs.Arg(1))
-	}
-	if *staged && fs.NArg() > 0 {
-		return 2, fmt.Errorf("usage: yars lint --staged [--warn-only]: it checks what is staged, so it takes no scope (%q)", fs.Arg(0))
-	}
-	if *staged {
-		dir := *data
-		if dir == "" {
-			dir = "."
-		}
-		ctx, cancel := askContext(lintTimeout)
-		defer cancel()
-		errs, _, checked, err := lintStagedChecked(ctx, dir, out, *warnOnly, *all)
-		switch {
-		case *warnOnly:
-			if err != nil {
-				fmt.Fprintln(out, "yars:", err)
-			}
-			return 0, nil
-		case err != nil:
-			return 2, err
-		case !checked:
-			return notChecked, nil
-		case errs > 0:
-			return 1, nil
-		}
-		return 0, nil
 	}
 	r, err := openData(fs, *data)
 	if err != nil {
@@ -84,7 +53,7 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 	eng.SetLogger(st.Logger)
 	if rn, ok := eng.Runner.(*rules.Runner); ok && d != nil {
 		// on the data folder the AI rules use what Admin › AI saved, as the
-		// server does (a clone has no database: config.yaml alone). The key
+		// server does (without a database: config.yaml alone). The key
 		// is read with the folder's key file only when there is one: this
 		// command makes none.
 		rn.Stored = func() (config.AIConfig, string) {
@@ -139,9 +108,8 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 		}
 		for _, ref := range refs {
 			checked++
-			// what was dismissed on the finding page is left out, as in the
-			// server's answer to the pre-commit check (a clone has no
-			// database and no dismissals)
+			// what was dismissed on the finding page is left out (a folder
+			// without a database has no dismissals)
 			var dismissed map[string]db.Dismissal
 			if d != nil {
 				if dismissed, err = st.Dismissals(e.ID, ref.F.Meta.ID); err != nil {

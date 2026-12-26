@@ -69,8 +69,6 @@ Draft → complete → reported. Admin or not. That's all.
 |---|---|
 | `yars help` | Lists every command. `yars --version` names the build. |
 | `yars use data` | Makes `data` the default, so `--data` can go. |
-| `yars new "<title>"` | In a clone: start a finding under a number of its own. |
-| `yars hook install` | In a clone: the server checks each commit. |
 | `yars unlock alice` | Ends a lockout after 5 wrong passwords. |
 | `yars 2fa alice off` | Turns off two-factor login after a lost phone. |
 | `yars users` | Lists the accounts. `yars disable alice` locks one out. |

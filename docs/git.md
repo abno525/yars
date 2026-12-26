@@ -1,6 +1,6 @@
 # Git
 
-Everything YARS keeps as content is in git: the main repository (`/git/yars`) holds the settings (`.yars/`) and one submodule per engagement ([yours, or all](#cloning-and-pulling)); each engagement is its own repository (`/git/e/<id>`) with its findings. Sign in with your YARS username and password, or with a token made for Git (Settings › Tokens) as the password. With [two-factor login](deploy.md#two-factor-login) on, only a token works: replace the password git has saved, which `yars new` and the pre-commit hook use too. The same holds where an admin [requires it](deploy.md#two-factor-login) and the account has not set it up yet. A token restricted to some engagements cannot clone the main repository: clone each engagement alone (`/git/e/<id>`).
+Everything YARS keeps as content is in git: the main repository (`/git/yars`) holds the settings (`.yars/`) and one submodule per engagement ([yours, or all](#cloning-and-pulling)); each engagement is its own repository (`/git/e/<id>`) with its findings. Sign in with your YARS username and password, or with a token made for Git (Settings › Tokens) as the password. With [two-factor login](deploy.md#two-factor-login) on, only a token works: replace the password git has saved. The same holds where an admin [requires it](deploy.md#two-factor-login) and the account has not set it up yet. A token restricted to some engagements cannot clone the main repository: clone each engagement alone (`/git/e/<id>`).
 
 A clone is clear text on the pentester's machine. Encrypt that disk too ([deploy.md](deploy.md#disk-encryption)).
 
@@ -399,38 +399,6 @@ These still can name a client:
 
 Engagements were once folders of the main repository; `yars migrate` makes each a repository of its own. A clone from before that with commits not pushed yet: push them before the server is upgraded. After the upgrade such a clone's next pull meets modify/delete conflicts, since the engagement folders left the main repository. Then clone again (as above), copy the files you changed from the old clone into the new one's `engagements/<id>/`, and commit and push them there.
 
-## A new finding
-
-In an engagement's folder of your clone:
-
-```sh
-cd engagements/<id>
-yars new "SQL injection in the export"
-```
-
-The server reserves the next number for you ([below](#reserved-numbers)). `yars new` then makes `findings/F-012-sql-injection-in-the-export/finding.md` with you as the author and the team's sections, and prints its path. It commits nothing: write the finding, commit it and push. `yars` is the one the [pre-commit hook](#check-before-you-commit) uses, and it signs in the same way, with the login git has saved.
-
-| Option | What it does |
-|---|---|
-| `--template <slug>` | Starts from the template `.yars/templates/<slug>.md` of the main clone, as last committed there. A clone of one engagement has none |
-| `--host <host>`, `--url <url>` | With `--template` only: fill its [placeholders](templates.md#placeholders) and are the first affected asset |
-| `--count 5` | Reserves five numbers and prints them, one a line. It makes no file |
-| `--id F-012` | Uses this number and does not ask the server: for one you have reserved, or without a connection. The sections are those of the main clone's `.yars/config.yaml`, or YARS's own in a clone of one engagement |
-| `--data <dir>` | The engagement's folder, when it is not the current one |
-
-A number you take offline with `--id` is not reserved. When somebody else has it by the time you push, the push is refused: rename the folder, and the `id` in the file, to a number that `yars new --count 1` gives.
-
-| Output | Exit code |
-|---|---|
-| the path, or the numbers | 0 |
-| the server's refusal, such as `20 numbers are reserved for you already: F-012, …`, or `this clone has a finding with the number of F-012 already` | 1 |
-| wrong arguments, or `… is not an engagement's clone: run yars new in engagements/<id>` | 2 |
-| `could not ask <host>: …`, `no saved login for <host>; …`, `this clone's origin is not a YARS engagement (/git/e/<id>)` or `<host> gave an answer yars cannot read; …` | 3 |
-
-`--id` asks no server, so it never gives exit code 3: without a saved login, or with another origin, it is 1. `a number may be reserved for you` means that the request went out, but no answer that `yars` can read came back. Such a number counts toward your 20 for 30 days.
-
-A 1.0 server answers `this server cannot reserve numbers`.
-
 ## Push rules
 
 Only `refs/heads/main` can be pushed. A push to an engagement is judged by its result: what a finding (its `co_authors` and `found_by` too), an evidence pointer, a report section, the order of the findings, the targets, the test coverage or `engagement.yaml` says is checked as the last commit has it, and so is whether each attachment has its finding. Fix a mistake there with a new commit, then push again. The hash in the refusal is the last commit that changed the file.
@@ -517,9 +485,8 @@ In an engagement's repository a lead of that engagement counts as a director, wh
 | `…/finding.md: text before the first section heading is not shown or exported; move it under a ## heading` | Text between the front matter and the first `## ` heading (a template too); an unclosed code fence there hides every heading after it | move the text under a heading · close the fence |
 | `…/finding.md: the front matter must be written one key per line (title: X), not between { }` · `front matter key title is indented; …` · `front matter key assets: indent every line of its value after the first …` | A front matter the website cannot edit (a template too): the whole of it between `{ }`, an indented top-level key, a value that goes on at the first column, a comment at the first column inside a value. A value on one line may use `[ ]` or `{ }` | one `key: value` per line from the first column; indent the lines of a longer value |
 | `…/finding.md: id F-005 does not match the directory …` | id ≠ folder | rename the folder or the id |
-| `…/finding.md: duplicate id …` | Two folders, one id | rename yours, folder and `id`, to a number that `yars new --count 1` gives ([above](#a-new-finding)) |
-| `…/finding.md: id F-012 belonged to a deleted finding; use a new number` | The number was used before, also written in another way (`F-12`) | rename yours, folder and `id`, to a number that `yars new --count 1` gives |
-| `…/finding.md: F-012 is reserved by bob; yars new gives a free one` | The server keeps that number for bob ([below](#reserved-numbers)) | rename yours, folder and `id`, to a number that `yars new --count 1` gives |
+| `…/finding.md: duplicate id …` | Two folders, one id | rename yours, folder and `id`, to the next free number |
+| `…/finding.md: id F-012 belonged to a deleted finding; use a new number` | The number was used before, also written in another way (`F-12`) | rename yours, folder and `id`, to the next free number |
 | `…/finding.md: author must be you` | New finding, other author | `author: <you>` · a colleague's username: in the commit itself |
 | `…/finding.md: author cannot change` · `id cannot change` | Edited author or id | in the commit itself: restore it · a finding you made in a folder a colleague's has since: give yours the next free number |
 | `…/finding.md: template, template_commit and template_fields are set when the finding is made; keep them or remove them` | The push adds or changes one of the keys that say where a finding came from | put the values back, or delete the keys |
@@ -577,21 +544,6 @@ The text goes along as it is, also the names of the old client and the old engag
 
 `git pull` in both clones after a move. A commit of yours to the old folder that is not pushed yet cannot be pushed any more: put the change into the finding in the new engagement.
 
-### Reserved numbers
-
-The server can keep a finding number for the finding you will push. Until then the website and everyone else skip the number. A push under it is accepted from you, and from a director when you are the `author`. The number is free again after 30 days. An account can have 20 numbers in an engagement at a time. A number nobody used stays a gap once a higher one is taken.
-
-`yars new` reserves one ([above](#a-new-finding)), and so does `create_finding` of `yars mcp` ([mcp.md](mcp.md#local-work-on-your-clone)). For a program of your own, `POST /git/e/<id>/reserve` reserves the next number, `?count=5` the next five (20 at most). Sign in as for git. A token needs the Create findings action. The answer is JSON: the numbers (`ids`), your username (`author`) and the section names of a new finding (`sections`).
-
-| Status | Why |
-|--------|-----|
-| `403` | the token may not create findings, or is for other engagements |
-| `404` | no such engagement, or you are not on its team |
-| `409` | the engagement is archived |
-| `422` | the count is not 1 to 20, or you would have more than 20 numbers; `error` names those you have |
-
-Admin › Activity has each reservation as `finding.reserve`.
-
 ### Evidence
 
 PDF, pcap, ZIP and video files (MP4, MOV, WebM) are evidence, and so is a text file over 10 MB. The server keeps them outside git, in `.yars/evidence/<engagement>/`. Git has a pointer in their place, a small text file in the finding's `attachments/`:
@@ -623,29 +575,3 @@ Once a push passes the rules above, the server's check rules (`.yars/rules` as t
 | `… check <rule> (warning): <message>` | A warning | accepted |
 
 Errors and warnings dismissed on the finding's Checks panel don't count. The results are not stored as a check run; press Check to see them on the finding page.
-
-## Check before you commit
-
-```sh
-yars hook install --data <clone>
-```
-
-The hook runs the `yars` on your machine: a release binary or one built with Go ([deploy.md](deploy.md#install)). Run it once in each clone (a main clone or an engagement clone), and again after a new engagement is checked out in a main clone (`git submodule update --init engagements/<id>`): it puts a `pre-commit` hook in every engagement repository. Each commit then sends the `finding.md` files it adds or changes (as staged, not the work tree) to the server, which checks them with the pattern and built-in rules and the finding's workflow state. Scripts and AI rules do not run, so a commit does not wait for them. Nothing of it is kept on the server (no commit, no check run).
-
-`yars lint --staged --all`, run by hand, asks for the scripts and AI rules too, as the Check button runs them. It can take as long as a Check does (at most two minutes), and the server then keeps what Check keeps too: the AI usage records, under your account, and the stored script and AI results (Script rules › Stored results).
-
-The hook signs in with the login git has saved for the clone and never asks for one: the login in the clone URL (a Git token from Settings › Tokens works there, and failed tokens never lock the account), or the one git's credential helper keeps. Stock git keeps none: set a helper once (`git config --global credential.helper store`, or `cache`, or your system's keyring helper), then `git fetch` once to save the login. A login the server refuses is forgotten by the helper, as git does. The hook reaches the server as git does (`http.sslCAInfo`, `http.sslVerify`, `http.proxy`).
-
-Signed in with a token, `--all` runs script and AI rules only when the token has the Run checks action. With any other token, a read-only one too, the server runs the pattern and built-in rules and leaves the others out of the answer.
-
-| Output | When |
-|---|---|
-| `findings/F-005-…/finding.md error <rule>: <message> ("<quote>") [<target>]` | A rule the finding breaks; `warning` for a warning |
-| `findings/F-005-…/finding.md could not run <rule>: <message> [ai]` | A rule the server could not run (no AI provider, a broken script); not counted |
-| `yars: 1 errors, 0 warnings in 1 findings (commit not blocked)` | The last line |
-| `yars: could not ask <host>: <reason>; nothing checked` | The server is down, slow or refused the login |
-| `yars: no saved login for <host>; …` | git has no login for the server (see above) |
-| `<hook>: a pre-commit hook exists already; add this line to it: …` | At install: a hook you wrote is kept; add the line yourself |
-| `<engagement>: core.hooksPath is set (…); add this line to its pre-commit hook: …` | At install: your hooks live elsewhere; add the line there |
-
-The hook never blocks a commit: the push is checked again by the server (see above). `yars lint --staged` runs the same check by hand. Without `--warn-only` it exits 1 when there are errors and 3 when the server could not be asked ("nothing checked", no saved login); 0 means checked and clean.

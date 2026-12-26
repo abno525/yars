@@ -31,9 +31,7 @@ func (s *Server) fieldBases(m finding.Meta) map[string]string {
 	}
 	out["title"], out["severity"], out["co_authors"] = store.TitleHash(m), store.SeverityHash(m), store.CoAuthorsHash(m)
 	out["found_by"] = store.FindersHash(m)
-	// a retest finding's result: the server knows which are copies, a clone
-	// takes one whose file has a result for a copy
-	if m.Retest != nil || s.Store.DB() == nil && m.RetestResult != "" {
+	if m.Retest != nil {
 		out["retest_result"] = store.RetestResultHash(m.Result())
 	}
 	return out

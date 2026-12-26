@@ -119,7 +119,7 @@ func (e refusal) Error() string { return e.msg }
 func refuse(code, msg string) error { return refusal{code: code, msg: msg} }
 
 // codeOf maps an error to its code: not_found, not_allowed, conflict,
-// invalid, archived, busy, no_database, server_error.
+// invalid, archived, busy, server_error.
 func codeOf(err error) string {
 	var r refusal
 	var d *workflow.Denied
@@ -136,8 +136,6 @@ func codeOf(err error) string {
 		return "not_found"
 	case errors.Is(err, store.ErrArchived):
 		return "archived"
-	case errors.Is(err, store.ErrNoDB):
-		return "no_database"
 	case errors.Is(err, store.ErrBusy):
 		return "busy"
 	case errors.Is(err, store.ErrInvalidValue), errors.Is(err, store.ErrInvalidBody),

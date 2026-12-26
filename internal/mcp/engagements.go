@@ -20,12 +20,12 @@ var (
 
 // engagementTools create engagements: a new pentest, or a retest of one.
 var engagementTools = []tool{
-	{name: "create_engagement", action: "engagements", serverOnly: true, desc: "Create a new engagement (a pentest) and its team: you and the accounts in team. Directors and admins create engagements." + takenID,
+	{name: "create_engagement", action: "engagements", desc: "Create a new engagement (a pentest) and its team: you and the accounts in team. Directors and admins create engagements." + takenID,
 		required: []param{pNewID, {"name", "the engagement's name, one line"}},
 		optional: []param{{"client", "the client's name, one line"}, pStart, pEnd, {"team", "comma-separated usernames; you are on the team anyway"}},
 		simple:   &toolText{desc: "Create a new engagement (a pentest) and its team: you and the accounts in team." + takenID},
 		run:      createEngagement},
-	{name: "create_retest", action: "engagements", serverOnly: true, desc: "Start a retest of an engagement: a new engagement with a copy of each picked finding, a fresh draft linked to its original. Only complete and reported findings are retested, and the engagement retested does not change. Only a director starts a retest, not a lead of the engagement. The retest's team is the team of the engagement retested and the retester, so a retester who is not on that team gets the copies too." + takenID,
+	{name: "create_retest", action: "engagements", desc: "Start a retest of an engagement: a new engagement with a copy of each picked finding, a fresh draft linked to its original. Only complete and reported findings are retested, and the engagement retested does not change. Only a director starts a retest, not a lead of the engagement. The retest's team is the team of the engagement retested and the retester, so a retester who is not on that team gets the copies too." + takenID,
 		required: []param{{"engagement", "ID of the engagement to retest"}, pNewID, {"name", "the retest's name, one line"}, {"findings", "comma-separated findings to retest: IDs (F-001) or directory names"}},
 		optional: []param{{"client", "the client's name, one line; left out, the retest has none"}, pStart, pEnd, {"retester", "a username: the only author of every copy; left out, each copy keeps its finding's authors"}},
 		boolArgs: []param{{"copy_targets", "copy the lists of targets and of what is out of scope"}, {"copy_contacts", "copy the client's contacts; the retest's whole team sees them"}},

@@ -91,8 +91,8 @@ func TestReadFindingTemplate(t *testing.T) {
 }
 
 // updated says that a later version changed something the finding took and
-// nobody dismissed it, dismissed which version was. A clone knows of no
-// dismissal, and without a recorded version neither is known.
+// nobody dismissed it, dismissed which version was. Without a recorded version
+// neither is known.
 func TestReadFindingTemplateUpdated(t *testing.T) {
 	f := newFx(t)
 	addTemplate(t, f, "sqli", "SQL injection")
@@ -112,7 +112,6 @@ func TestReadFindingTemplateUpdated(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("dismissed", f, false, 2.0)
-	want("dismissed, on a clone", cloneOf(t, f), true, nil)
 	saveTpl(t, f, "sqli", "Attackers change every table.")
 	want("a third text", f, true, 2.0)
 
@@ -133,36 +132,25 @@ func TestReadFindingTemplateUpdated(t *testing.T) {
 	want("no version recorded", f, nil, nil)
 }
 
-// The simple workflow records and reads the version too, on the server and on
-// a clone.
+// The simple workflow records and reads the version too.
 func TestSimpleTemplateVersion(t *testing.T) {
 	f := newSimpleFx(t)
 	addTemplate(t, f, "sqli", "SQL injection")
-	c := simpleCloneOf(t, f)
 	first := tplCommits(t, f, "sqli")[0]
-	for name, on := range map[string]*fx{"server": f, "clone": c} {
-		m := object(t, "create", on.ok(ben, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi " + name, "template": "sqli"}))
-		m = object(t, "read_finding", on.ok(anna, "read_finding", map[string]any{"engagement": "acme", "finding": m["id"]}))
-		if tpl, _ := m["template"].(map[string]any); tpl["slug"] != "sqli" || tpl["version"] != 1.0 || tpl["commit"] != first {
-			t.Errorf("%s: %v, want version 1 at %s", name, m["template"], first)
-		}
+	m := object(t, "create", f.ok(ben, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"}))
+	m = object(t, "read_finding", f.ok(anna, "read_finding", map[string]any{"engagement": "acme", "finding": m["id"]}))
+	if tpl, _ := m["template"].(map[string]any); tpl["slug"] != "sqli" || tpl["version"] != 1.0 || tpl["commit"] != first {
+		t.Errorf("%v, want version 1 at %s", m["template"], first)
 	}
 }
 
-// The tools' own texts say what an assistant cannot see otherwise: where a
-// template's odd name goes, and which text of a clone's template is taken.
+// read_finding's own text says what an assistant cannot see otherwise: where a
+// template's odd name goes.
 func TestTemplateTexts(t *testing.T) {
 	for _, flow := range []workflow.Flow{{}, {Simple: true}} {
 		for _, td := range CatalogFor(flow) {
-			switch td.Name {
-			case "read_finding":
-				if !strings.Contains(td.Desc, "assets, template (only a text that is no template name))") {
-					t.Errorf("read_finding does not tell of untrusted.template (simple %v): %s", flow.Simple, td.Desc)
-				}
-			case "create_finding":
-				if !strings.Contains(td.Desc, "On a local clone (yars mcp) the template is taken as last committed there") {
-					t.Errorf("create_finding does not say which text it takes (simple %v): %s", flow.Simple, td.Desc)
-				}
+			if td.Name == "read_finding" && !strings.Contains(td.Desc, "assets, template (only a text that is no template name))") {
+				t.Errorf("read_finding does not tell of untrusted.template (simple %v): %s", flow.Simple, td.Desc)
 			}
 		}
 	}
@@ -194,8 +182,8 @@ func TestReadTemplateVersion(t *testing.T) {
 			t.Errorf("commit %s: %s", c, text)
 		}
 	}
-	// a file changed by hand in a clone is no version
-	c := cloneOf(t, f)
+	// a file changed by hand in the data folder is no version
+	c := restarted(t, f)
 	p := filepath.Join(f.dir, filepath.FromSlash(store.TemplatesDir), "sqli.md")
 	b, err := os.ReadFile(p)
 	if err == nil {
@@ -208,43 +196,4 @@ func TestReadTemplateVersion(t *testing.T) {
 	if _, has := m["version"]; has || m["commit"] != nil || !strings.Contains(m["markdown"].(string), "everything.") {
 		t.Errorf("changed by hand: %v", m)
 	}
-}
-
-// yars mcp on a clone records the clone's last commit of the template, also
-// one made beside it.
-func TestCreateFindingFromTemplateOnClone(t *testing.T) {
-	f := newFx(t)
-	addTemplate(t, f, "sqli", "SQL injection")
-	c := cloneOf(t, f)
-	create := func(want, body string) {
-		t.Helper()
-		m := object(t, "create", c.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"}))
-		ref, err := c.s.Store.Finding("acme", m["dir"].(string))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := ref.F.Meta.Extra[store.TemplateCommitKey]; got != want {
-			t.Errorf("commit %v, want %s", got, want)
-		}
-		if b, _ := ref.F.Section("Impact"); !strings.Contains(b, body) {
-			t.Errorf("Impact %q, want %q", b, body)
-		}
-	}
-	first := tplCommits(t, c, "sqli")[0]
-	create(first, "every row.")
-	p := filepath.Join(f.dir, filepath.FromSlash(store.TemplatesDir), "sqli.md")
-	b, err := os.ReadFile(p)
-	if err == nil {
-		err = os.WriteFile(p, []byte(strings.Replace(string(b), "every row.", "everything.", 1)), 0o644)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	testgit.As(t, f.dir, "alice", "add", ".yars/templates/sqli.md")
-	testgit.As(t, f.dir, "alice", "commit", "-qm", "by hand")
-	vs := tplCommits(t, c, "sqli")
-	if len(vs) != 2 || vs[0] == first {
-		t.Fatalf("versions %v", vs)
-	}
-	create(vs[0], "everything.")
 }

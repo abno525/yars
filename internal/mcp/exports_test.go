@@ -128,12 +128,6 @@ func TestExportRefusals(t *testing.T) {
 	if len(x.started) != 0 {
 		t.Errorf("a refused call started %q", x.started)
 	}
-	// a server without exports, and a clone
-	f.s.Exports = nil
-	for tool, a := range map[string]map[string]any{"list_destinations": {"engagement": "acme"}, "export": toJira("F-001"), "get_export": {"engagement": "acme"}} {
-		text, isErr := f.call(alice, tool, a)
-		refused(t, tool+" without exports", text, isErr, "no_database", "YARS server")
-	}
 }
 
 // An export needs the token action export; its row in the audit log names the

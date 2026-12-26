@@ -42,7 +42,7 @@ type lintAll struct {
 	Message string `json:"message"`
 }
 
-// lint_finding all=true on the server is a check run: it is stored, as
+// lint_finding all=true is a check run: it is stored, as
 // start_check's, the answer waits for it and lists its results, and the
 // run's author is the caller.
 func TestMCPLintAllIsACheckRun(t *testing.T) {
@@ -233,60 +233,26 @@ func withAIRule(t *testing.T, f *fx) *askedAI {
 	return cnt
 }
 
-// lint_finding all=true asks no AI rule where the engagement takes no AI: on
-// the server (a check run) and in a clone, which reads the switch from its
-// own engagement.yaml. On again, the rule is asked.
+// lint_finding all=true asks no AI rule where the engagement takes no AI. On
+// again, the rule is asked.
 func TestMCPLintAllWhereAIIsOff(t *testing.T) {
-	a := map[string]any{"engagement": "acme", "finding": "F-001", "all": true}
-	lint := func(f *fx, cnt *askedAI, where string, want int32) {
+	f := newFx(t)
+	cnt := withAIRule(t, f)
+	lint := func(when string, want int32) {
 		t.Helper()
-		out, isErr := f.call(alice, "lint_finding", a)
+		out, isErr := f.call(alice, "lint_finding", map[string]any{"engagement": "acme", "finding": "F-001", "all": true})
 		f.s.Store.WaitChecks()
 		if isErr || cnt.n.Load() != want || strings.Contains(out, "plain") {
-			t.Fatalf("%s: %d questions, want %d: %s", where, cnt.n.Load(), want, out)
+			t.Fatalf("%s: %d questions, want %d: %s", when, cnt.n.Load(), want, out)
 		}
 	}
-	srv := newFx(t)
-	cnt := withAIRule(t, srv)
-	lint(srv, cnt, "the server, AI on", 1)
-	if err := srv.s.Store.SetEngagementAI("acme", false, dora); err != nil {
+	lint("AI on", 1)
+	if err := f.s.Store.SetEngagementAI("acme", false, dora); err != nil {
 		t.Fatal(err)
 	}
-	lint(srv, cnt, "the server, AI off", 1)
-	if err := srv.s.Store.SetEngagementAI("acme", true, dora); err != nil {
+	lint("AI off", 1)
+	if err := f.s.Store.SetEngagementAI("acme", true, dora); err != nil {
 		t.Fatal(err)
 	}
-	lint(srv, cnt, "the server, AI on again", 2)
-
-	c := cloneOf(t, newFx(t))
-	cnt = withAIRule(t, c)
-	if c.s.Store.DB() != nil {
-		t.Fatal("the clone has a database")
-	}
-	lint(c, cnt, "the clone, AI on", 1)
-	p := filepath.Join(c.dir, "engagements", "acme", "engagement.yaml")
-	on, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(strings.TrimRight(string(on), "\n")+"\nai: off\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	lint(c, cnt, "the clone, AI off", 1)
-	if err := os.WriteFile(p, on, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	lint(c, cnt, "the clone, AI on again", 2)
-}
-
-// yars mcp on a clone has no database, so no queue and no archive: all=true
-// runs every rule inside the call, as before.
-func TestMCPLintAllLocal(t *testing.T) {
-	f := newFx(t)
-	c := cloneOf(t, f)
-	marker := withScriptRule(t, c)
-	out := c.ok(alice, "lint_finding", map[string]any{"engagement": "acme", "finding": "F-001", "all": true})
-	if !strings.Contains(out, "script says hi") || !strings.Contains(out, "no-sql") || scriptRuns(marker) != 1 {
-		t.Fatalf("local all=true: %s (%d script runs)", out, scriptRuns(marker))
-	}
+	lint("AI on again", 2)
 }

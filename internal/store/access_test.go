@@ -58,7 +58,7 @@ func TestVisibility(t *testing.T) {
 	if len(l) != 2 || l[0].Action != "eng.member.remove" || l[0].Actor != "ann" || l[1].Action != "eng.member.add" || l[1].Target != eng {
 		t.Fatalf("audit %+v", l)
 	}
-	// without a database (a local clone) everything is visible
+	// without a database everything is visible
 	nodb := New(s.repo, config.Default(), nil)
 	if !nodb.CanSee(uAlice, eng) {
 		t.Fatal("clone hides engagements")

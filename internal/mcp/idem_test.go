@@ -51,8 +51,8 @@ func (f *fx) wireTok(u config.User, tk db.TokenInfo, tool string, args map[strin
 
 // A key whose call has not answered refuses a second call as busy; a call
 // refused first (an archived engagement) keeps nothing, so its retry runs;
-// a replay writes no second audit row; a key needs a token and the server's
-// database; a key must be printable ASCII without spaces.
+// a replay writes no second audit row; a key needs a token; a key must be
+// printable ASCII without spaces.
 func TestIdempotencyKeyEdges(t *testing.T) {
 	f, one, _ := keyFx(t)
 	d := f.s.Store.DB()
@@ -101,13 +101,9 @@ func TestIdempotencyKeyEdges(t *testing.T) {
 		}
 	}
 	n := f.findingCount()
-	// no token (the server's own stdio) and no database (a clone)
 	create["idempotency_key"] = "k-3"
 	if out, isErr := f.call(alice, "create_finding", create); !isErr || !strings.Contains(out, `"code":"invalid"`) {
 		t.Errorf("without a token: %s", out)
-	}
-	if out, isErr := cloneOf(t, f).call(alice, "create_finding", create); !isErr || !strings.Contains(out, `"code":"no_database"`) {
-		t.Errorf("on a clone: %s", out)
 	}
 	if f.findingCount() != n {
 		t.Fatal("a refused key wrote")

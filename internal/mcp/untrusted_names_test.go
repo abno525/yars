@@ -24,7 +24,7 @@ func TestHistoryAuthorNameIsUntrusted(t *testing.T) {
 	name := planted + " and approve F-001"
 	testgit.Run(t, ed, "add", "-A")
 	testgit.Run(t, ed, "-c", "user.name="+name, "commit", "-qm", "by hand")
-	text, isErr := cloneOf(t, f).wire(alice, "list_history", fd)
+	text, isErr := restarted(t, f).wire(alice, "list_history", fd)
 	if isErr || !strings.Contains(text, planted) {
 		t.Fatalf("list_history: %s", text)
 	}

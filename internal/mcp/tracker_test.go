@@ -72,9 +72,6 @@ func TestReadFindingTrackerUntrusted(t *testing.T) {
 		if strings.Count(out, evil) != 1 || !strings.Contains(out, `"untrusted":{"status":"`+evil+`"}`) {
 			t.Errorf("%s: the status is not under untrusted alone:\n%s", c.what, out)
 		}
-		if l := read("a clone", cloneOf(t, f).ok(u, "read_finding", f001())); len(l) != 0 {
-			t.Errorf("a clone: %+v", l)
-		}
 		if c.what == "simple" {
 			continue
 		}

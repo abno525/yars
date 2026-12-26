@@ -19,7 +19,7 @@ const lintWait = 90 * time.Second
 // lintPoll is how often the wait looks at the run.
 const lintPoll = 100 * time.Millisecond
 
-// lintByCheck is lint_finding all=true on the server: every rule runs as a
+// lintByCheck is lint_finding all=true: every rule runs as a
 // check run of the finding (Store.StartCheck: as u, in the queue's order,
 // refused on an archived engagement or while a fix runs; a run already under
 // way is joined), and the answer is that run's results in lint_finding's

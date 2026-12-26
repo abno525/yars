@@ -50,7 +50,7 @@ A template's sections, Details rows and CVSS reasons can have these placeholders
 | `{{engagement}}` | the engagement's name |
 | `{{title}}` | the new finding's title |
 
-The host and the URL you type are also the finding's first affected asset. `yars new` takes them as `--host` and `--url`, and `create_finding` over MCP as `host` and `url`.
+The host and the URL you type are also the finding's first affected asset. `create_finding` over MCP takes them as `host` and `url`.
 
 A placeholder without a value stays in the text. Replace it there before you submit the finding: Submit names each one with its place, such as `fill {{host}} in Impact`. The same holds for Approve, and for Complete in the simple workflow. Merge into asks for those in the sections, which it copies. A section or a Details row that the configuration does not name reads `a section` or `a details row`. The finding's page shows such a row under **Other**, and only a push can change it.
 

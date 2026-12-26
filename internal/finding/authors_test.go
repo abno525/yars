@@ -154,7 +154,6 @@ var authorAlone = []struct{ folder, line, why string }{
 	{"internal/index", `(q.Author == "" || r.IsAuthor(q.Author)) && (q.Finder == "" || r.Meta.IsFinder(q.Finder)) && (text == "" || strings.Contains(r.hay, text))`, "a filter that is not set"},
 	{"internal/web", `if !ok && d != nil && row.Author != "" {`, "whose key a send uses"},
 	{"internal/history", `if bm.Author != am.Author {`, "the key changed"},
-	{"internal/policy", `if who := reserved[num]; who != u.Username && who != n.Author {`, "who has the number reserved"},
 	{"internal/policy", `case u.Username != was.Author && !manager(u): // not IsAuthor: a co-author does not choose`, "only the author chooses the co-authors"},
 	{"internal/policy", `if n.Author != u.Username {`, "who pushes a new finding"},
 	{"internal/policy", `ps = append(ps, problem{"author must be you (" + u.Username + ")", !ok || was.Author == n.Author})`, "who pushes a new finding"},

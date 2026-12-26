@@ -298,8 +298,7 @@ func (d *DB) DeleteUser(name string) error {
 //
 // What the account was still to do goes with it: its reviewer rows without
 // a sign-off on drafts and on findings in verification (it can no longer
-// review them), the finding numbers it had reserved, and the threads it
-// hid. What it did stays under its name,
+// review them), and the threads it hid. What it did stays under its name,
 // which no account gets again: its sign-offs, its place on the reviewer
 // list of a complete, reported or withdrawn finding, chat, dismissals,
 // board messages, check runs and the audit log. Every engagement that lost
@@ -335,9 +334,6 @@ func (d *DB) DeleteUserReport(name string, line ...Line) (Deleted, error) {
 		}
 		// a view setting of the account alone: no counter moves for it
 		if _, err := tx.Exec("DELETE FROM chat_hidden WHERE username = ?", name); err != nil {
-			return err
-		}
-		if _, err := tx.Exec("DELETE FROM id_reservations WHERE username = ?", name); err != nil {
 			return err
 		}
 		// the reviews it was still to do. A finding without a state row is a

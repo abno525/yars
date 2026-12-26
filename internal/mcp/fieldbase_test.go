@@ -203,41 +203,6 @@ func TestMCPArchivedStoredResult(t *testing.T) {
 	}
 }
 
-// On a clone the result is the file's: it is read, has its base and is set by
-// a commit. The push decides whether the finding may have one.
-func TestCloneRetestResult(t *testing.T) {
-	f := stateFx(t, "complete")
-	if err := f.s.Store.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{"F-001-sql-injection"}, "", dora); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.Store.SetRetestResult("rt", "F-001-sql-injection", "not_fixed", dora); err != nil {
-		t.Fatal(err)
-	}
-	c := cloneOf(t, f)
-	if read, listed := resultsOf(t, c, alice, "rt"); read != "not_fixed" || listed != "not_fixed" {
-		t.Fatalf("read_finding %q, list_findings %q", read, listed)
-	}
-	bases, set := fieldFx(t, c, "rt")
-	read, _ := bases(alice)
-	old := read["retest_result"]
-	if old == "" {
-		t.Fatalf("no base in field_bases: %v", read)
-	}
-	m, isErr := set(alice, "retest_result", "fixed", old)
-	if isErr {
-		t.Fatalf("with the current base: %v", m)
-	}
-	if got := testgit.Run(t, filepath.Join(f.dir, "engagements", "rt"), "log", "-1", "--format=%an|%s"); got != "alice|F-001: retest result Fixed" {
-		t.Fatalf("commit %q", got)
-	}
-	if m, isErr := set(alice, "retest_result", "risk_accepted", old); !isErr || m["code"] != "conflict" {
-		t.Fatalf("with the base of before: %v", m)
-	}
-	if read, listed := resultsOf(t, c, alice, "rt"); read != "fixed" || listed != "fixed" {
-		t.Fatalf("after: read_finding %q, list_findings %q", read, listed)
-	}
-}
-
 // A retest_result that is none of the results is another person's text: it is
 // in read_finding's answer only as part of the file, under untrusted.
 func TestReadFindingUnknownRetestResult(t *testing.T) {
@@ -259,35 +224,23 @@ func TestReadFindingUnknownRetestResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	testgit.Run(t, filepath.Dir(p), "commit", "-qam", "by hand")
-	for name, s := range map[string]*fx{"server": f, "clone": cloneOf(t, f)} {
-		a := map[string]any{"engagement": "acme", "finding": "F-001"}
-		if got := s.ok(alice, "read_finding", a); strings.Contains(got, text) {
-			t.Errorf("%s: the text is in the answer:\n%s", name, got)
-		}
-		a["raw"] = true
-		sent, _ := s.wire(alice, "read_finding", a)
-		m := object(t, "read_finding", sent)
-		theirs, _ := m["untrusted"].(map[string]any)
-		if md, _ := theirs["finding_md"].(string); !strings.Contains(md, text) {
-			t.Errorf("%s: finding_md without the text", name)
-		}
-		delete(m, "untrusted")
-		if rest, _ := json.Marshal(m); strings.Contains(string(rest), text) {
-			t.Errorf("%s: the text is outside untrusted:\n%s", name, rest)
-		}
-		if read, listed := resultsOf(t, s, alice, "acme"); read != "" || listed != "" {
-			t.Errorf("%s: read_finding %q, list_findings %q", name, read, listed)
-		}
+	a := map[string]any{"engagement": "acme", "finding": "F-001"}
+	if got := f.ok(alice, "read_finding", a); strings.Contains(got, text) {
+		t.Errorf("the text is in the answer:\n%s", got)
 	}
-}
-
-// The descriptions say what a clone knows of a retest.
-func TestCloneRetestText(t *testing.T) {
-	const want = "retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only."
-	for _, d := range []string{toolByName["read_finding"].desc, toolByName["read_finding"].simple.desc} {
-		if !strings.Contains(d, want) {
-			t.Errorf("no %q in:\n%s", want, d)
-		}
+	a["raw"] = true
+	sent, _ := f.wire(alice, "read_finding", a)
+	m := object(t, "read_finding", sent)
+	theirs, _ := m["untrusted"].(map[string]any)
+	if md, _ := theirs["finding_md"].(string); !strings.Contains(md, text) {
+		t.Error("finding_md without the text")
+	}
+	delete(m, "untrusted")
+	if rest, _ := json.Marshal(m); strings.Contains(string(rest), text) {
+		t.Errorf("the text is outside untrusted:\n%s", rest)
+	}
+	if read, listed := resultsOf(t, f, alice, "acme"); read != "" || listed != "" {
+		t.Errorf("read_finding %q, list_findings %q", read, listed)
 	}
 }
 

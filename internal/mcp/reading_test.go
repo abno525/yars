@@ -14,9 +14,6 @@ import (
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
-	"github.com/abno525/yars/internal/gitrepo"
-	"github.com/abno525/yars/internal/index"
-	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -187,21 +184,9 @@ func stateFx(t *testing.T, state string) *fx {
 	return f
 }
 
-// cloneOf is a server on f's folder without the database (yars mcp on a
-// clone).
-func cloneOf(t *testing.T, f *fx) *fx {
-	t.Helper()
-	r, err := gitrepo.Open(f.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st := store.New(r, config.Default(), nil)
-	return &fx{t: t, dir: f.dir, s: &Server{Store: st, Index: index.New(st, r), Cfg: config.Default()}}
-}
-
 // matchMode is how a state is looked at: as it is, with style rules (an
-// error on the title, a warning on Impact; Require Check on), archived,
-// through a token, or on a clone.
+// error on the title, a warning on Impact; Require Check on), archived, or
+// through a token.
 type matchMode struct {
 	name string
 	prep func(t *testing.T, f *fx) *fx
@@ -220,7 +205,6 @@ var matchModes = []matchMode{
 	{name: "read token", prep: func(_ *testing.T, f *fx) *fx { return f }, tok: &db.TokenInfo{Kind: db.TokenMCP, Scopes: []string{db.ScopeRead}}},
 	{name: "status token", prep: func(_ *testing.T, f *fx) *fx { return f }, tok: &db.TokenInfo{Kind: db.TokenMCP, Scopes: []string{"status"}}},
 	{name: "sign-off token", prep: func(_ *testing.T, f *fx) *fx { return f }, tok: &db.TokenInfo{Kind: db.TokenMCP, Scopes: []string{"submit", "sign_off"}}},
-	{name: "clone", prep: cloneOf},
 }
 
 // Review focus 3: each action read_finding lists as enabled goes through
@@ -278,44 +262,6 @@ func TestAllowedActionsMatchTransition(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-// On a clone the chat is the server's: read_chat says so instead of an
-// empty list; list_attachments leaves out whether an earlier version is in
-// the history (the server's database knows it).
-func TestReadingToolsOnClone(t *testing.T) {
-	f := newFx(t)
-	if _, err := f.s.Store.AddAttachment("acme", "F-001-sql-injection", "notes.txt", []byte("hello"), alice); err != nil {
-		t.Fatal(err)
-	}
-	c := cloneOf(t, f)
-	text, isErr := c.call(alice, "read_chat", map[string]any{"engagement": "acme", "finding": "F-001"})
-	if !isErr || object(t, "read_chat", text)["code"] != "no_database" {
-		t.Fatalf("read_chat on a clone: %s", text)
-	}
-	text = c.ok(alice, "list_attachments", map[string]any{"engagement": "acme", "finding": "F-001"})
-	if strings.Contains(text, "earlier_version_in_history") || !strings.Contains(text, "notes.txt") {
-		t.Fatalf("list_attachments on a clone: %s", text)
-	}
-}
-
-// On a clone a commit made outside yars mcp (a pull, a hand commit) shows
-// in list_history at once.
-func TestListHistoryOnCloneSeesOutsideCommits(t *testing.T) {
-	f := newFx(t)
-	c := cloneOf(t, f)
-	a := map[string]any{"engagement": "acme", "finding": "F-001"}
-	var before, after []any
-	itemsOf(t, c.ok(alice, "list_history", a), &before)
-	ed := filepath.Join(f.dir, "engagements", "acme")
-	p := filepath.Join(ed, "findings", "F-001-sql-injection", "finding.md")
-	b, _ := os.ReadFile(p)
-	os.WriteFile(p, append(b, []byte("\nmore\n")...), 0o644)
-	commitIn(t, ed, "by hand")
-	itemsOf(t, c.ok(alice, "list_history", a), &after)
-	if len(after) != len(before)+1 {
-		t.Fatalf("%d versions, then %d", len(before), len(after))
 	}
 }
 
@@ -393,8 +339,8 @@ func TestListHistory(t *testing.T) {
 	}
 }
 
-// mergedFx is a clone's fixture after a pushed merge: alice's edit of Impact
-// on the website and an older one of Description in a clone.
+// mergedFx is a fixture after a merge made by hand: alice's edit of Impact on
+// the website and an older one of Description on another branch.
 func mergedFx(t *testing.T) *fx {
 	t.Helper()
 	f := newFx(t)
@@ -415,7 +361,7 @@ func mergedFx(t *testing.T) *fx {
 		p := filepath.Join(ed, "findings", "F-001-sql-injection", "finding.md")
 		b, err := os.ReadFile(p)
 		if err == nil {
-			err = os.WriteFile(p, []byte(strings.Replace(string(b), "## Description\n", "## Description\n\nFrom the clone.\n", 1)), 0o644)
+			err = os.WriteFile(p, []byte(strings.Replace(string(b), "## Description\n", "## Description\n\nBy hand.\n", 1)), 0o644)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -423,17 +369,17 @@ func mergedFx(t *testing.T) *fx {
 	}
 	git(0, "checkout", "-q", "-b", "side", "HEAD~1")
 	describe()
-	git(time.Minute, "commit", "-qam", "edit in a clone")
+	git(time.Minute, "commit", "-qam", "edit on a branch")
 	git(0, "checkout", "-q", "-")
 	git(0, "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
 	describe()
 	git(2*time.Minute, "commit", "-qam", "merge")
-	return cloneOf(t, f)
+	return restarted(t, f)
 }
 
-// After a pushed merge each version names what its own commit changed, not
-// what the two sides of the merge differ in.
-func TestListHistoryOfAPushedMerge(t *testing.T) {
+// After a merge each version names what its own commit changed, not what the
+// two sides of the merge differ in.
+func TestListHistoryOfAMerge(t *testing.T) {
 	var vs []struct{ Changed []string }
 	text := mergedFx(t).ok(alice, "list_history", f001())
 	itemsOf(t, text, &vs)

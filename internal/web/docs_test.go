@@ -192,7 +192,7 @@ func TestDocsParamRowsWrap(t *testing.T) {
 	css.want(t, ".toolcell .td", "white-space: normal", "overflow-wrap: anywhere")
 }
 
-// A command line (Remote, Local, the git clones) wraps at its spaces, so
+// A command line (Remote, the git clones) wraps at its spaces, so
 // "Bearer" stays whole; a word longer than the line still breaks, as in the
 // other pre-wrapped text (overflow-wrap: anywhere, not word-break: break-all).
 func TestDocsCommandsWrapAtSpaces(t *testing.T) {

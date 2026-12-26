@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -64,6 +63,18 @@ func newFx(t *testing.T) *fx {
 		}
 	}
 	return &fx{t: t, dir: r.Dir, dbPath: dbPath, s: &Server{Store: st, Index: index.New(st, r), Cfg: cfg, Users: func() []config.User { return users }}}
+}
+
+// restarted is f's server started again on its folder and its database: it
+// reads the commits made there by hand meanwhile.
+func restarted(t *testing.T, f *fx) *fx {
+	t.Helper()
+	r, err := gitrepo.Open(f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(r, f.s.Cfg, f.s.Store.DB())
+	return &fx{t: t, dir: f.dir, dbPath: f.dbPath, s: &Server{Store: st, Index: index.New(st, r), Cfg: f.s.Cfg, Users: f.s.Users}}
 }
 
 // acme is the arguments of a call on acme: acme("k", "v", …).
@@ -859,21 +870,6 @@ func TestMCPHTTPCall(t *testing.T) {
 	}
 	if c, _ := post(t, srv.URL, tok, `{"jsonrpc":"2.0","id":1,"method":"ping","params":"`+strings.Repeat("x", 3<<20)+`"}`); c != 413 {
 		t.Fatalf("huge body: %d", c)
-	}
-}
-
-func TestServeStdio(t *testing.T) {
-	f := newFx(t)
-	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}` + "\n" +
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" +
-		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}` + "\n")
-	var out bytes.Buffer
-	if err := f.s.ServeStdio(context.Background(), alice, in, &out); err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 2 || !strings.Contains(lines[0], `"id":1`) || !strings.Contains(lines[1], "list_findings") {
-		t.Fatalf("stdio output:\n%s", out.String())
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 
 // slowPost sends a git request whose body is held back until the server has let
 // the request in and change is made: the answer's code and text.
-func (e *lintEnv) slowPost(t *testing.T, path, pw, body string, change func() error) (int, string) {
+func (e *gitEnv) slowPost(t *testing.T, path, pw, body string, change func() error) (int, string) {
 	t.Helper()
 	in := make(chan struct{}, 8)
 	see := e.st.CanSee
@@ -58,24 +58,24 @@ func TestAccessAskedAgainAfterTheBody(t *testing.T) {
 	for name, c := range map[string]struct {
 		path   string
 		token  bool
-		change func(e *lintEnv) error
+		change func(e *gitEnv) error
 		code   int
 		want   string
 	}{
-		"nothing changed":         {fetch, false, func(*lintEnv) error { return nil }, 200, "refs/heads/main"},
-		"nothing changed, token":  {fetch, true, func(*lintEnv) error { return nil }, 200, "refs/heads/main"},
-		"a push, nothing changed": {push, false, func(*lintEnv) error { return nil }, 200, ""},
-		"off the team":            {fetch, false, func(e *lintEnv) error { return e.d.RemoveMember("acme", "alice") }, 404, NoEngagement},
-		"disabled":                {fetch, false, func(e *lintEnv) error { return e.d.SetDisabled("alice", true) }, 401, ""},
-		"disabled, token":         {fetch, true, func(e *lintEnv) error { return e.d.SetDisabled("alice", true) }, 401, ""},
-		"token revoked":           {fetch, true, func(e *lintEnv) error { return e.gs.Tokens.Revoke("alice", "alice") }, 401, ""},
-		"password changed":        {fetch, false, func(e *lintEnv) error { return e.d.SetPassword("alice", testHash(t, "other")) }, 401, ""},
-		"two-factor required":     {fetch, false, func(e *lintEnv) error { return e.d.SetSetting(db.RequireTwoFactorKey, "all") }, 403, auth.ErrSetUpTwoFactor.Error()},
-		"a push, off the team":    {push, false, func(e *lintEnv) error { return e.d.RemoveMember("acme", "alice") }, 404, NoEngagement},
-		"a push, disabled":        {push, false, func(e *lintEnv) error { return e.d.SetDisabled("alice", true) }, 401, ""},
+		"nothing changed":         {fetch, false, func(*gitEnv) error { return nil }, 200, "refs/heads/main"},
+		"nothing changed, token":  {fetch, true, func(*gitEnv) error { return nil }, 200, "refs/heads/main"},
+		"a push, nothing changed": {push, false, func(*gitEnv) error { return nil }, 200, ""},
+		"off the team":            {fetch, false, func(e *gitEnv) error { return e.d.RemoveMember("acme", "alice") }, 404, notThere},
+		"disabled":                {fetch, false, func(e *gitEnv) error { return e.d.SetDisabled("alice", true) }, 401, ""},
+		"disabled, token":         {fetch, true, func(e *gitEnv) error { return e.d.SetDisabled("alice", true) }, 401, ""},
+		"token revoked":           {fetch, true, func(e *gitEnv) error { return e.gs.Tokens.Revoke("alice", "alice") }, 401, ""},
+		"password changed":        {fetch, false, func(e *gitEnv) error { return e.d.SetPassword("alice", testHash(t, "other")) }, 401, ""},
+		"two-factor required":     {fetch, false, func(e *gitEnv) error { return e.d.SetSetting(db.RequireTwoFactorKey, "all") }, 403, auth.ErrSetUpTwoFactor.Error()},
+		"a push, off the team":    {push, false, func(e *gitEnv) error { return e.d.RemoveMember("acme", "alice") }, 404, notThere},
+		"a push, disabled":        {push, false, func(e *gitEnv) error { return e.d.SetDisabled("alice", true) }, 401, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			e := setupLint(t)
+			e := setupEnv(t)
 			e.gs.NeedsTwoFactor = func(u config.User) bool {
 				need, err := e.st.NeedsTwoFactor(u)
 				return need || err != nil
@@ -98,7 +98,7 @@ func TestAccessAskedAgainAfterTheBody(t *testing.T) {
 // A fetch of the main repository that began while its account saw every
 // engagement is not answered from it once the account does not.
 func TestMainRepositoryAskedAgainAfterTheBody(t *testing.T) {
-	e := setupLint(t)
+	e := setupEnv(t)
 	var hidden atomic.Bool
 	view, err := gitrepo.Init(t.TempDir())
 	if err != nil {

@@ -248,45 +248,6 @@ func TestRoleRefusedSimple(t *testing.T) {
 	}
 }
 
-// yars mcp on a clone of a simple-workflow folder serves as a director: an
-// explicit --role other than director is refused; without one (the
-// standard default, pentester, is no choice) the account is a director.
-func TestMCPRoleSimple(t *testing.T) {
-	dir := initSimple(t)
-	hello := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n"
-	var out bytes.Buffer
-	if err := runMCP([]string{"--data", dir, "--user", "ben", "--role", "reviewer"}, strings.NewReader(hello), &out); err == nil || err.Error() != "the simple workflow has no roles" {
-		t.Fatalf("--role reviewer: %v", err)
-	}
-	for _, args := range [][]string{{"--data", dir, "--user", "ben"}, {"--data", dir, "--user", "ben", "--role", "director"}} {
-		out.Reset()
-		if err := runMCP(args, strings.NewReader(hello), &out); err != nil || !strings.Contains(out.String(), `"serverInfo"`) {
-			t.Fatalf("%v: %v %s", args, err, out.String())
-		}
-	}
-	simple := config.Default()
-	simple.Workflow = config.WorkflowSimple
-	for _, c := range []struct {
-		cfg   config.Config
-		given bool
-		role  string
-		want  string
-	}{
-		{simple, false, "pentester", "director"},
-		{simple, true, "director", "director"},
-		{config.Default(), false, "pentester", "pentester"},
-		{config.Default(), true, "reviewer", "reviewer"},
-	} {
-		u, err := mcpUser(c.cfg, c.given, config.User{Username: "ben", Role: c.role, Email: "b@x"})
-		if err != nil || u.Role != c.want || u.Username != "ben" || u.Email != "b@x" {
-			t.Errorf("%s, --role %s given %v: %+v %v", c.cfg.Workflow, c.role, c.given, u, err)
-		}
-	}
-	if _, err := mcpUser(simple, true, config.User{Username: "ben", Role: "pentester"}); err == nil {
-		t.Error("simple, --role pentester accepted")
-	}
-}
-
 // yars seed --simple builds a data folder of the simple workflow that
 // starts (config.yaml and the database agree), with two directors and the
 // simple workflow's states only.

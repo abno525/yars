@@ -144,13 +144,13 @@ func TestOtherPeoplesTextIsUnderUntrusted(t *testing.T) {
 		}
 		kept[c.tool] = clean(c.tool, text)
 	}
-	// a commit made by hand, with a subject of the pusher's choice
+	// a commit made by hand, with a subject somebody chose
 	ed := filepath.Join(f.dir, "engagements", "acme")
 	p := filepath.Join(ed, "findings", "F-001-sql-injection", "finding.md")
 	b, _ := os.ReadFile(p)
 	os.WriteFile(p, append(b, []byte("\nmore\n")...), 0o644)
 	commitIn(t, ed, planted)
-	text, isErr := cloneOf(t, f).wire(alice, "list_history", fd)
+	text, isErr := restarted(t, f).wire(alice, "list_history", fd)
 	if isErr {
 		t.Fatalf("list_history: %s", text)
 	}

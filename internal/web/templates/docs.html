@@ -42,10 +42,6 @@
     <span class="flabel">Remote</span>
     <div class="codeline"><code id="mcp-remote">claude mcp add --transport http yars {{.MCPURL}} --header "Authorization: Bearer yars_…"</code><button type="button" class="btn save sm w96" data-copy="mcp-remote">Copy</button></div>
   </div>
-  <div class="dkv flush top">
-    <span class="flabel">Local · stdio</span>
-    <div class="codeline"><code id="mcp-local">yars mcp --data . --user {{.User}}</code><button type="button" class="btn save sm w96" data-copy="mcp-local">Copy</button></div>
-  </div>
   <div class="dkv flush">
     <span class="flabel">Tokens</span>
     <span class="keyrow"><span class="{{if .Tokens}}qcnt{{else}}qcnt zero{{end}}">{{.Tokens}}</span><a class="strong" href="/settings#tokens">Manage tokens</a></span>
@@ -55,7 +51,7 @@
 <section class="panel compact">
   <div class="panelhead"><h2>Tools <span class="{{if .Tools}}qcnt{{else}}qcnt zero{{end}}">{{len .Tools}}</span></h2><span class="mono">tools/list</span></div>
   <table class="table stable tooltable flush">
-    <thead><tr><th class="c-tool">Tool</th><th class="c-scope">Token action</th><th>Parameters</th><th class="c-scope">Runs on</th></tr></thead>
+    <thead><tr><th class="c-tool">Tool</th><th class="c-scope">Token action</th><th>Parameters</th></tr></thead>
     <tbody>
       {{range .Tools}}
       <tr>
@@ -68,7 +64,6 @@
           </div>
           {{else}}<span class="muted">—</span>{{end}}
         </td>
-        <td class="topcell">{{if .ServerOnly}}<span class="tag runs-server">Server only</span>{{else}}<span class="tag runs-both">Local + server</span>{{end}}</td>
       </tr>
       {{end}}
     </tbody>

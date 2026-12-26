@@ -5,8 +5,7 @@
 // Flags come before the other arguments. Without --data, a command works
 // on $YARS_DATA, else the folder set with yars use (data: in
 // $XDG_CONFIG_HOME/yars/config.yaml, or ~/.config/yars/config.yaml), else
-// the current folder. seed and restore always need --data; the --data of mcp
-// and new is a local clone (default: the current folder).
+// the current folder. seed and restore always need --data.
 package main
 
 import (
@@ -38,17 +37,17 @@ func untilStopped() (ctx context.Context, done func()) {
 	return ctx, stop
 }
 
-// termLogger is the logger of a command run at a terminal (export, lint,
-// mcp): what the store and the rules would write to the service log of yars
-// serve (a finding or an engagement skipped because it does not read) goes
-// to stderr as text, warnings and errors only. The command's own answers
-// stay plain lines on stdout and stderr.
+// termLogger is the logger of a command run at a terminal (export, lint):
+// what the store and the rules would write to the service log of yars serve
+// (a finding or an engagement skipped because it does not read) goes to
+// stderr as text, warnings and errors only. The command's own answers stay
+// plain lines on stdout and stderr.
 func termLogger() *slog.Logger { return logs.New(os.Stderr, logs.Text, slog.LevelWarn) }
 
 // The usage lines of the commands that answer -h without a flag set.
 const (
 	tokenUsage   = "usage: yars token add|list|revoke --data <dir> [<user>]"
-	hookUsage    = "usage: yars hook pre-receive --data <dir> | yars hook install [--data <clone>]"
+	hookUsage    = "usage: yars hook pre-receive --data <dir>"
 	useUsage     = "usage: yars use [<dir>]"
 	versionUsage = "usage: yars version"
 )
@@ -82,13 +81,9 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (--work: an existing folder for the working copies; default: beside --out, or in the data folder when backups are encrypted)
   yars restore --from <file.zip> [--backup-key <file>] --data <new dir>   (--backup-key: the key file of an encrypted backup)
   yars keygen --out <file>   (make a backup key, on your own machine: the file opens the backups encrypted to it; prints its public key)
+  yars hook pre-receive --data <dir>   (git runs it at a push)
   yars lint --data <dir> [--all] [eng[/finding]]
-  yars lint --staged [--all] [--warn-only] [--data <engagement clone>]   (the server checks what is being committed, with --all also by scripts and AI rules; exit 1: errors, 3: not checked)
-  yars hook install [--data <clone>]   (a pre-commit hook in every engagement of the clone)
-  yars new [--data <engagement clone>] [--template <slug> [--host <host>] [--url <url>]] [--id F-014] "<title>"   (a new finding's file, under a number the server reserves for you; --id: under this one, without the server; exit 1: refused, 3: not asked)
-  yars new [--data <engagement clone>] --count 5   (reserve numbers only)
   yars export --data <dir> --exporter <id> [--out <file>] [--force] [--mark --as <user>] <eng> [<finding>…]   (--force: replace the file; --mark: set the findings reported, as this account)
-  yars mcp --data <clone> --user <name>
   yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' password)
 `
 
@@ -98,16 +93,14 @@ var errUsage = errors.New("wrong arguments; see yars help")
 
 // serverSide reports whether a command (args: its name and what follows)
 // works on the server's data folder, where everything it and its git child
-// processes write is the service user's alone (privateUmask). The commands
-// of a user's own clone (mcp, lint, new, hook install, use) keep the user's umask.
+// processes write is the service user's alone (privateUmask). The others
+// (lint, use, keygen) keep the umask of who runs them.
 func serverSide(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
 	switch args[0] {
-	case "hook":
-		return len(args) > 1 && args[1] == "pre-receive"
-	case "init", "serve", "useradd", "passwd", "role", "userdel", "admin", "unlock", "2fa", "token",
+	case "hook", "init", "serve", "useradd", "passwd", "role", "userdel", "admin", "unlock", "2fa", "token",
 		"users", "disable", "enable", "migrate", "backup", "restore", "seed", "export":
 		return true
 	}
@@ -191,22 +184,14 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		code, err = cmdCheck(rest, out)
 	case "export":
 		code, err = cmdExport(rest, out)
-	case "mcp":
-		err = runMCP(rest, in, out)
 	case "token":
 		code, err = cmdToken(rest, out)
 	case "hook":
-		if len(rest) > 0 && rest[0] == "install" {
-			err = cmdHookInstall(rest[1:], out)
-			break
-		}
 		code = cmdHook(rest, in, errOut)
 	case "seed":
 		err = cmdSeed(rest, out)
 	case "lint":
 		code, err = cmdLint(rest, out)
-	case "new":
-		code, err = cmdNew(rest, out)
 	default:
 		// the word is the caller's text: quoted, so it cannot write to the terminal
 		fmt.Fprintf(errOut, "yars: unknown command %q\n", name)

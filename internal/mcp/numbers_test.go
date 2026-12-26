@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"strings"
@@ -78,14 +77,10 @@ func TestPagingTakesNumbers(t *testing.T) {
 	if len(notes) != 1 || notes[0].ID != ids[1] || object(t, "notes", text)["next"] != fmt.Sprint(ids[1]) {
 		t.Fatalf("list_notifications with numbers: %s", text)
 	}
-	// over stdio, as a client writes it
-	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_findings","arguments":{"engagement":"acme","limit":7,"cursor":7}}}` + "\n")
-	var out bytes.Buffer
-	if err := f.s.ServeStdio(context.Background(), alice, in, &out); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out.String(), "isError") || strings.Count(out.String(), `\"dir\"`) != 3 {
-		t.Fatalf("stdio: %.400s", out.String())
+	// as a client writes it
+	out := string(f.s.Handle(context.Background(), alice, []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_findings","arguments":{"engagement":"acme","limit":7,"cursor":7}}}`)))
+	if strings.Contains(out, "isError") || strings.Count(out, `\"dir\"`) != 3 {
+		t.Fatalf("as sent: %.400s", out)
 	}
 	// what tools/list and the catalogue say
 	props := listedTools(f)["list_findings"]["inputSchema"].(map[string]any)["properties"].(map[string]any)

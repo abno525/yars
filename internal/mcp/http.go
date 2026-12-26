@@ -61,7 +61,7 @@ func withConn(ctx context.Context, w http.ResponseWriter) context.Context {
 
 // longWait lifts the write deadline of a call that can take longer than the
 // server gives one, such as a move that waits for a push and copies the
-// evidence; answer then gives the answer a minute. Over stdio there is none.
+// evidence; answer then gives the answer a minute.
 func longWait(ctx context.Context) (answer func()) {
 	rc, ok := ctx.Value(connKey{}).(*http.ResponseController)
 	if !ok {

@@ -38,7 +38,7 @@ func TestSectionsOf(t *testing.T) {
 			t.Errorf("%s %s: %q %v", id[0], id[1], secs, err)
 		}
 	}
-	s.db = nil // a local clone
+	s.db = nil
 	if secs, err := s.SectionsOf(eng, f.Dir); err != nil || impact(secs) != "Full DB read." {
 		t.Fatalf("without a database: %q %v", secs, err)
 	}

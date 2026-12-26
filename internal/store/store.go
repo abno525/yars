@@ -37,9 +37,9 @@ var (
 	ErrInvalidBody = errors.New("invalid section body")
 	// ErrInvalidValue marks a rejected front-matter value (CVSS vector, severity).
 	ErrInvalidValue = errors.New("invalid value")
-	// ErrNoDB: workflow and chat need the YARS database, which only the server
-	// has (a local clone holds content only).
-	ErrNoDB = errors.New("workflow state and chat are kept on the YARS server; use its web UI or its /mcp endpoint")
+	// ErrNoDB: workflow and chat need the YARS database, which a copy of the
+	// files alone does not have.
+	ErrNoDB = errors.New("workflow state and chat are in the database, and this data folder has none")
 	// ErrUnreadable marks a finding file that does not parse (an
 	// *UnreadableError says which and why).
 	ErrUnreadable = errors.New("cannot be read")
@@ -115,9 +115,6 @@ type FindingRef struct {
 	Hash     string
 	Full     string
 	Modified time.Time
-	// LocalNumber: the finding was just made in a clone under a number the
-	// server did not give, which somebody else may take too
-	LocalNumber bool
 }
 
 // Store is the data repo and its database.
@@ -139,7 +136,7 @@ type FindingRef struct {
 // other lock is taken last, by its own type's methods only.
 type Store struct {
 	repo    *gitrepo.Repo
-	db      *db.DB // nil on a local clone: content only
+	db      *db.DB // nil: content only
 	root    *os.Root
 	rootErr error
 
@@ -160,12 +157,6 @@ type Store struct {
 	// Linter, when set, runs the style rules; error-level violations block
 	// submit and approve (unless dismissed).
 	Linter Linter
-
-	// NumberFrom, when set (yars mcp on a clone), asks the server for a
-	// finding number of eng. An error: the next free one of the clone is
-	// taken. A store with a database never asks. Set it before the first
-	// request.
-	NumberFrom func(eng string) (int, error)
 
 	// Logger takes the store's log lines; nil writes none. yars serve sets
 	// it before the first request.
@@ -212,7 +203,7 @@ func New(r *gitrepo.Repo, cfg config.Config, d *db.DB) *Store {
 // index, which is built on the store, logs through it too.
 func (s *Store) Log() *slog.Logger { return logs.Or(s.Logger) }
 
-// DB is the database (nil on a local clone).
+// DB is the database (nil for a store of content only).
 func (s *Store) DB() *db.DB { return s.db }
 
 // Config is the current configuration (Admin › Structure can replace it).

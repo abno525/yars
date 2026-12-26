@@ -204,7 +204,6 @@ func TestErrorCodes(t *testing.T) {
 		{fmt.Errorf("edit: %w", store.ErrConflict), "conflict"},
 		{store.ErrNotFound, "not_found"},
 		{store.ErrArchived, "archived"},
-		{store.ErrNoDB, "no_database"},
 		{store.ErrBusy, "busy"},
 		{fmt.Errorf("%w: bad", store.ErrInvalidValue), "invalid"},
 		{fmt.Errorf("%w: x", store.ErrInvalidBody), "invalid"},

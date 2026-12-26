@@ -176,14 +176,13 @@ func TestUpdateCoverageAccess(t *testing.T) {
 	}
 }
 
-// update_coverage works on a clone, and in the simple workflow.
-func TestUpdateCoverageOnCloneAndSimple(t *testing.T) {
-	for name, f := range map[string]*fx{"clone": cloneOf(t, newFx(t)), "simple": newSimpleFx(t)} {
-		u := f.member()
-		f.ok(u, "update_coverage", setTests(`[{"test":"WSTG-INFO-01","state":"not-applicable"}]`))
-		if got := f.lastCommit(); got != u.Username+"|report: edit coverage of INFO" {
-			t.Errorf("%s: commit %q", name, got)
-		}
-		f.saved(name, store.CoverageRow{Test: "WSTG-INFO-01", State: "not-applicable"})
+// update_coverage works in the simple workflow.
+func TestUpdateCoverageSimple(t *testing.T) {
+	f := newSimpleFx(t)
+	u := f.member()
+	f.ok(u, "update_coverage", setTests(`[{"test":"WSTG-INFO-01","state":"not-applicable"}]`))
+	if got := f.lastCommit(); got != u.Username+"|report: edit coverage of INFO" {
+		t.Errorf("commit %q", got)
 	}
+	f.saved("simple", store.CoverageRow{Test: "WSTG-INFO-01", State: "not-applicable"})
 }

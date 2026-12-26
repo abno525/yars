@@ -15,7 +15,7 @@ import (
 // commandNames are the commands of the dispatch (run). The usage text names
 // each, and none of them is answered as unknown.
 var commandNames = []string{"version", "help", "init", "use", "serve", "status", "users", "useradd", "admin", "disable", "enable", "passwd", "role",
-	"userdel", "unlock", "2fa", "token", "migrate", "backup", "restore", "lint", "new", "hook", "export", "mcp", "seed", "check", "keygen"}
+	"userdel", "unlock", "2fa", "token", "migrate", "backup", "restore", "lint", "hook", "export", "seed", "check", "keygen"}
 
 // keepUmask gives the process its umask back when the test ends: run sets
 // the private one for a server-side command and, as main, never undoes it.
@@ -134,7 +134,7 @@ func TestCommandHelpFlag(t *testing.T) {
 // nothing. Those print their usage line on stdout.
 func TestEveryCommandHelpFlag(t *testing.T) {
 	unchanged := nowhere(t)
-	lines := []string{"token add", "token list", "token revoke", "hook install"}
+	lines := []string{"token add", "token list", "token revoke"}
 	for _, name := range commandNames {
 		if name != "help" {
 			lines = append(lines, name)
@@ -193,7 +193,7 @@ func TestTokenHelpMakesNoDatabase(t *testing.T) {
 func TestEveryNamedCommandIsDispatched(t *testing.T) {
 	unchanged := nowhere(t)
 	for _, name := range commandNames {
-		if name == "hook" { // reads a push from stdin; yars hook install is below
+		if name == "hook" { // reads a push from stdin
 			continue
 		}
 		var out, errOut bytes.Buffer
@@ -201,10 +201,6 @@ func TestEveryNamedCommandIsDispatched(t *testing.T) {
 		if strings.Contains(errOut.String(), "unknown command") {
 			t.Errorf("yars %s is not a command of the dispatch: %s", name, errOut.String())
 		}
-	}
-	var out, errOut bytes.Buffer
-	if run([]string{"hook", "install", "--zq-no-such-flag"}, strings.NewReader(""), &out, &errOut); strings.Contains(errOut.String(), "unknown command") {
-		t.Errorf("yars hook install: %s", errOut.String())
 	}
 	unchanged()
 }

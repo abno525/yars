@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
 )
 
@@ -131,9 +130,6 @@ func TestCreateFindingFilledRefused(t *testing.T) {
 	asked(t, s)
 	newTemplate(t, s, "lines", "Lines")
 	setTplSection(t, s, "lines", "Impact", "Of:\n\n{{title}}")
-	c := New(s.repo, config.Default(), nil)
-	num := 0
-	c.NumberFrom = func(string) (int, error) { num++; return num, nil }
 	for name, x := range map[string]struct {
 		title, slug string
 		fill        TemplateFill
@@ -162,8 +158,8 @@ func TestCreateFindingFilledRefused(t *testing.T) {
 		t.Fatalf("the next one is %s %v", ref.F.Meta.ID, err)
 	}
 	var sec *SectionError
-	if _, err := c.CreateFindingFilled(eng, "## x", "lines", TemplateFill{}, alice); !errors.As(err, &sec) || sec.Name != "Impact" || num != 0 {
-		t.Fatalf("the clone asked for %d numbers: %v", num, err)
+	if _, err := s.CreateFindingFilled(eng, "## x", "lines", TemplateFill{}, alice); !errors.As(err, &sec) || sec.Name != "Impact" {
+		t.Fatalf("the refused section: %v", err)
 	}
 }
 

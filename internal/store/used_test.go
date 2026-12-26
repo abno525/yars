@@ -32,10 +32,7 @@ func TestDeletedNumberIsUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	pushDrop(t, s, dir, ref.Dir)
-	if ids, err := s.ReserveIDs(eng, 1, uDora); err != nil || !slices.Equal(ids, []string{"F-002"}) {
-		t.Errorf("reserved %v %v", ids, err)
-	}
-	if ref, err = s.CreateFinding(eng, "XSS", alice); err != nil || ref.F.Meta.ID != "F-003" {
+	if ref, err = s.CreateFinding(eng, "XSS", alice); err != nil || ref.F.Meta.ID != "F-002" {
 		t.Errorf("the next finding %s %v", ref.Dir, err)
 	}
 }
@@ -168,10 +165,7 @@ func TestMovedShortNumberIsUsed(t *testing.T) {
 	}
 	commitIn(t, s, dir, eng, "short")
 	moveTo(t, s, eng, "F-1-short", "beta")
-	if ids, err := s.ReserveIDs(eng, 1, uDora); err != nil || !slices.Equal(ids, []string{"F-002"}) {
-		t.Errorf("reserved %v %v", ids, err)
-	}
-	if ref, err := s.CreateFinding(eng, "Next", alice); err != nil || ref.F.Meta.ID != "F-003" {
+	if ref, err := s.CreateFinding(eng, "Next", alice); err != nil || ref.F.Meta.ID != "F-002" {
 		t.Errorf("the next finding %s %v", ref.Dir, err)
 	}
 }

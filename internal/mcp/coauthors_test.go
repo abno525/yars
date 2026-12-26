@@ -98,22 +98,6 @@ func TestSetFieldCoAuthorsSimple(t *testing.T) {
 	}
 }
 
-// A clone knows no accounts: the push is asked.
-func TestSetFieldCoAuthorsClone(t *testing.T) {
-	c := cloneOf(t, newFx(t))
-	_, set := fieldFx(t, c, "acme")
-	_, _, base := coAuthorsRead(t, c, alice)
-	if m, isErr := set(alice, "co_authors", "pen2, zed", base); isErr {
-		t.Fatalf("%v", m)
-	}
-	if read, listed, _ := coAuthorsRead(t, c, alice); !slices.Equal(read, []string{"pen2", "zed"}) || !slices.Equal(listed, read) {
-		t.Fatalf("read_finding %q, list_findings %q", read, listed)
-	}
-	if m, isErr := set(alice, "co_authors", "", base); !isErr || m["code"] != "conflict" {
-		t.Fatalf("the base of before: %v", m)
-	}
-}
-
 // 1.0 kept any co_authors key: a text in it that is no username is in the
 // file only, never among YARS's own words.
 func TestReadFindingCoAuthors(t *testing.T) {
@@ -134,19 +118,17 @@ func TestReadFindingCoAuthors(t *testing.T) {
 		t.Fatal(err)
 	}
 	testgit.Run(t, filepath.Dir(p), "commit", "-qam", "by hand")
-	for name, s := range map[string]*fx{"server": f, "clone": cloneOf(t, f)} {
-		if read, listed, _ := coAuthorsRead(t, s, alice); !slices.Equal(read, []string{"pen2"}) || !slices.Equal(listed, read) {
-			t.Errorf("%s: read_finding %q, list_findings %q", name, read, listed)
+	if read, listed, _ := coAuthorsRead(t, f, alice); !slices.Equal(read, []string{"pen2"}) || !slices.Equal(listed, read) {
+		t.Errorf("read_finding %q, list_findings %q", read, listed)
+	}
+	for tool, a := range map[string]map[string]any{"read_finding": {"engagement": "acme", "finding": "F-001", "raw": true}, "list_findings": {"engagement": "acme"}} {
+		sent, _ := f.wire(alice, tool, a)
+		var m map[string]any
+		if err := json.Unmarshal([]byte(sent), &m); err != nil {
+			t.Fatal(err)
 		}
-		for tool, a := range map[string]map[string]any{"read_finding": {"engagement": "acme", "finding": "F-001", "raw": true}, "list_findings": {"engagement": "acme"}} {
-			sent, _ := s.wire(alice, tool, a)
-			var m map[string]any
-			if err := json.Unmarshal([]byte(sent), &m); err != nil {
-				t.Fatal(err)
-			}
-			if rest, _ := json.Marshal(withoutUntrusted(m)); strings.Contains(string(rest), planted) {
-				t.Errorf("%s, %s: the text is outside untrusted:\n%s", name, tool, rest)
-			}
+		if rest, _ := json.Marshal(withoutUntrusted(m)); strings.Contains(string(rest), planted) {
+			t.Errorf("%s: the text is outside untrusted:\n%s", tool, rest)
 		}
 	}
 }

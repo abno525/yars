@@ -354,11 +354,11 @@ func (s *Store) moveNew(engID, dir, to string, addTeam, all bool, u config.User)
 	if err != nil {
 		return mv, err
 	}
-	next, err := s.nextNumbers(to, 1)
+	next, err := s.nextNumber(to)
 	if err != nil {
 		return mv, err
 	}
-	fid := numberID(next[0])
+	fid := numberID(next)
 	mv.Move = db.Move{FromEng: engID, FromFid: ref.F.Meta.ID, FromDir: ref.Dir, ToEng: to, ToFid: fid, ToDir: fid + "-" + Slug(ref.F.Meta.Title),
 		By: u.Username, At: time.Now().UTC().Format(time.RFC3339), Team: team}
 	if err := s.beginMove(mv.Move, ref); err != nil {
