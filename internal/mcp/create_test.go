@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/logs"
+	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/testgit"
 )
 
@@ -168,6 +170,7 @@ func TestCreateFindingRefusedWhole(t *testing.T) {
 		"no vector":                      {newFinding("cvss", "9.8"), "invalid", "vector"},
 		"reasons without a vector":       {newFinding("cvss_reasons", `{"AC": "x"}`), "invalid", "set a CVSS vector first"},
 		"a reason for no metric":         {newFinding("cvss", vector, "cvss_reasons", `{"XX": "x"}`), "invalid", "XX is not a CVSS 3.1 base metric"},
+		"a metric twice":                 {newFinding("cvss", vector, "cvss_reasons", `{"ac": "a", "AC": "b"}`), "invalid", `cvss_reasons has "AC" twice`},
 		"reasons that are no object":     {newFinding("cvss", vector, "cvss_reasons", `["x"]`), "invalid", "cvss_reasons must be a JSON object"},
 		"another details row":            {newFinding("details", `{"Colour": "red"}`), "invalid", `unknown details row "Colour"; rows: Location, Cause`},
 		"a row that is null":             {newFinding("details", `{"Cause": null}`), "invalid", "details must be a JSON object"},
@@ -189,6 +192,7 @@ func TestCreateFindingRefusedWhole(t *testing.T) {
 		"an argument that is no string":  {map[string]any{"engagement": "acme", "title": "x", "sections": map[string]any{"Impact": "x"}}, "invalid", `argument "sections" must be a string`},
 		"host and url without template":  {newFinding("host", "api", "severity", "low"), "invalid", "host and url need template"},
 		"a finder who is nobody":         {newFinding("found_by", "zed", "severity", "low"), "not_allowed", "zed is not an enabled account"},
+		"a finder twice":                 {newFinding("found_by", "bob, bob"), "invalid", "found_by names bob twice"},
 		"an engagement that is not here": {map[string]any{"engagement": "nope", "title": "x", "severity": "low"}, "not_found", "not found"},
 	} {
 		text, isErr := f.wire(alice, "create_finding", c.args)
@@ -199,6 +203,66 @@ func TestCreateFindingRefusedWhole(t *testing.T) {
 	}
 	if out := f.ok(alice, "create_finding", newFinding()); object(t, "create", out)["id"] != "F-002" {
 		t.Errorf("the next one: %s", out)
+	}
+}
+
+// Sections that the template does not have come in the configured order, and a
+// placeholder in the caller's own text is left as it is.
+func TestCreateFindingAddsSectionsInOrder(t *testing.T) {
+	f := newFx(t)
+	if err := f.s.Store.SaveTemplate("short", dora.GitAuthor(), func(*finding.Finding) (*finding.Finding, error) {
+		nf := f.s.Store.NewTemplate("Short")
+		nf.Sections = nf.Sections[:1] // Description
+		return nf, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(alice, "create_finding", newFinding("template", "short", "host", "api",
+		"sections", `{"References": "None.", "Remediation": "Bind the values on {{host}}.", "Impact": "Much."}`))
+	_, un, _ := f.read("F-002")
+	if un["finding_md"] != nil {
+		t.Fatal("the raw file without raw")
+	}
+	raw := f.ok(alice, "read_finding", map[string]any{"engagement": "acme", "finding": "F-002", "raw": true})
+	at := 0
+	for _, want := range []string{"## Description", "## Impact", "## Remediation", "on {{host}}.", "## References"} {
+		i := strings.Index(raw[at:], want)
+		if i < 0 {
+			t.Fatalf("%s is not where it belongs:\n%s", want, raw)
+		}
+		at += i
+	}
+}
+
+// A reviewer who is disabled while the finding is made: it is made, and the
+// answer says so. An error would have the caller make it again.
+func TestCreateFindingWithoutItsReviewers(t *testing.T) {
+	f := newFx(t)
+	logged := serverLog(f.s)
+	f.s.Store.OnEvent(func(e store.Event) {
+		if e.Kind == store.EventCreated {
+			if err := f.s.Store.DB().SetDisabled("bob", true); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	ctx := logs.WithRequest(t.Context(), &logs.Request{ID: "0a1b2c3d"})
+	text, err := createFinding(f.s, ctx, alice, args(newFinding("cvss", "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", "reviewers", "bob")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := object(t, "create", text); m["ok"] != true || m["id"] != "F-002" {
+		t.Errorf("%s", text)
+	}
+	if got := message(t, text); !strings.HasPrefix(got, "the CVSS:3.0 vector is stored as CVSS:3.1/") || !strings.Contains(got, "; made without its reviewers: bob is not a reviewer") {
+		t.Errorf("message %q", got)
+	}
+	if m, _, _ := f.read("F-002"); m["severity"] != "critical" {
+		t.Errorf("the finding: %v", m)
+	}
+	r, ok := failure(logged, "mcp: a new finding has no reviewers", "create_finding", "alice")
+	if !ok || r.Str("req") != "0a1b2c3d" || r.Str("eng") != "acme" || r.Str("finding") != "F-002" {
+		t.Errorf("the log: %q", logged.Text())
 	}
 }
 

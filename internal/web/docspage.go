@@ -172,7 +172,7 @@ func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 				byAction[t.Also] = append(byAction[t.Also], t.Name)
 			}
 		}
-		byAction["reviewers"] = append(byAction["reviewers"], "set_field reviewers")
+		byAction["reviewers"] = append(byAction["reviewers"], "set_field reviewers", "create_finding reviewers")
 		byAction["export"] = append(byAction["export"], "transition report")
 		byAction["submit"] = append(byAction["submit"], "transition submit")
 		byAction["sign_off"] = append(byAction["sign_off"], "transition clear")

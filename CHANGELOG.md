@@ -9,6 +9,10 @@ What changed for people who run or use YARS. Newest first.
 - An assistant fetches the file of its export itself: `get_export` gives its address as `download`, and the MCP token opens it ([docs/mcp.md](docs/mcp.md#the-file-of-an-export)).
 - An assistant writes a whole finding in one call and one commit: `create_finding` takes `severity`, `cvss`, `details`, `sections`, `assets`, `references` and `reviewers` too ([docs/mcp.md](docs/mcp.md#a-finding-in-one-call)).
 
+### Changed
+
+- `create_finding` refuses a wrong list in `found_by`, such as a name twice, with `invalid`, as `set_field` does. It was `not_allowed`.
+
 ## 1.2.0 (2026-12-26)
 
 ### Upgrade notes

@@ -28,7 +28,12 @@ func TestSimpleDocsPage(t *testing.T) {
 	if !strings.Contains(tools, param) || !strings.Contains(tools, "Not part of the simple workflow: every call is refused") {
 		t.Errorf("add_reviewer:\n%s", tools)
 	}
-	words := strings.ReplaceAll(tools, param, "")
+	// so does create_finding's: its text says that it is refused
+	const list = `<span class="pn">reviewers</span>`
+	if !strings.Contains(tools, list) || !strings.Contains(tools, "refused: the simple workflow has none") {
+		t.Errorf("create_finding:\n%s", tools)
+	}
+	words := strings.NewReplacer(param, "", list, "").Replace(tools)
 	if w := regexp.MustCompile(`\b(sign_off|submit|verification|reviewers?|directors?|roles?)\b`).FindString(words); w != "" {
 		t.Errorf("the tools say %q", w)
 	}
@@ -41,7 +46,7 @@ func TestSimpleDocsPage(t *testing.T) {
 	if st := between(sb, "tooltable", "</table>"); !strings.Contains(st, "submit | return | clear | sign_off") {
 		t.Errorf("standard tools:\n%s", st)
 	}
-	if sa := between(sb, "Token actions → tools", "</table>"); !strings.Contains(sa, ">Assign reviewers<") || !strings.Contains(sa, "<span>set_field reviewers</span>") {
+	if sa := between(sb, "Token actions → tools", "</table>"); !strings.Contains(sa, ">Assign reviewers<") || !strings.Contains(sa, "<span>set_field reviewers</span>") || !strings.Contains(sa, "<span>create_finding reviewers</span>") {
 		t.Errorf("standard token actions:\n%s", sa)
 	}
 }

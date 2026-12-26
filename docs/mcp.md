@@ -100,7 +100,7 @@ Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name
 
 ## A finding in one call
 
-`create_finding` takes all of a finding, and makes one commit. Each argument is a string and optional:
+`create_finding` writes a finding with one commit. Each argument is a string and optional:
 
 | Argument | What it sets |
 |---|---|
@@ -113,8 +113,10 @@ Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name
 
 - Each value is checked as `set_field` and `update_section` check it. When one is refused, nothing is made, and the message says which.
 - With `template`, what you send goes over what the template has. The rest of the template stays.
+- A placeholder in your own text, such as `{{host}}`, is not filled. With a template the finding stays a draft until you replace it.
 - `assets` replaces the asset that `host` and `url` make.
 - An empty argument counts as left out.
+- Co-authors and attachments come after it: `set_field` and `add_attachment`.
 - The answer has the finding's `id` and `dir`, and a `message` when there is something to know: a CVSS 3.0 vector is stored as 3.1, or a reviewer was disabled in the same moment. The finding is made then, without its reviewers.
 
 ## The file of an export
@@ -231,7 +233,7 @@ Some refusals and their messages:
 | `invalid` | `choose the finding this one duplicates` | `transition` withdraw as `duplicate` without `duplicate_of` |
 | `not_allowed` | `not allowed: unknown finding to duplicate` | `transition` withdraw with a `duplicate_of` the engagement does not have. The finding itself and a withdrawn one are refused too |
 | `invalid` | `missing argument "base": call read_finding and pass its hash as base, …` | `transition` clear, sign_off, approve or complete without `base`. A refusal of the role, the status or the archive comes first |
-| `invalid` | `unknown section "Summary"; valid sections: …` | `update_section` with a section the finding doesn't have |
+| `invalid` | `unknown section "Summary"; valid sections: …` | `update_section` with a section the finding doesn't have, `create_finding` with one that neither the configuration nor the template has |
 | `invalid` | `you have no sign-off of another version of this finding` | `diff_finding` with `since`: you never signed it off, you are no longer a reviewer of it, or its text is the one you signed |
 | `invalid` | `use the transition tool to change the status` | `set_field status` |
 | `not_allowed` | `nothing to revert: the finding is draft` | `transition revert` on a finding that is not complete or reported |

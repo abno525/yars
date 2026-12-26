@@ -13,6 +13,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -21,7 +22,7 @@ import (
 const (
 	createWhat = "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS, details and references). "
 	createRest = " Each is checked as set_field and update_section check it, and goes over what the template has; when one is refused, nothing is made. An empty argument counts as left out. " +
-		"The template's placeholders are filled once: {{host}} and {{url}} from host and url, which are the finding's first affected asset too, {{client}}, {{engagement}} and {{title}} from the engagement and the title. One without a value stays in the text and must be replaced there before the finding can go on from draft (allowed_actions of read_finding names it). Pass idempotency_key so that a retry after a lost answer makes no second finding."
+		"The template's placeholders are filled once: {{host}} and {{url}} from host and url, which are the finding's first affected asset too, {{client}}, {{engagement}} and {{title}} from the engagement and the title. In your own texts they are not filled. One without a value stays in the text and must be replaced there before the finding can go on from draft (allowed_actions of read_finding names it). Pass idempotency_key so that a retry after a lost answer makes no second finding."
 )
 
 var createTool = tool{name: "create_finding", action: "create", keyed: true,
@@ -70,7 +71,8 @@ func createFinding(s *Server, ctx context.Context, u config.User, a args) (strin
 		// it is made: a refusal now would have the caller make it again
 		out.ID = ref.F.Meta.ID
 		if err != nil {
-			s.log().Warn("mcp: a new finding has no reviewers", "user", u.Username, "eng", eng, "finding", out.ID, "err", err)
+			s.log().Error("mcp: a new finding has no reviewers", "req", logs.ReqID(ctx), "tool", "create_finding", "user", u.Username,
+				"eng", eng, "finding", out.ID, "err", err)
 			out.Message = strings.TrimPrefix(out.Message+"; made without its reviewers: "+wording(namesRefused(err)), "; ")
 		}
 		return ok(out)
@@ -113,7 +115,11 @@ func (s *Server) partsOf(a args) ([]store.Part, error) {
 				return nil, err
 			}
 			for k, v := range m {
-				ch.Reasons[strings.ToUpper(k)] = v
+				metric := strings.ToUpper(k)
+				if _, twice := ch.Reasons[metric]; twice { // ac and AC
+					return nil, namedTwice("cvss_reasons", metric)
+				}
+				ch.Reasons[metric] = v
 			}
 		}
 		parts = append(parts, ch)
@@ -155,7 +161,18 @@ func (s *Server) partsOf(a args) ([]store.Part, error) {
 		if t, err := s.Store.Template(a.str("template")); err == nil { // else the store refuses it, or there is none
 			file = t.F.Sections
 		}
-		for _, name := range slices.Sorted(maps.Keys(m)) {
+		// one that the template does not have goes to the end of the file, so
+		// they come in the configured order, headings written by hand last
+		own := s.conf().Sections
+		place := func(name string) int {
+			if i := slices.Index(own, name); i >= 0 {
+				return i
+			}
+			return len(own)
+		}
+		names := slices.Sorted(maps.Keys(m))
+		slices.SortStableFunc(names, func(x, y string) int { return place(x) - place(y) })
+		for _, name := range names {
 			if err := s.knownSection(name, file); err != nil {
 				return nil, err
 			}
@@ -222,9 +239,12 @@ func jsonIDs(value string) ([]string, error) {
 	return list, nil
 }
 
-// jsonTexts reads value, the argument name, as a JSON object of texts. A name
-// that is there twice is refused: one of its texts would be lost without a
-// word.
+// namedTwice refuses key, there twice in the argument name: one of its texts
+// would be lost without a word.
+func namedTwice(name, key string) error { return invalid("%s has %q twice", name, key) }
+
+// jsonTexts reads value, the argument name, as a JSON object of texts, each
+// name once (namedTwice).
 func jsonTexts(name, value string) (map[string]string, error) {
 	bad := func(why error) error {
 		return invalid(`%s must be a JSON object of texts, {"name": "text"}: %v`, name, why)
@@ -250,7 +270,7 @@ func jsonTexts(name, value string) (map[string]string, error) {
 			return nil, bad(fmt.Errorf("%q is null", key))
 		}
 		if _, twice := out[key]; twice {
-			return nil, invalid("%s has %q twice", name, key)
+			return nil, namedTwice(name, key)
 		}
 		out[key] = *text
 	}
