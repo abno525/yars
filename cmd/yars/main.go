@@ -80,6 +80,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (--work: an existing folder for the working copies; default: beside --out, or in the data folder when backups are encrypted)
   yars restore --from <file.zip> [--backup-key <file>] --data <new dir>   (--backup-key: the key file of an encrypted backup)
   yars keygen --out <file>   (make a backup key, on your own machine: the file opens the backups encrypted to it; prints its public key)
+  yars hook pre-receive --data <dir>   (git runs it at a push)
   yars lint --data <dir> [--all] [eng[/finding]]
   yars export --data <dir> --exporter <id> [--out <file>] [--force] [--mark --as <user>] <eng> [<finding>…]   (--force: replace the file; --mark: set the findings reported, as this account)
   yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' password)
