@@ -208,4 +208,6 @@ func TestMCPAccountFields(t *testing.T) {
 	at := css.below(t, ".sidegrid.usersgrid", "@media", 1600)
 	css.wantIn(t, at, ".usersgrid .vfields", "grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px 128px minmax(0, 1fr)")
 	css.wantIn(t, at, ".usersgrid .vfields:has(> fieldset)", "grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 288px 80px 128px minmax(0, 1fr)")
+	// a new account is in no engagement: the dash stands as a row of the list
+	css.want(t, ".checklist > .muted", "min-height: 48px", "padding: 0 14px")
 }
