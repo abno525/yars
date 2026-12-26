@@ -516,20 +516,26 @@ function yarsCalm(el) {
   var b = el && el.tagName === 'FORM' ? el.querySelector('button:not([type=button])') : el;
   return !!b && !b.classList.contains('danger');
 }
-// yarsAsking: the dialog asks. A live refresh of the workflow bar waits for
-// the answer, which may send the form that was pressed there; one that was
-// held (yarsBarHeld) is asked for again after it, unless the page is left.
-var yarsAsking = false, yarsBarHeld = false;
+// yarsAsking: the dialog asks. A live refresh of a part whose buttons ask
+// (yarsAsks) waits for the answer, which may send what was pressed there: a
+// button that left the page sends nothing. One that was held (yarsHeld, by id)
+// is asked for again after it, unless the page is left.
+var yarsAsking = false, yarsHeld = [];
+var yarsAsks = ['workflow', 'attachments', 'chat-list'];
+function yarsHeldAgain() {
+  yarsHeld.splice(0).forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el && !yarsLeaving) htmx.trigger(el, 'sse:resync');
+  });
+}
 document.addEventListener('close', function (evt) {
   if (evt.target.id !== 'confirm') return;
   yarsAsking = false;
-  if (!yarsBarHeld) return;
-  yarsBarHeld = false;
-  setTimeout(function () {
-    var bar = document.getElementById('workflow');
-    if (bar && !yarsLeaving) htmx.trigger(bar, 'sse:resync');
-  }, 0);
+  setTimeout(yarsHeldAgain, 0);
 }, true); // close does not bubble
+document.addEventListener('htmx:afterRequest', function (evt) {
+  if (!yarsAsking && evt.detail.requestConfig && evt.detail.requestConfig.verb !== 'get') yarsHeldAgain();
+});
 
 // Comment buttons and confirm buttons are wired here (no inline handlers:
 // the page's script policy allows none). A data-confirm button asks first
@@ -692,13 +698,15 @@ window.addEventListener('resize', yarsTocTop);
 // Live refreshes must never wipe a half-typed reply or reason: skip the
 // background refresh of #chat-list or #workflow while a text box inside has
 // focus or text, the reviewer picker is open or the page's dialog asks
-// (yarsAsking). Posting a reply/resolve still swaps, because that request is
-// a POST. On the chat list only a request a live event sent is held: the
-// user's own GET (Show older) swaps, and the typed replies are kept through
+// (yarsAsking). That of #attachments waits for the dialog too, and for the
+// answer to Delete: the page hears nothing of the file from a button that is
+// gone (yarsFileDeleted). Posting a reply/resolve still swaps, because that
+// request is a POST. On the chat list only a request a live event sent is held:
+// the user's own GET (Show older) swaps, and the typed replies are kept through
 // it (yarsRepliesKeep).
 document.addEventListener('htmx:beforeSwap', function (evt) {
   var t = evt.detail.target;
-  if (!t || (t.id !== 'chat-list' && t.id !== 'workflow' && t.id !== 'checks') || evt.detail.requestConfig.verb !== 'get') return;
+  if (!t || (yarsAsks.indexOf(t.id) < 0 && t.id !== 'checks') || evt.detail.requestConfig.verb !== 'get') return;
   if (t.id === 'chat-list' && !yarsLive(evt.detail.requestConfig.triggeringEvent)) return;
   var busy = Array.prototype.some.call(t.querySelectorAll('input[name=text], input[name=reason], textarea'), function (i) {
     // a closed edit box of a chat message holds the stored text, not a typed one
@@ -706,7 +714,10 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
     return i.value !== '' || i === document.activeElement;
   }) || (t.id === 'workflow' && !!t.querySelector('details[open], .wfpanel:not([hidden])')) ||
     (t.id === 'checks' && !!t.querySelector('details[open] .dismissrow:not([hidden])'));
-  if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;
+  if (yarsAsks.indexOf(t.id) >= 0 && (yarsAsking || t.id === 'attachments' && t.querySelector('.htmx-request'))) {
+    busy = true;
+    if (yarsHeld.indexOf(t.id) < 0) yarsHeld.push(t.id);
+  }
   if (busy) evt.detail.shouldSwap = false;
 });
 
