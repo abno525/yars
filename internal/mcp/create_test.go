@@ -84,10 +84,16 @@ func TestCreateFindingInOneCall(t *testing.T) {
 	if sections["Impact"] != "An attacker sends users to a page of their own.\n\n### Who\n\nEveryone." || sections["Description"] != "The parameter next takes any address." || sections["Remediation"] != "" || len(sections) != 5 {
 		t.Errorf("sections %q", sections)
 	}
-	if as, _ := un["assets"].([]any); len(as) != 2 {
+	if want := []any{map[string]any{"host": "app.example"}, map[string]any{"url": "https://app.example/login", "port": "443"}}; !reflect.DeepEqual(un["assets"], want) {
 		t.Errorf("assets %v", un["assets"])
 	}
-	if refs, _ := m["references"].([]any); len(refs) != 2 {
+	var ids []any
+	refs, _ := m["references"].([]any)
+	for _, x := range refs {
+		r, _ := x.(map[string]any)
+		ids = append(ids, r["id"])
+	}
+	if want := []any{"CWE-601", "A01:2021"}; !reflect.DeepEqual(ids, want) {
 		t.Errorf("references %v", m["references"])
 	}
 	st, _ := m["state"].(map[string]any)
@@ -203,6 +209,34 @@ func TestCreateFindingRefusedWhole(t *testing.T) {
 	}
 	if out := f.ok(alice, "create_finding", newFinding()); object(t, "create", out)["id"] != "F-002" {
 		t.Errorf("the next one: %s", out)
+	}
+}
+
+// A vector goes over the template's: the reason of a metric that changed goes
+// with it, the others stay, and one alone is added to them. The assets replace
+// the one of host, which still fills {{host}}.
+func TestCreateFindingVectorAndAssetsOverTemplate(t *testing.T) {
+	f := newFx(t)
+	addTemplate(t, f, "sqli", "SQL injection")
+	saveTpl(t, f, "sqli", "On {{host}}.")
+	if err := f.s.Store.SaveTemplate("sqli", dora.GitAuthor(), func(nf *finding.Finding) (*finding.Finding, error) {
+		nf.SetMeta("cvss_reasons", map[string]string{"AC": "old", "PR": "kept"})
+		return nf, nf.SetMeta("cvss", "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(alice, "create_finding", newFinding("template", "sqli", "host", "api", "assets", `[{"host": "other"}]`,
+		"cvss", "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H"))
+	m, un, sections := f.read("F-002")
+	if m["severity"] != "high" || !reflect.DeepEqual(un["cvss_reasons"], map[string]any{"PR": "kept"}) {
+		t.Errorf("severity %v, reasons %v", m["severity"], un["cvss_reasons"])
+	}
+	if !reflect.DeepEqual(un["assets"], []any{map[string]any{"host": "other"}}) || sections["Impact"] != "On api." {
+		t.Errorf("assets %v, sections %q", un["assets"], sections)
+	}
+	f.ok(alice, "create_finding", newFinding("template", "sqli", "cvss_reasons", `{"AC": "new", "UI": "none"}`))
+	if _, un, _ := f.read("F-003"); !reflect.DeepEqual(un["cvss_reasons"], map[string]any{"AC": "new", "PR": "kept", "UI": "none"}) {
+		t.Errorf("reasons alone %v", un["cvss_reasons"])
 	}
 }
 
