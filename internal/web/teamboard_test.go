@@ -286,15 +286,19 @@ func TestTeamBoardOldDuplicateLines(t *testing.T) {
 	}
 }
 
-// A lead whose finding a push deleted is open to changes again; its thread
-// names the finding without a link, and the inbox says what happened.
+// A lead whose finding was deleted by hand is open to changes again after the
+// next start; its thread names the finding without a link, and the inbox says
+// what happened.
 func TestTeamBoardFindingDeleted(t *testing.T) {
 	e := setup(t)
 	e.lead(t, "alice", "S3 listing", "", "info")
 	if rec := e.do(t, "alice", "POST", "/e/acme/board/n/L-001/finding", url.Values{}, nil); rec.Code != 200 {
 		t.Fatalf("make finding %d", rec.Code)
 	}
-	pushSteps(t, e, "acme", wDora, func(d string) error { return os.RemoveAll(filepath.Join(d, "F-002-s3-listing")) })
+	addSteps(t, e, "acme", wDora, func(d string) error { return os.RemoveAll(filepath.Join(d, "F-002-s3-listing")) })
+	if _, err := e.srv.Store.Recover(); err != nil {
+		t.Fatal(err)
+	}
 	if b := e.do(t, "bob", "GET", "/inbox", nil, nil).Body.String(); !strings.Contains(b, "Finding deleted · F-002") {
 		t.Errorf("the inbox does not name the deletion")
 	}

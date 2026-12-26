@@ -811,7 +811,7 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 			}
 		}
 		if clearing && ch.Vector == nil && len(x.F.Meta.CVSSReasons) > 0 {
-			// reasons without a vector (a pushed file): the clear takes them
+			// reasons without a vector (a file written by hand): the clear takes them
 			ch.Vector, ch.Bases[store.CVSSRow] = &vector, bases[store.CVSSRow]
 		}
 		sevBase, own := v.RowBases[store.SeverityRow], false

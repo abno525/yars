@@ -337,7 +337,7 @@ func (s *Store) mutate(e findingEdit, fn func(f *finding.Finding) (string, error
 		}
 		after := ref.F.Bytes()
 		// unchanged, or changed only into the canonical layout of what it was
-		// (a pushed file's own spacing): no write, and its sign-offs still count
+		// (the spacing of a file written by hand): no write, and its sign-offs still count
 		if string(before) == string(after) || (old != nil && string(old.Bytes()) == string(after)) {
 			return nil, "", nil
 		}
@@ -384,7 +384,7 @@ func (s *Store) mayEdit(who Actor, eng string, m finding.Meta) error {
 
 // mutateContent is mutate for content edits by who, refused once the finding
 // is locked. Clearances need no reset: they are bound to the content hash,
-// so any change of the text voids them (attachments: dropSignOffs).
+// so any change of the text voids them (attachments: takeSignOffs).
 func (s *Store) mutateContent(engID, dir string, who Actor, fn func(f *finding.Finding) (string, error)) error {
 	// the status as read, kept apart from f, which fn changes (a
 	// front-matter edit, SetMeta, builds the meta again and carries the
@@ -431,10 +431,9 @@ func (s *Store) carryApproval(ref FindingRef, oldHash, newHash string) error {
 }
 
 // carryApprovalDB moves the approval of eng/fid from oldHash to newHash
-// (ApprovalHash values) when the finding was approved for oldHash. Only after the change is in: a
-// director's commit through YARS, or a push once it landed (ReceivePush),
-// never from the hook. The finding's journal row, if it has one, goes in the
-// same transaction: this is the write it stood for.
+// (ApprovalHash values) when the finding was approved for oldHash. Only after
+// the change is in. The finding's journal row, if it has one, goes in the same
+// transaction: this is the write it stood for.
 func carryApprovalDB(d *db.DB, eng, fid, oldHash, newHash string) error {
 	if d == nil {
 		return nil
@@ -465,23 +464,19 @@ func signedOff(st db.State) bool {
 	return st.Status == "verification" && slices.ContainsFunc(st.Reviewers, func(r db.Reviewer) bool { return r.ClearedHash != "" })
 }
 
-// dropSignOffs drops the sign-offs of eng/fid while it is in verification
-// (used after a change to its attachments, through YARS or by push): a
-// sign-off covers them too, but is bound to finding.md's hash, which they
-// leave as it is. A complete or reported finding keeps its own. It returns
-// the reviewers whose sign-off still counted: the ones bound to one of
-// hashes, the ApprovalHash values of finding.md as it was signed off. A
+// takeSignOffs drops the sign-offs of eng/fid while it is in verification, for
+// a change of its attachments: a sign-off covers them too, but is bound to
+// finding.md's hash, which they leave as it is. A complete or reported finding
+// keeps its own.
+//
+// voided are the reviewers whose sign-off still counted: the ones bound to one
+// of hashes, the ApprovalHash values of finding.md as it was signed off. A
 // sign-off an earlier text edit voided is dropped too (the edit wrote no
-// state) but not named: its reviewer was told then.
-func dropSignOffs(d *db.DB, eng, fid string, hashes ...string) ([]string, error) {
-	voided, _, err := takeSignOffs(d, eng, fid, hashes...)
-	return voided, err
-}
-
-// takeSignOffs is dropSignOffs that also returns the reviewers as they were
-// (nil when nothing was dropped), for putBackSignOffs. An attachment change
-// through YARS takes the sign-offs before its commit: a stop between the two
-// then leaves no sign-off standing for files the reviewers never saw.
+// state) but not named: its reviewer was told then. prior are the reviewers as
+// they were (nil when nothing was dropped), for putBackSignOffs.
+//
+// It goes before the commit of the change: a stop between the two then leaves
+// no sign-off standing for files the reviewers never saw.
 func takeSignOffs(d *db.DB, eng, fid string, hashes ...string) (voided []string, prior []db.Reviewer, err error) {
 	if d == nil {
 		return nil, nil, nil

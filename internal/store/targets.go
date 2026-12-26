@@ -1,10 +1,8 @@
 package store
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"path"
 	"slices"
@@ -83,7 +81,7 @@ func scopePath(eng string) string { return path.Join(engDir(eng), "report", "sco
 
 // ParseScope reads report/scope.yaml as a report and the website show it:
 // trimmed, without empty rows and hidden characters. A key it does not know is
-// passed over (a push cannot bring one).
+// passed over.
 func ParseScope(b []byte) (Scope, error) {
 	var sc Scope
 	if len(b) > maxScopeFile || yaml.Unmarshal(b, &sc) != nil {
@@ -169,85 +167,6 @@ func TargetsHash(rows []ScopeTarget) string {
 		b.WriteString(r.Target + "\x00" + r.Note + "\x01")
 	}
 	return BodyHash(b.String())
-}
-
-// oneDocument reads b, a pushed file of one YAML document, for the checks of
-// what it says. never is what no commit may hold, whatever the file is for:
-// more than most bytes, no UTF-8, no YAML, a key that is not in top and, below
-// the top, not in row, and a second document, whose keys nobody checks. doc is
-// nil when there is nothing more to check.
-func oneDocument(b []byte, most int, top, row []string) (doc *yaml.Node, never []string) {
-	switch {
-	case len(b) > most:
-		return nil, []string{fmt.Sprintf("the file is too large (at most %d MB)", most>>20)}
-	case !utf8.Valid(b): // YAML in UTF-16 too
-		return nil, []string{"the file is not UTF-8 text"}
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(b))
-	doc = new(yaml.Node)
-	if err := dec.Decode(doc); errors.Is(err, io.EOF) {
-		return nil, nil
-	} else if err != nil {
-		return nil, []string{"not valid YAML: " + errLine(err)}
-	}
-	never = foreignKeys(doc, top, row)
-	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
-		never = append(never, "only one document is allowed (remove what follows ---)")
-	}
-	return doc, never
-}
-
-// errLine is err's message on one line.
-func errLine(err error) string { return strings.Join(strings.Fields(err.Error()), " ") }
-
-// ScopeProblems is what is wrong with a pushed report/scope.yaml. never is
-// what no commit may hold, since git keeps it: a key the file does not know (it
-// may be a password), a second document, a file that is too large, and one that
-// is no YAML: its keys cannot be told. rest is what a later commit of the push
-// can put right.
-func ScopeProblems(b []byte) (never, rest []string) {
-	doc, never := oneDocument(b, maxScopeFile, []string{"targets", "out_of_scope"}, []string{"target", "note"})
-	if doc == nil {
-		return never, nil
-	}
-	var sc Scope
-	if err := doc.Decode(&sc); err != nil {
-		return never, []string{"cannot parse: " + errLine(err)}
-	}
-	for _, l := range []struct {
-		key  string
-		rows []ScopeTarget
-	}{{"targets", sc.Targets}, {"out_of_scope", sc.OutOfScope}} {
-		_, bad, whole := cleanTargets(l.rows)
-		for _, p := range bad {
-			rest = append(rest, l.key+" "+p)
-		}
-		if whole != "" {
-			rest = append(rest, l.key+": "+whole)
-		}
-	}
-	return never, rest
-}
-
-func foreignKey(key string, line int) string {
-	return fmt.Sprintf("unknown key %.60q (line %d)", key, line)
-}
-
-// foreignKeys are the keys in n, however deep, that the file does not have:
-// top are those of its top, row those of all below it.
-func foreignKeys(n *yaml.Node, top, row []string) []string {
-	var out []string
-	for i, c := range n.Content {
-		if n.Kind == yaml.MappingNode && i%2 == 0 && (c.Kind != yaml.ScalarNode || !slices.Contains(top, c.Value)) {
-			out = append(out, foreignKey(c.Value, c.Line))
-		}
-		if n.Kind == yaml.DocumentNode {
-			out = append(out, foreignKeys(c, top, row)...)
-		} else {
-			out = append(out, foreignKeys(c, row, row)...)
-		}
-	}
-	return out
 }
 
 // Scope reads an engagement's scope lists; without a file they are empty.

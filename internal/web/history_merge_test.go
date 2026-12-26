@@ -18,40 +18,40 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// pushMerge puts a merge on acme's repository as a push does: dora changes
-// the file as it was before the last commit (side), and the merge with the
-// last commit holds what merged makes of that one's file.
-func pushMerge(t *testing.T, e *env, side, merged func(string) string) {
+// addMerge puts a merge on acme's repository, as the pushes left them that YARS
+// took before 1.2: dora changes the file as it was before the last commit
+// (side), and the merge with the last commit holds what merged makes of that
+// one's file.
+func addMerge(t *testing.T, e *env, side, merged func(string) string) {
 	t.Helper()
 	ed := filepath.Join(e.dir, "engagements", "acme")
 	p := filepath.Join(ed, "findings", fdir, "finding.md")
-	e.srv.Store.ReceivePush("acme", wAlice, func() {
-		now := time.Now()
-		git := func(after time.Duration, args ...string) {
-			when := now.Add(after).Format(time.RFC3339)
-			c := exec.Command("git", append([]string{"-C", ed, "-c", "user.name=dora", "-c", "user.email=dora@acme.example", "-c", "commit.gpgsign=false"}, args...)...)
-			c.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+when, "GIT_COMMITTER_DATE="+when)
-			if out, err := c.CombinedOutput(); err != nil {
-				t.Errorf("git %v: %v\n%s", args, err, out)
-			}
+	defer e.srv.Store.Invalidate("acme")
+	now := time.Now()
+	git := func(after time.Duration, args ...string) {
+		when := now.Add(after).Format(time.RFC3339)
+		c := exec.Command("git", append([]string{"-C", ed, "-c", "user.name=dora", "-c", "user.email=dora@acme.example", "-c", "commit.gpgsign=false"}, args...)...)
+		c.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+when, "GIT_COMMITTER_DATE="+when)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Errorf("git %v: %v\n%s", args, err, out)
 		}
-		edit := func(f func(string) string) {
-			b, err := os.ReadFile(p)
-			if err == nil {
-				err = os.WriteFile(p, []byte(f(string(b))), 0o644)
-			}
-			if err != nil {
-				t.Error(err)
-			}
+	}
+	edit := func(f func(string) string) {
+		b, err := os.ReadFile(p)
+		if err == nil {
+			err = os.WriteFile(p, []byte(f(string(b))), 0o644)
 		}
-		git(0, "checkout", "-q", "-b", "side", "HEAD~1")
-		edit(side)
-		git(time.Minute, "commit", "-qam", "F-001: edit in a clone")
-		git(0, "checkout", "-q", "-")
-		git(0, "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
-		edit(merged)
-		git(2*time.Minute, "commit", "-qam", "merge")
-	})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	git(0, "checkout", "-q", "-b", "side", "HEAD~1")
+	edit(side)
+	git(time.Minute, "commit", "-qam", "F-001: edit in a clone")
+	git(0, "checkout", "-q", "-")
+	git(0, "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", "side")
+	edit(merged)
+	git(2*time.Minute, "commit", "-qam", "merge")
 }
 
 // inDescription adds a line at the top of the Description section.
@@ -86,13 +86,12 @@ func hasLine(diff, class, text string) bool {
 	return false
 }
 
-// After a pushed merge each row names what its own commit changed. Before, a
-// commit was compared with the other side's, so its diff removed a
-// colleague's edit.
-func TestHistoryOfAPushedMerge(t *testing.T) {
+// After a merge each row names what its own commit changed, and not what the
+// other side did not have.
+func TestHistoryOfAMerge(t *testing.T) {
 	e := setup(t)
 	websiteEdit(t, e, "From the website.")
-	pushMerge(t, e, inDescription("From the clone."), inDescription("From the clone."))
+	addMerge(t, e, inDescription("From the clone."), inDescription("From the clone."))
 	b := e.do(t, "alice", "GET", fshort+"/history", nil, nil).Body.String()
 	for _, row := range []string{
 		`<strong>dora</strong> <span class="evact">edited Description</span>`,
@@ -121,7 +120,7 @@ func TestHistoryOfAPushedMerge(t *testing.T) {
 
 // Since my sign-off ends at the file as it is now, with what only the merge
 // wrote; and a text the merge wrote, once signed, is found again.
-func TestSinceSignOffAfterAPushedMerge(t *testing.T) {
+func TestSinceSignOffAfterAMerge(t *testing.T) {
 	e := setup(t)
 	st := e.srv.Store
 	clear := func() {
@@ -133,7 +132,7 @@ func TestSinceSignOffAfterAPushedMerge(t *testing.T) {
 	e.toVerification(t)
 	clear()
 	websiteEdit(t, e, "From the website.")
-	pushMerge(t, e, inDescription("From the clone."), func(f string) string {
+	addMerge(t, e, inDescription("From the clone."), func(f string) string {
 		return inDescription("From the clone.")(strings.Replace(f, "From the website.", "From the website.\nOnly in the merge.", 1))
 	})
 	d := diffOf(t, e, "bob", sinceURL)
@@ -154,10 +153,10 @@ func TestSinceSignOffAfterAPushedMerge(t *testing.T) {
 
 // A conflict names who changed the section, not the newest commit of the
 // other side of a merge.
-func TestConflictAfterAPushedMerge(t *testing.T) {
+func TestConflictAfterAMerge(t *testing.T) {
 	e := setup(t)
 	websiteEdit(t, e, "From the website.")
-	pushMerge(t, e, inDescription("From the clone."), inDescription("From the clone."))
+	addMerge(t, e, inDescription("From the clone."), inDescription("From the clone."))
 	rec := e.do(t, "bob", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
 	if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, "Changed by alice") {
 		t.Errorf("conflict %d:\n%s", rec.Code, between(b, "Changed by", "<"))
@@ -170,7 +169,7 @@ func TestConflictAfterAMergeThatDropsAnEdit(t *testing.T) {
 	e := setup(t)
 	websiteEdit(t, e, "Written first.")
 	websiteEdit(t, e, "From the website.")
-	pushMerge(t, e, inDescription("From the clone."), func(f string) string {
+	addMerge(t, e, inDescription("From the clone."), func(f string) string {
 		return inDescription("From the clone.")(strings.Replace(f, "From the website.", "Written first.", 1))
 	})
 	rec := e.do(t, "bob", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
@@ -179,30 +178,29 @@ func TestConflictAfterAMergeThatDropsAnEdit(t *testing.T) {
 	}
 }
 
-// pushEdits puts one commit of bob on acme's repository for each edit of the
-// finding's file, all in one push.
-func pushEdits(t *testing.T, e *env, edits ...func(string) string) {
+// addEdits puts one commit of bob on acme's repository for each edit of the
+// finding's file, as a clone's commits came in one push before 1.2.
+func addEdits(t *testing.T, e *env, edits ...func(string) string) {
 	t.Helper()
 	ed := filepath.Join(e.dir, "engagements", "acme")
 	p := filepath.Join(ed, "findings", fdir, "finding.md")
-	e.srv.Store.ReceivePush("acme", wBob, func() {
-		for i, edit := range edits {
-			b, err := os.ReadFile(p)
-			if err == nil {
-				err = os.WriteFile(p, []byte(edit(string(b))), 0o644)
-			}
-			if err != nil {
-				t.Error(err)
-			}
-			if _, err := testgit.TryAs(ed, "bob", "commit", "-qam", "push "+strconv.Itoa(i+1)); err != nil {
-				t.Error(err)
-			}
+	defer e.srv.Store.Invalidate("acme")
+	for i, edit := range edits {
+		b, err := os.ReadFile(p)
+		if err == nil {
+			err = os.WriteFile(p, []byte(edit(string(b))), 0o644)
 		}
-	})
+		if err != nil {
+			t.Error(err)
+		}
+		if _, err := testgit.TryAs(ed, "bob", "commit", "-qam", "commit "+strconv.Itoa(i+1)); err != nil {
+			t.Error(err)
+		}
+	}
 }
 
-// A push may hold a version that does not parse, or one whose sections can't
-// be told apart, and the commit that repairs it. Neither changed Impact: a
+// A repository can hold a version that does not parse, or one whose sections
+// can't be told apart, and the commit that repairs it. Neither changed Impact: a
 // conflict names who wrote the text, History gives the two their subjects and
 // shows the lines they changed, with nothing to restore.
 func TestConflictSkipsBrokenVersion(t *testing.T) {
@@ -214,7 +212,7 @@ func TestConflictSkipsBrokenVersion(t *testing.T) {
 		e := setup(t)
 		websiteEdit(t, e, "From the website.")
 		good := ""
-		pushEdits(t, e,
+		addEdits(t, e,
 			func(f string) string { good = f; return brk(f) },
 			func(string) string { return good })
 		rec := e.do(t, "dora", "POST", fpath+"/s/Impact", url.Values{"body": {"mine"}, "base": {"0000000000000000"}}, nil)
@@ -223,8 +221,8 @@ func TestConflictSkipsBrokenVersion(t *testing.T) {
 		}
 		b := e.do(t, "dora", "GET", fshort+"/history", nil, nil).Body.String()
 		for _, row := range []string{
-			`<strong>bob</strong> <span class="evact">push 2</span>`,
-			`<strong>bob</strong> <span class="evact">push 1</span>`,
+			`<strong>bob</strong> <span class="evact">commit 2</span>`,
+			`<strong>bob</strong> <span class="evact">commit 1</span>`,
 			`<strong>alice</strong> <span class="evact">edited Impact</span>`,
 		} {
 			if !strings.Contains(b, row) {
@@ -259,7 +257,7 @@ func TestConflictSkipsBrokenVersion(t *testing.T) {
 // now and then: a conflict there still names who changed it.
 func TestConflictOnADoubleSection(t *testing.T) {
 	e := setup(t)
-	pushEdits(t, e,
+	addEdits(t, e,
 		func(f string) string { return f + "\n## Impact\n\nSecond.\n" },
 		func(f string) string { return strings.Replace(f, "## Impact\n", "## Impact\n\nBob's.\n", 1) },
 		inDescription("Later."))
@@ -272,10 +270,10 @@ func TestConflictOnADoubleSection(t *testing.T) {
 // A text only the merge wrote has nobody's name at a conflict. An editor
 // opened on it has it as its base once it is changed again: the diff shows
 // what each side removed.
-func TestConflictOnTheTextOfAPushedMerge(t *testing.T) {
+func TestConflictOnTheTextOfAMerge(t *testing.T) {
 	e := setup(t)
 	websiteEdit(t, e, "From the website.")
-	pushMerge(t, e, inDescription("From the clone."), func(f string) string {
+	addMerge(t, e, inDescription("From the clone."), func(f string) string {
 		return strings.Replace(f, "From the website.", "Only in the merge.", 1)
 	})
 	save := func(base string) string {

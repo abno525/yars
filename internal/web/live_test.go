@@ -322,14 +322,16 @@ func TestSSEFilteredAndContent(t *testing.T) {
 	}
 }
 
-func TestSSEPushAndHeartbeat(t *testing.T) {
+// A finding's stream gets what concerns its whole engagement too, and a sign
+// of life while nothing happens.
+func TestSSEEngagementAndHeartbeat(t *testing.T) {
 	e := setup(t)
 	e.srv.heartbeat = 50 * time.Millisecond
 	ts := e.liveServer(t)
 	s := e.openSSE(t, ts, "eng=acme&f=F-001", nil)
 	s.waitFor(t, ": ping")
-	e.srv.Events.Publish(events.Event{Eng: "acme", Kind: events.Push})
-	s.waitFor(t, "event: push")
+	e.srv.Events.Publish(events.Event{Eng: "acme", Kind: events.Content})
+	s.waitFor(t, "event: content")
 }
 
 func TestSSEResyncOnLastEventID(t *testing.T) {

@@ -869,20 +869,20 @@ func TestDeleteFilesFail(t *testing.T) {
 	gone(t, s, dir, "the right is back")
 }
 
-func TestDeleteWaitsForAPush(t *testing.T) {
+func TestDeleteWaitsForTheLock(t *testing.T) {
 	s, dir := doomed(t)
 	done := make(chan error, 1)
-	s.ReceivePush(eng, uDora, func() {
-		go func() { done <- s.DeleteEngagement(eng, archivedAt(t, s), as(uDora)) }()
-		waitFor(t, s, eng, 1)
-		if !s.there(engDir(eng)) {
-			t.Error("the folder went under a push")
-		}
-	})
+	unlock := s.LockEngagement(eng)
+	go func() { done <- s.DeleteEngagement(eng, archivedAt(t, s), as(uDora)) }()
+	waitFor(t, s, eng, 1)
+	if !s.there(engDir(eng)) {
+		t.Error("the folder went while another change held the engagement")
+	}
+	unlock()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	gone(t, s, dir, "after the push")
+	gone(t, s, dir, "after the other change")
 }
 
 // The findings are counted before the main lock is asked for: that one holds

@@ -14,8 +14,8 @@ var gitVersionText = gitrepo.VersionText
 
 // checkGit judges the machine's git before a command changes anything: a
 // missing git and one older than gitrepo.MinVersion are errors (an old git
-// does not fail at the start but in the middle of the work: every push is
-// refused as behind the server). A version that does not read is no proof
+// does not fail at the start but in the middle of the work: it reads every
+// branch as missing). A version that does not read is no proof
 // of an old git, so it stops nothing: unread is true, and the caller says
 // so (logGitUnread).
 func checkGit() (unread bool, err error) {

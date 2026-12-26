@@ -267,7 +267,7 @@ func renamer(list string, olds []string, renames map[string]string, detailsOrder
 					}
 				}
 				f.Sections = slices.DeleteFunc(f.Sections, func(x finding.Section) bool { return x.Name == n })
-				// every heading of the name (a push may have written one twice)
+				// every heading of the name (a file can have one twice)
 				for i := range f.Sections {
 					if f.Sections[i].Name == o {
 						f.Sections[i].Name = n

@@ -26,8 +26,8 @@ import (
 // .yars back. A start that took no lock there would serve its whole life
 // without one, and a second start would then take the lock itself.
 //
-// Only yars serve calls it. The account commands, yars backup and the push
-// hook open the database beside the running server and take no lock.
+// Only yars serve calls it. The account commands and yars backup open the
+// database beside the running server and take no lock.
 func lockData(dir string) (release func(), err error) {
 	if err := os.Mkdir(filepath.Dir(dataLockPath(dir)), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, fmt.Errorf("the data folder's lock: %w", err)

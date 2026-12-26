@@ -21,8 +21,8 @@ func TestBoardEventsOnlyToBoard(t *testing.T) {
 		t.Fatal("board stream did not miss it")
 	}
 	// engagement-wide events still reach the board
-	h.Publish(Event{Eng: "acme", Kind: Push})
+	h.Publish(Event{Eng: "acme", Kind: Content})
 	if len(board.C()) != 2 {
-		t.Fatal("push not delivered to the board")
+		t.Fatal("an engagement's event is not delivered to the board")
 	}
 }

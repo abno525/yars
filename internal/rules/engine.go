@@ -20,7 +20,7 @@ import (
 )
 
 // Engine binds a rules directory, config and slow runner, reloading the rule
-// files whenever they change on disk (e.g. after a git pull or push).
+// files whenever they change on disk.
 type Engine struct {
 	Dir    string
 	Cfg    config.Config

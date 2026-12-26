@@ -25,7 +25,7 @@ func moveFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 	if limited && !tk.AllowsEng(to) {
 		return "", refuse("not_allowed", "not allowed: this token is not valid for engagement "+to)
 	}
-	// it waits for a push to end and can copy the evidence
+	// it waits for both engagements' locks and can copy the evidence
 	defer longWait(ctx)()
 	id := normalID(dir)
 	// who may not move learns nothing else: the store refuses them below

@@ -7,10 +7,9 @@ import (
 	"github.com/abno525/yars/internal/rules"
 )
 
-// A configuration a git push applies (Store.SetConfig, from ReceivePush)
-// reaches the pages and the check rules at once, as an Admin › Structure
-// save does.
-func TestPushedConfigReachesPages(t *testing.T) {
+// A configuration the store takes (SetConfig) reaches the pages and the check
+// rules at once.
+func TestConfigReachesPages(t *testing.T) {
 	e := setup(t)
 	e.srv.Rules = rules.NewEngine(t.TempDir(), e.srv.conf())
 	c := e.srv.conf()

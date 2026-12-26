@@ -122,58 +122,6 @@ func TestParseCoverage(t *testing.T) {
 	}
 }
 
-// What git may never keep is told apart from what a later commit repairs.
-func TestCoverageProblems(t *testing.T) {
-	const head = "wstg: \"4.2\"\ntests:\n"
-	const row = "  - test: WSTG-INFO-01\n    state: tested\n"
-	for src, want := range map[string]struct{ never, rest []string }{
-		"":                {},
-		"# nothing yet\n": {},
-		"tests: []\n":     {},
-		head + row + "    note: x\n    findings: [F-001]\n":          {},
-		"wstg: 4.2\ntests:\n" + row:                                  {},
-		"wstg: \"4.1\"\ntests:\n" + row:                              {},
-		head + row + "    password: x\n":                             {[]string{`unknown key "password" (line 5)`}, nil},
-		"password: x\n":                                              {[]string{`unknown key "password" (line 1)`}, nil},
-		"state: x\n":                                                 {[]string{`unknown key "state" (line 1)`}, nil},
-		head + row + "    findings: [{password: x}]\n":               {[]string{`unknown key "password" (line 5)`}, []string{"cannot parse: "}},
-		head + row + "---\npassword: x\n":                            {[]string{"only one document is allowed (remove what follows ---)"}, nil},
-		"# " + strings.Repeat("x", maxCoverageFile) + "\n":           {[]string{"the file is too large (at most 1 MB)"}, nil},
-		head + "  - test: a\xff\n":                                   {[]string{"the file is not UTF-8 text"}, nil},
-		"tests: [password: hunter2\n":                                {[]string{"not valid YAML: "}, nil},
-		"tests: x\n":                                                 {nil, []string{"cannot parse: "}},
-		"tests: []\ntests: []\n":                                     {nil, []string{"cannot parse: "}},
-		"tests:\n" + row:                                             {nil, []string{`wstg: the release of the guide is required, such as "4.2"`}},
-		"wstg: latest\n":                                             {nil, []string{`wstg: the release of the guide is required, such as "4.2"`}},
-		head + "  - test: WSTG-INFO-01\n    note: x\n" + row:         {nil, []string{"WSTG-INFO-01: a state is required", "WSTG-INFO-01: the test is there twice"}},
-		head + "  - state: tested\n  - test: X-1\n    state: done\n": {nil, []string{"tests row 1: a test is required", `tests row 2: "X-1" is no test of the WSTG 4.2`}},
-	} {
-		never, rest := CoverageProblems(nil, []byte(src))
-		same := func(got, want string) bool {
-			return got == want || strings.HasSuffix(want, ": ") && strings.HasPrefix(got, want) && !strings.Contains(got, "\n")
-		}
-		if !slices.EqualFunc(never, want.never, same) || !slices.EqualFunc(rest, want.rest, same) {
-			t.Errorf("%.90q:\nnever %q\nrest  %q", src, never, rest)
-		}
-		// what a push may bring, the server reads
-		if _, err := ParseCoverage([]byte(src)); len(never)+len(rest) == 0 && err != nil {
-			t.Errorf("%.90q is accepted and does not load: %v", src, err)
-		}
-	}
-	// a test of another release that the server's file has may stay
-	old := []byte("wstg: \"3.0\"\ntests:\n  - {test: WSTG-OLD-01, state: tested}\n")
-	next := string(old) + "  - {test: WSTG-INFO-01, state: tested}\n"
-	if never, rest := CoverageProblems(old, []byte(next)); len(never)+len(rest) != 0 {
-		t.Errorf("a test the file had: %q %q", never, rest)
-	}
-	if _, rest := CoverageProblems(old, []byte(next+"  - {test: WSTG-OLD-02, state: tested}\n")); !slices.Equal(rest, []string{`tests row 3: "WSTG-OLD-02" is no test of the WSTG 4.2`}) {
-		t.Errorf("a new one: %q", rest)
-	}
-	if _, rest := CoverageProblems(old, []byte(next+"  - {test: WSTG-OLD-01, state: tested}\n")); !slices.Equal(rest, []string{"tests row 3: the test is there twice"}) {
-		t.Errorf("the old one twice: %q", rest)
-	}
-}
-
 func TestUpdateCoverage(t *testing.T) {
 	s, dir := srcFixture(t)
 	if err := s.AddMembers(eng, []string{"alice"}, uDora); err != nil {
@@ -300,10 +248,6 @@ func TestCoverageOtherRelease(t *testing.T) {
 	const want = "wstg: \"4.2\"\ntests:\n    - test: WSTG-OLD-01\n      state: tested\n      note: marker7q\n"
 	if got := coverageNow(t, dir); got != want {
 		t.Fatalf("the file:\n%s\nwant\n%s", got, want)
-	}
-	// a clone that has this file can push a change of it
-	if never, rest := CoverageProblems([]byte(want), []byte(want+"    - {test: WSTG-INFO-01, state: tested}\n")); len(never)+len(rest) != 0 {
-		t.Errorf("pushed again: %q %q", never, rest)
 	}
 }
 

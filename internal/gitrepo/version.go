@@ -10,8 +10,7 @@ import (
 
 // The oldest git YARS works with: rev-parse knows --end-of-options from
 // 2.30 on (Repo.Ref passes it; on an older git Ref reads every ref as
-// missing, and every push is refused as behind the server), and init knows
-// -b from 2.28 on.
+// missing), and init knows -b from 2.28 on.
 const (
 	MinMajor = 2
 	MinMinor = 30

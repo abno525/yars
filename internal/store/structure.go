@@ -98,8 +98,8 @@ func (s *Store) SaveStructure(ch StructureChange, who Actor) (saved StructureSav
 		// counts only: a rule's ID and a section's name are the admin's text
 		s.Log().Info("structure: rule targets follow the rename", "user", a.Name, "rules", n)
 	}
-	// read again as it is on disk now, in order with a push's: never a stale
-	// copy applied after a newer one
+	// read again as it is on disk now, in order with other saves: never a
+	// stale copy applied after a newer one
 	if now, err := s.ReloadConfig(); err == nil {
 		loaded = now
 	} else {
@@ -122,8 +122,8 @@ func (s *Store) SaveStructure(ch StructureChange, who Actor) (saved StructureSav
 }
 
 // stillRenamed is renames less any that names, the list as it is saved now, no
-// longer shows (a push that came in between): the old name gone and the new one
-// there.
+// longer shows (another save came in between): the old name gone and the new
+// one there.
 func stillRenamed(renames map[string]string, names []string) map[string]string {
 	out := maps.Clone(renames)
 	maps.DeleteFunc(out, func(o, n string) bool { return slices.Contains(names, o) || !slices.Contains(names, n) })
@@ -172,7 +172,7 @@ func (s *Store) writeStructure(ch StructureChange, who Actor) (loaded config.Con
 		if loaded, err = config.Load(s.repo.Dir); err != nil {
 			return err
 		}
-		// as the rule editor and a push: no change that breaks a rule file
+		// as the rule editor: no change that breaks a rule file
 		if before != nil {
 			if ps := rules.NewProblems(before, rules.Load(dir)); len(ps) > 0 {
 				return errors.New(ps[0].Message)

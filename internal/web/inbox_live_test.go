@@ -191,7 +191,7 @@ func TestNoticeEventComesAfterTheNotice(t *testing.T) {
 // refreshed under the user's hands.
 func TestInboxLiveScript(t *testing.T) {
 	sse := script(t, "sse.js")
-	if !strings.Contains(sse, "var NAMES = ['chat', 'workflow', 'content', 'presence', 'check', 'board', 'notice', 'tracker'];") {
+	if !strings.Contains(sse, "var NAMES = ['chat', 'workflow', 'content', 'presence', 'check', 'board', 'notice', 'tracker', 'resync'];") {
 		t.Error("sse.js does not hear notice events")
 	}
 	js := script(t, "app.js")

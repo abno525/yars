@@ -10,7 +10,7 @@ import (
 
 // Override reports whether m's severity is set over the rating of its CVSS
 // vector: another one than the rating, with a reason. One that differs
-// without a reason is stale (a file pushed before the rule): the rating
+// without a reason is stale (a file from before the rule): the rating
 // counts. rating is "" without a valid vector.
 func Override(m finding.Meta) (rating string, over bool) {
 	rating = cvss.Derive(m.CVSS, "")
@@ -19,8 +19,8 @@ func Override(m finding.Meta) (rating string, over bool) {
 
 // Kept reports whether m's severity is from before YARS read CVSS 4.0: a
 // complete 4.0 vector, another severity than its rating, and no reason for
-// it. It counts until the CVSS rows are saved. What YARS writes, and what a
-// push may bring, has the rating there or a reason.
+// it. It counts until the CVSS rows are saved. What YARS writes has the rating
+// there or a reason.
 func Kept(m finding.Meta) bool {
 	rating, over := Override(m)
 	return rating != "" && !over && m.Severity != "" && m.Severity != rating && cvss.Version(m.CVSS) == cvss.V40

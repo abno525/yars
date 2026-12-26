@@ -65,8 +65,8 @@ func (s *Store) folderNames(eng string) ([]string, error) {
 // nextNumber is the next free finding number of eng, after its highest one.
 // The number of a deleted or moved finding is never used again (usedNumbers: a
 // new one would inherit that finding's workflow state and chat, and what names
-// it). After the last number that is counted come the lowest free ones: a push
-// can bring that one. The caller holds the engagement's lock.
+// it). After the last number that is counted come the lowest free ones: a file
+// written by hand can have that one. The caller holds the engagement's lock.
 func (s *Store) nextNumber(eng string) (int, error) {
 	folders, err := s.folderNumbers(eng)
 	if err != nil {

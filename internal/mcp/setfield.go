@@ -16,10 +16,10 @@ import (
 
 // fieldBases are the per-row bases of set_field, by field name: each
 // configured details row, cvss and each cvss_reason, the reviewer list, the
-// co-authors, the finders, the title, the severity and a retest finding's result. An edit
-// is refused only when its own row changed since it was read. A row a pushed
-// file has and the configuration does not name has no base: set_field does not
-// take it, and its name is the pusher's text (it is in untrusted.details).
+// co-authors, the finders, the title, the severity and a retest finding's
+// result. An edit is refused only when its own row changed since it was read.
+// A row a file has and the configuration does not name has no base: set_field
+// does not take it, and its name is free text (it is in untrusted.details).
 func (s *Server) fieldBases(m finding.Meta) map[string]string {
 	out := map[string]string{}
 	for _, row := range s.conf().DetailsRows {

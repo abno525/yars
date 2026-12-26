@@ -681,7 +681,7 @@ func (s *Server) wfPeople(set func(store.FindingRef, url.Values, config.User) er
 		r.ParseForm()
 		err := set(ref, r.PostForm, auth.UserFrom(r.Context()))
 		var d *workflow.Denied
-		if errors.Is(err, store.ErrConflict) && !errors.As(err, &d) { // a push came in: said on the page
+		if errors.Is(err, store.ErrConflict) && !errors.As(err, &d) { // another change came in: said on the page
 			err = &workflow.Denied{Reason: err.Error(), Err: err}
 		}
 		s.wfDone(w, r, err)

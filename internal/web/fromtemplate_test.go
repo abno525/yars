@@ -43,7 +43,7 @@ func (e *env) saveTpl(t *testing.T, section, body string) {
 // putMeta commits a front-matter key of ref past the checks (nil: without it).
 func (e *env) putMeta(t *testing.T, ref store.FindingRef, key string, val any) {
 	t.Helper()
-	pushSteps(t, e, ref.EngID, wAlice, func(findings string) error {
+	addSteps(t, e, ref.EngID, wAlice, func(findings string) error {
 		p := filepath.Join(findings, ref.Dir, "finding.md")
 		b, err := os.ReadFile(p)
 		if err != nil {

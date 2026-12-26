@@ -43,8 +43,8 @@ func ViaValue(id int64) string { return "token #" + strconv.FormatInt(id, 10) }
 
 // ViaToken reads the token number back from the trailer values git wrote
 // (%(trailers:key=Via,valueonly)), one a line: the last line, when it is
-// "token #<digits>" exactly; 0 for anything else (a pushed commit can carry
-// any text there).
+// "token #<digits>" exactly; 0 for anything else (a commit made by hand can
+// carry any text there).
 func ViaToken(values string) int64 {
 	lines := strings.Split(strings.TrimSpace(values), "\n")
 	n, ok := strings.CutPrefix(strings.TrimSpace(lines[len(lines)-1]), "token #")
@@ -176,8 +176,8 @@ func Init(dir string) (*Repo, error) {
 
 // Commit stages paths (relative to the repo root) and commits them as a.
 // A file (or nested repository) named here is added even when a .gitignore
-// matches it (a director may push any); a plain directory is added as git
-// does, without the files it ignores.
+// matches it; a plain directory is added as git does, without the files it
+// ignores.
 func (r *Repo) Commit(paths []string, msg string, a Author) error {
 	var named, dirs []string
 	for _, p := range paths {
@@ -262,25 +262,15 @@ func (r *Repo) CurrentBranch() (string, error) {
 
 // Change is one entry of a tree diff.
 type Change struct {
-	Status byte   // A, M, D, T (renames/copies are reported as D+A)
-	Path   string //
-	Mode   string // new file mode (e.g. 100644, 120000 for symlinks); 000000 when deleted
-	Blob   string // the new content's object id (zeros when deleted)
+	Status byte // A, M, D, T (renames/copies are reported as D+A)
+	Path   string
 }
 
-// ChangedFiles lists files that differ between two commits. An empty old
-// means "empty tree" (first push).
+// ChangedFiles lists files that differ between two commits.
 func (r *Repo) ChangedFiles(old, new string) ([]Change, error) {
-	if old == "" {
-		var err error
-		if old, err = r.emptyTree(); err != nil {
-			return nil, err
-		}
-	}
 	// --ignore-submodules=none: .gitmodules says ignore = all for every
-	// engagement, which would hide a moved or removed pointer; --no-abbrev:
-	// full blob ids (a purged blob is matched by its id)
-	out, err := r.run(nil, "diff", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "--raw", "-z", old, new)
+	// engagement, which would hide a moved or removed pointer
+	out, err := r.run(nil, "diff", "--no-renames", "--ignore-submodules=none", "--raw", "-z", old, new)
 	if err != nil {
 		return nil, err
 	}
@@ -291,52 +281,28 @@ func (r *Repo) ChangedFiles(old, new string) ([]Change, error) {
 		if len(meta) < 5 {
 			continue
 		}
-		cs = append(cs, Change{Status: meta[4][0], Path: f[i+1], Mode: meta[1], Blob: meta[3]})
+		cs = append(cs, Change{Status: meta[4][0], Path: f[i+1]})
 	}
 	return cs, nil
 }
 
-// emptyTree is the empty tree's id in r's object format (SHA-256 only in
-// a repository made with it by hand).
-func (r *Repo) emptyTree() (string, error) {
-	out, err := r.run(nil, "rev-parse", "--show-object-format")
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(out) == "sha256" {
-		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321", nil
-	}
-	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904", nil
-}
-
-// CommitAuthor identifies who a commit claims to be authored by.
-type CommitAuthor struct{ Hash, Name, Email string }
-
-// PushedCommit is one commit of a push: its hash, parents and author.
-type PushedCommit struct {
+// CommitLine is one commit of the history: its hash and its parents.
+type CommitLine struct {
 	Hash    string
 	Parents []string
-	Author  CommitAuthor
 }
 
-// Commits lists the commits in old..new (all of new when old is ""),
-// parents before children.
-func (r *Repo) Commits(old, new string) ([]PushedCommit, error) {
-	rng := new
-	if old != "" {
-		rng = old + ".." + new
-	}
-	out, err := r.run(nil, "log", "--reverse", "--topo-order", "--format=%H%x00%P%x00%an%x00%ae", rng)
+// Commits lists the commits in old..new, parents before children.
+func (r *Repo) Commits(old, new string) ([]CommitLine, error) {
+	out, err := r.run(nil, "log", "--reverse", "--topo-order", "--format=%H %P", old+".."+new)
 	if err != nil {
 		return nil, err
 	}
-	var cs []PushedCommit
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		p := strings.Split(line, "\x00")
-		if len(p) != 4 {
-			continue
+	var cs []CommitLine
+	for _, line := range strings.Split(out, "\n") {
+		if f := strings.Fields(line); len(f) > 0 {
+			cs = append(cs, CommitLine{Hash: f[0], Parents: f[1:]})
 		}
-		cs = append(cs, PushedCommit{Hash: p[0], Parents: strings.Fields(p[1]), Author: CommitAuthor{p[0], p[2], p[3]}})
 	}
 	return cs, nil
 }
@@ -612,8 +578,8 @@ func (r *Repo) Ref(ref string) string {
 }
 
 // RestoreHead puts the index and work tree back to HEAD when they differ
-// from it (tracked files only), e.g. after a push checked its tree out but
-// then failed to move the branch. It reports whether anything was reset.
+// from it (tracked files only), e.g. after a save that was cut off before its
+// commit. It reports whether anything was reset.
 func (r *Repo) RestoreHead() (bool, error) {
 	out, err := r.run(nil, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all")
 	if err != nil || strings.TrimSpace(out) == "" {

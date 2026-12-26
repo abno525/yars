@@ -181,7 +181,7 @@ func Load(dir string) ([]Exporter, []error) {
 var IDRe = store.FileIDRe
 
 // Parse reads one exporter file (<id>.yaml) as Load does, with the same
-// checks; a git push of an exporter is held to them too.
+// checks.
 func Parse(file string, b []byte) (Exporter, error) {
 	var e Exporter
 	dec := yaml.NewDecoder(bytes.NewReader(b))
@@ -228,8 +228,7 @@ func Parse(file string, b []byte) (Exporter, error) {
 	return e, err
 }
 
-// AdminOnly is the refusal of a save NeedsAdmin keeps to admins (the export
-// setup and a push say the same).
+// AdminOnly is the refusal of a save NeedsAdmin keeps to admins.
 const AdminOnly = "address, space, parent page, project, issue type and key variables: admin only"
 
 // adminPart is everything of a destination that is an admin's to set ("" for

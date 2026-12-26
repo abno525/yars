@@ -287,7 +287,7 @@ func (s *Server) historyOf(r *http.Request, ref store.FindingRef) (historyView, 
 	}
 	if since {
 		// the signed version against the file now. The base is found by
-		// its content, never by a commit's time: a pushed commit carries the
+		// its content, never by a commit's time: a commit made by hand has the
 		// dates its author chose. No version with that content: an empty diff,
 		// and the count slot shows a dash, not "−0 +0".
 		v.Sel = &histEvent{Kind: "content", Who: u.Username, Since: true, NoBase: true}

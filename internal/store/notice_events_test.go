@@ -4,13 +4,9 @@ import (
 	"bytes"
 	"image"
 	"image/png"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
-	"github.com/abno525/yars/internal/finding"
-	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -72,76 +68,34 @@ func TestAttachmentVoidsSignOff(t *testing.T) {
 	}
 }
 
-// A sign-off a text edit voided is voided once: an attachment added after
-// it, through YARS or by push, names nobody again, and the stale sign-off is
-// gone from the state.
+// A sign-off a text edit voided is voided once: an attachment added after it
+// names nobody again, and the stale sign-off is gone from the state.
 func TestVoidedSignOffIsToldOnce(t *testing.T) {
+	s, fd, rec := signedOffFinding(t)
 	var b bytes.Buffer
 	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
 		t.Fatal(err)
 	}
-	for _, how := range []string{"upload", "push"} {
-		s, fd, rec := signedOffFinding(t)
-		if err := s.UpdateSection(eng, fd, "Impact", "DB read and write", "", alice); err != nil {
-			t.Fatal(err)
-		}
-		if e := rec.last(EventUpdated); !slices.Equal(e.Voided, []string{"bob"}) {
-			t.Fatalf("%s: after the edit: %+v", how, e)
-		}
-		n := len(rec.evs)
-		if how == "upload" {
-			if _, err := s.AddAttachment(eng, fd, "shot.png", b.Bytes(), alice); err != nil {
-				t.Fatal(err)
-			}
-		} else {
-			ed := filepath.Join(s.Repo().Dir, "engagements", eng)
-			s.ReceivePush(eng, uAlice, func() {
-				at := filepath.Join(ed, "findings", fd, "attachments")
-				os.MkdirAll(at, 0o755)
-				os.WriteFile(filepath.Join(at, "shot.png"), b.Bytes(), 0o644)
-				for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "F-001: shot"}} {
-					if _, err := testgit.TryAs(ed, "alice", args...); err != nil {
-						t.Error(err)
-					}
-				}
-			})
-		}
-		if len(rec.evs) == n {
-			t.Fatalf("%s: no event for the attachment", how)
-		}
-		for _, e := range rec.evs[n:] {
-			if len(e.Voided) != 0 {
-				t.Fatalf("%s: the attachment voided bob's sign-off again: %+v", how, e)
-			}
-		}
-		if st := stateOf(t, s, fd); st.Reviewers[0].ClearedHash != "" {
-			t.Fatalf("%s: the stale sign-off is kept: %+v", how, st.Reviewers)
+	if err := s.UpdateSection(eng, fd, "Impact", "DB read and write", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if e := rec.last(EventUpdated); !slices.Equal(e.Voided, []string{"bob"}) {
+		t.Fatalf("after the edit: %+v", e)
+	}
+	n := len(rec.evs)
+	if _, err := s.AddAttachment(eng, fd, "shot.png", b.Bytes(), alice); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.evs) == n {
+		t.Fatal("no event for the attachment")
+	}
+	for _, e := range rec.evs[n:] {
+		if len(e.Voided) != 0 {
+			t.Fatalf("the attachment voided bob's sign-off again: %+v", e)
 		}
 	}
-}
-
-// A pushed text change voids the sign-off too, and its event says whose.
-func TestPushVoidsSignOff(t *testing.T) {
-	s, fd, rec := signedOffFinding(t)
-	ed := filepath.Join(s.Repo().Dir, "engagements", eng)
-	p := filepath.Join(ed, "findings", fd, "finding.md")
-	s.ReceivePush(eng, uAlice, func() {
-		b, _ := os.ReadFile(p)
-		f, err := finding.Parse(b)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		f.SetSection("Impact", "pushed text")
-		os.WriteFile(p, f.Bytes(), 0o644)
-		for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "F-001: pushed"}} {
-			if _, err := testgit.TryAs(ed, "alice", args...); err != nil {
-				t.Error(err)
-			}
-		}
-	})
-	if e := rec.last(EventUpdated); !slices.Equal(e.Voided, []string{"bob"}) || !slices.Contains(e.Changed, "Impact") {
-		t.Fatalf("after the push: %+v", e)
+	if st := stateOf(t, s, fd); st.Reviewers[0].ClearedHash != "" {
+		t.Fatalf("the stale sign-off is kept: %+v", st.Reviewers)
 	}
 }
 

@@ -121,7 +121,7 @@ func (s *Server) panelFor(ref store.FindingRef, name string) panel {
 // liveKey identifies what a finding's read panels show: its file, status
 // and whether its engagement is archived. A live refresh that sends the key
 // its panel was drawn with gets 204 (nothing to swap) while it holds, so a
-// push to another finding or a poll tick costs no rendering.
+// change to another finding or a poll tick costs no rendering.
 func (s *Server) liveKey(ref store.FindingRef) string {
 	return store.BodyHash(ref.Hash + "\x00" + ref.F.Meta.Status + "\x00" + workflow.Shown(ref.F.Meta) + "\x00" + strconv.FormatBool(s.Store.Archived(ref.EngID)))
 }
@@ -166,7 +166,7 @@ func (s *Server) liveURL(view string, ref store.FindingRef) string {
 }
 
 // headView is the finding page's title column: it refreshes itself when the
-// finding changes (a new title or severity by MCP or a push, a status).
+// finding changes (a new title or severity by somebody else, a status).
 // With Editing it is the title editor in its place (title.go).
 type headView struct {
 	EngID, EngName, LiveURL string
@@ -380,7 +380,7 @@ func (s *Server) renderFindingDenied(w http.ResponseWriter, r *http.Request, sta
 	}
 	var bad *store.UnreadableError
 	if p.Finding, err = s.Store.Finding(eng, r.PathValue("fid")); errors.As(err, &bad) {
-		// a file put on the server past the push checks: say which and why
+		// a file written by hand in the data folder: say which and why
 		p.Unreadable = "findings/" + bad.Dir + "/finding.md"
 		p.Error = bad.Err.Error()
 		p.TabTitle = bad.Dir

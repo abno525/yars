@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -82,9 +81,6 @@ var ErrCoverageFile = fmt.Errorf("%w: report/coverage.yaml does not load; change
 // finding.SpliceKey cannot rewrite.
 var errCoverageUnspliced = fmt.Errorf("%w: report/coverage.yaml has a comment at the first column inside the list, or is not written one key per line, each at the first column; change it on the server", ErrInvalidValue)
 
-// wstgReleaseRe is the form of the guide's releases.
-var wstgReleaseRe = regexp.MustCompile(`^\d{1,3}(\.\d{1,3}){0,2}$`)
-
 // coveragePath is where the coverage lives in the engagement repo. No report
 // section can take the name: theirs end in .md.
 func coveragePath(eng string) string { return path.Join(engDir(eng), "report", "coverage.yaml") }
@@ -135,8 +131,8 @@ func (r CoverageRow) problem() string {
 
 // cleanCoverage is rows as they are stored, without those that say nothing: of
 // the tests YARS knows by ID, and the others in their order. bad is all that is
-// wrong with them; a test YARS does not know is, unless kept says yes to it.
-func cleanCoverage(rows []CoverageRow, kept func(test string) bool) (known map[string]CoverageRow, others []CoverageRow, bad []string) {
+// wrong with them; a test YARS does not know is, unless keep says otherwise.
+func cleanCoverage(rows []CoverageRow, keep bool) (known map[string]CoverageRow, others []CoverageRow, bad []string) {
 	known = map[string]CoverageRow{}
 	seen := map[string]bool{}
 	for i, r := range rows {
@@ -152,7 +148,7 @@ func cleanCoverage(rows []CoverageRow, kept func(test string) bool) (known map[s
 		switch p := r.problem(); {
 		case r.Test == "":
 			bad = append(bad, at+"a test is required")
-		case !ours && !kept(r.Test):
+		case !ours && !keep:
 			bad = append(bad, at+fmt.Sprintf("%.60q is no test of the WSTG %s", r.Test, wstg.Version))
 		case seen[r.Test]:
 			bad = append(bad, at+"the test is there twice")
@@ -182,14 +178,14 @@ func inGuideOrder(known map[string]CoverageRow) []CoverageRow {
 }
 
 // ParseCoverage reads report/coverage.yaml as a report and the website show
-// it. A key it does not know is passed over (a push cannot bring one). A file
-// with a row that no push may bring does not load: a save would lose the row.
+// it. A key it does not know is passed over. A file with a row that no save
+// would write does not load: the next save would lose the row.
 func ParseCoverage(b []byte) (Coverage, error) {
 	var c Coverage
 	if len(b) > maxCoverageFile || yaml.Unmarshal(b, &c) != nil {
 		return Coverage{}, ErrCoverageFile
 	}
-	known, others, bad := cleanCoverage(c.Tests, func(string) bool { return true })
+	known, others, bad := cleanCoverage(c.Tests, true)
 	if len(bad) > 0 {
 		return Coverage{}, ErrCoverageFile
 	}
@@ -202,7 +198,7 @@ func CleanCoverage(chapter string, rows []CoverageRow) ([]CoverageRow, error) {
 	if !slices.ContainsFunc(wstg.Chapters(), func(c wstg.Chapter) bool { return c.Key == chapter }) {
 		return nil, ErrNotFound
 	}
-	known, _, bad := cleanCoverage(rows, func(string) bool { return false })
+	known, _, bad := cleanCoverage(rows, false)
 	out := inGuideOrder(known)
 	for _, r := range out {
 		if !inChapter(r.Test, chapter) {
@@ -223,29 +219,6 @@ func CoverageHash(rows []CoverageRow) string {
 		b.WriteString(r.Test + "\x00" + r.State + "\x00" + r.Note + "\x00" + strings.Join(r.Findings, ",") + "\x01")
 	}
 	return BodyHash(b.String())
-}
-
-// CoverageProblems is what is wrong with b, a pushed report/coverage.yaml, as
-// ScopeProblems tells it of the targets. A test YARS does not know is refused
-// but where prev, the server's file (nil for none), has it: that one is of
-// another release and stays.
-func CoverageProblems(prev, b []byte) (never, rest []string) {
-	doc, never := oneDocument(b, maxCoverageFile, []string{"wstg", "tests"}, []string{"test", "state", "note", "findings"})
-	if doc == nil {
-		return never, nil
-	}
-	var c Coverage
-	if err := doc.Decode(&c); err != nil {
-		return never, []string{"cannot parse: " + errLine(err)}
-	}
-	if release := CleanTitle(c.WSTG); !wstgReleaseRe.MatchString(release) && (release != "" || len(c.Tests) > 0) {
-		rest = append(rest, fmt.Sprintf("wstg: the release of the guide is required, such as %q", wstg.Version))
-	}
-	was, _ := ParseCoverage(prev) // one that does not load has no tests
-	_, _, bad := cleanCoverage(c.Tests, func(test string) bool {
-		return slices.ContainsFunc(was.others, func(r CoverageRow) bool { return r.Test == test })
-	})
-	return never, append(rest, bad...)
 }
 
 // Coverage reads which tests of the guide the engagement's team did; without a

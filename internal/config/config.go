@@ -59,8 +59,8 @@ type Config struct {
 }
 
 // LogConfig shapes the service log of yars serve (stderr). Both keys are
-// read when the server starts; a config.yaml saved or pushed later changes
-// neither until the next start.
+// read when the server starts; a config.yaml saved later changes neither until
+// the next start.
 type LogConfig struct {
 	Level  string `yaml:"level,omitempty"`  // debug | info | warn | error ("" = info)
 	Format string `yaml:"format,omitempty"` // text | json ("" = text)
@@ -296,9 +296,8 @@ const EnvPrefix = "YARS_"
 
 // envName refuses a variable name that is not EnvPrefix followed by capital
 // letters, digits and underscores ("" is no variable). The message says the
-// whole fix: a server that does not start takes no push, and a config.yaml
-// edited in place is put back at the next start, so the change is committed
-// in the data folder.
+// whole fix: a config.yaml edited in place is put back at the next start, so
+// the change is committed in the data folder.
 func envName(key, name, example string) error {
 	if name == "" {
 		return nil
@@ -358,23 +357,6 @@ func (u User) GitAuthor() gitrepo.Author {
 		email = u.Username + "@yars.local"
 	}
 	return gitrepo.Author{Name: u.Username, Email: email, Token: u.Token}
-}
-
-// SameEmail reports whether two emails are one address: equal once ASCII
-// letters are lowercased, as the database compares them (SQL lower()).
-// Other characters must match exactly, so a look-alike such as the Kelvin
-// sign never stands for a "k".
-func SameEmail(a, b string) bool {
-	return asciiLower(strings.TrimSpace(a)) == asciiLower(strings.TrimSpace(b))
-}
-
-func asciiLower(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'A' && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, s)
 }
 
 // Roles in increasing power; each role can do everything the ones before it can.
@@ -452,9 +434,8 @@ var unknownField = regexp.MustCompile(`^line (\d+): field (.+) not found in type
 
 // unknownKeys rewords the decoder's error for keys Config does not have:
 // the key and its line, not a Go type, and the whole fix, as envName says
-// it (a server that does not start takes no push, and an edit that is not
-// committed is put back at the next start). Any other error is returned as
-// it is.
+// it (an edit that is not committed is put back at the next start). Any other
+// error is returned as it is.
 func unknownKeys(err error) error {
 	var te *yaml.TypeError
 	if !errors.As(err, &te) {

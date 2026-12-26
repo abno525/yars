@@ -13,23 +13,22 @@ import (
 	"github.com/abno525/yars/internal/testgit"
 )
 
-// pushSteps puts one commit of who on eng's repository for each step, all in
-// one push. A step gets the findings folder.
-func pushSteps(t *testing.T, e *env, eng string, who config.User, steps ...func(findings string) error) {
+// addSteps puts one commit of who on eng's repository for each step, as a
+// clone's commits came in one push before 1.2. A step gets the findings folder.
+func addSteps(t *testing.T, e *env, eng string, who config.User, steps ...func(findings string) error) {
 	t.Helper()
 	ed := filepath.Join(e.dir, "engagements", eng)
-	e.srv.Store.ReceivePush(eng, who, func() {
-		for i, step := range steps {
-			if err := step(filepath.Join(ed, "findings")); err != nil {
+	defer e.srv.Store.Invalidate(eng)
+	for i, step := range steps {
+		if err := step(filepath.Join(ed, "findings")); err != nil {
+			t.Error(err)
+		}
+		for _, args := range [][]string{{"add", "-A"}, {"commit", "-qm", "commit " + strconv.Itoa(i+1)}} {
+			if _, err := testgit.TryAs(ed, who.Username, args...); err != nil {
 				t.Error(err)
 			}
-			for _, args := range [][]string{{"add", "-A"}, {"commit", "-qm", "push " + strconv.Itoa(i+1)}} {
-				if _, err := testgit.TryAs(ed, who.Username, args...); err != nil {
-					t.Error(err)
-				}
-			}
 		}
-	})
+	}
 }
 
 // rowsOf are the rows of a history page, newest first: "<who> <what>".
@@ -42,15 +41,15 @@ func rowsOf(t *testing.T, e *env, user, url string) string {
 	return strings.Join(rows, ", ")
 }
 
-// A director deletes a finding by mistake and puts it back in the next commit
-// of the same push. Who wrote the text is still the one who did, and the two
+// A director deletes a finding by mistake and puts it back in the next
+// commit. Who wrote the text is still the one who did, and the two
 // commits have their subjects.
 func TestHistoryOfAFindingPutBack(t *testing.T) {
 	e := setup(t)
 	websiteEdit(t, e, "From the website.")
 	var b []byte
 	md := func(findings string) string { return filepath.Join(findings, fdir, "finding.md") }
-	pushSteps(t, e, "acme", wDora,
+	addSteps(t, e, "acme", wDora,
 		func(d string) (err error) {
 			if b, err = os.ReadFile(md(d)); err == nil {
 				err = os.RemoveAll(filepath.Join(d, fdir))
@@ -65,7 +64,7 @@ func TestHistoryOfAFindingPutBack(t *testing.T) {
 	if b := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(b, "Changed by alice") {
 		t.Errorf("conflict %d: %s", rec.Code, between(b, "Changed by", "<"))
 	}
-	if got := rowsOf(t, e, "dora", fshort+"/history"); got != "dora push 2, dora push 1, alice edited Impact, alice created" {
+	if got := rowsOf(t, e, "dora", fshort+"/history"); got != "dora commit 2, dora commit 1, alice edited Impact, alice created" {
 		t.Errorf("rows %q", got)
 	}
 	// what the deletion took can't be restored from it
@@ -94,7 +93,7 @@ func TestCopiedOriginalAfterASplitRename(t *testing.T) {
 	}
 	const dir = "F-001-renamed"
 	var b []byte
-	pushSteps(t, e, "rt", wDora,
+	addSteps(t, e, "rt", wDora,
 		func(d string) (err error) {
 			if b, err = os.ReadFile(filepath.Join(d, fdir, "finding.md")); err == nil {
 				err = os.RemoveAll(filepath.Join(d, fdir))
@@ -118,25 +117,24 @@ func TestCopiedOriginalAfterASplitRename(t *testing.T) {
 	}
 }
 
-// A push gives the original another folder name: the retest's page still shows
-// it with its status and Open, for who is on its team.
+// The original has got another folder name: the retest's page still shows it with its status and Open, for who is on its team.
 func TestRetestOfARenamedOriginal(t *testing.T) {
 	e := setup(t)
 	e.retestOfTest(t, "rt")
-	pushSteps(t, e, "acme", wDora, func(d string) error {
+	addSteps(t, e, "acme", wDora, func(d string) error {
 		return os.Rename(filepath.Join(d, fdir), filepath.Join(d, "F-001-renamed"))
 	})
 	b := e.do(t, "dora", "GET", "/e/rt/f/001", nil, nil).Body.String()
 	wantAll(t, "the original", between(b, `<section class="panel compact orig">`, "</section>"), `<span class="tag status-`, `href="/e/acme/f/001">Open</a>`)
 }
 
-// Alice makes a finding in her clone and drops it again before she pushes.
-// The website gives the number, and with the same title the folder, to bob's:
-// its history is bob's alone.
+// The commits of a clone made a finding and dropped it again. The website gives
+// the number, and with the same title the folder, to bob's: its history is
+// bob's alone.
 func TestHistoryOfAFindingInADroppedOnesFolder(t *testing.T) {
 	e := setup(t)
 	const dir = "F-002-xss"
-	pushSteps(t, e, "acme", wAlice,
+	addSteps(t, e, "acme", wAlice,
 		func(d string) error {
 			os.MkdirAll(filepath.Join(d, dir), 0o755)
 			return os.WriteFile(filepath.Join(d, dir, "finding.md"), []byte("---\nid: F-002\ntitle: XSS\nauthor: alice\n---\n\n## Description\n\nDropped.\n"), 0o644)

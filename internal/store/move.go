@@ -506,7 +506,7 @@ func (s *Store) copyFiles(m db.Move, ref FindingRef, raw []byte) (prev map[strin
 
 // renumbered is the finding file raw with another ID, and with the names of
 // engagement to in its template_fields, those its template asks for (fieldsIn).
-// Every other byte stays: Bytes would write a pushed file's own layout anew.
+// Every other byte stays: Bytes would write a layout of the file's own anew.
 func renumbered(raw []byte, id string, asks []string, to Engagement) ([]byte, error) {
 	f, err := finding.Parse(raw)
 	if err != nil {
@@ -704,8 +704,8 @@ var errMoveLost = errors.New("the finding is in neither engagement")
 func movedHere(fid string) string { return fid + ": moved here" }
 
 // arrived reports whether the commit that brought the finding of m is in the
-// new engagement's history. The finding can be gone there since: a push deletes
-// it or gives it another number. The database is not asked, for a restored one
+// new engagement's history. The finding can be gone there since, deleted or
+// given another number by hand. The database is not asked, for a restored one
 // can be ahead of the files.
 func (s *Store) arrived(m db.Move) (bool, error) {
 	repo, err := s.EngRepo(m.ToEng)

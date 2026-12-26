@@ -74,7 +74,7 @@ func (e SectionEdit) apply(_ *Store, f *finding.Finding) (string, error) {
 	if e.Base != "" && BodyHash(cur) != e.Base {
 		return "", ErrConflict
 	}
-	// the text it has, in another layout (a pushed file): nothing to write
+	// the text it has, in another layout (a file written by hand): nothing to write
 	if !ok || SectionText(cur) != SectionText(e.Body) {
 		f.SetSection(e.Name, e.Body)
 	}
@@ -113,7 +113,7 @@ func (e AssetsEdit) apply(s *Store, f *finding.Finding) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// a clone does not know which findings are copies: the push decides
+	// without a database nothing says which findings are copies
 	if _, had := withoutResults(clean); had && s.db != nil && f.Meta.Retest == nil {
 		return "", fmt.Errorf("%w: %s is not a retest finding", ErrInvalidValue, f.Meta.ID)
 	}

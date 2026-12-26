@@ -64,13 +64,13 @@ func TestEngagementTestersValues(t *testing.T) {
 		prev := e
 		prev.Testers = "somebody else"
 		for what, p := range map[string]*Engagement{"a new engagement": nil, "a change": &prev} {
-			ps := EngagementProblems(p, e)
+			ps := engagementProblems(p, e)
 			if want.ok && len(ps) != 0 || !want.ok && (len(ps) != 1 || ps[0] != noTesters) {
 				t.Errorf("%q, %s: problems %q", src, what, ps)
 			}
 		}
 		same := e
-		if ps := EngagementProblems(&same, e); len(ps) != 0 {
+		if ps := engagementProblems(&same, e); len(ps) != 0 {
 			t.Errorf("%q, as it was: problems %q", src, ps)
 		}
 	}

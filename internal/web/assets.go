@@ -45,7 +45,7 @@ func (v assetsView) Results() []option {
 }
 
 // maxAssetRows is as far as Add row grows the editor's list. A longer list
-// (an agent's, a push's, a merge's) is drawn and saved whole, up to
+// (an agent's, a merge's) is drawn and saved whole, up to
 // maxEditorAssets.
 const maxAssetRows = 500
 
@@ -148,7 +148,7 @@ func (s *Server) assetsEdit(w http.ResponseWriter, r *http.Request) {
 
 // assetsDirty: the editor drawn again (Add row, Remove, a refusal with
 // message msg) holds rows other than the saved ones, so leaving it asks
-// first. Both lists are compared cleaned (a push may keep an empty row).
+// first. Both lists are compared cleaned (a file can have an empty row).
 func assetsDirty(rows, saved []finding.Asset, msg string) bool {
 	clean, err := store.CleanAssets(rows)
 	if s, err := store.CleanAssets(saved); err == nil {

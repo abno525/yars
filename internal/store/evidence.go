@@ -53,15 +53,8 @@ var (
 	pointerRe = regexp.MustCompile(`^` + regexp.QuoteMeta(pointerVersion) + `\noid sha256:([0-9a-f]{64})\nsize ([1-9][0-9]*)\n$`)
 )
 
-// PointerError is a pointer that does not parse, or whose bytes the
-// engagement does not hold. A push can put it right: git has the pointer only.
-type PointerError struct{ Msg string }
-
-func (e *PointerError) Error() string { return ErrInvalidValue.Error() + ": " + e.Msg }
-func (e *PointerError) Unwrap() error { return ErrInvalidValue }
-
 // errPointer rejects a file that starts as a pointer and is none.
-var errPointer = &PointerError{"the evidence pointer does not parse"}
+var errPointer = fmt.Errorf("%w: the evidence pointer does not parse", ErrInvalidValue)
 
 // ParsePointer reads a pointer file. ok is false and err nil for a file that
 // does not start with the version line; err (ErrInvalidValue, "the evidence
@@ -163,15 +156,15 @@ func (s *Store) fillEvidence(engID, dir string, a *Attachment) {
 }
 
 // checkPointer refuses a file that starts as an evidence pointer when it does
-// not parse, or when held says its bytes are not there (nil: none are): it
-// would list as evidence nobody can open.
-func checkPointer(data []byte, held func(Pointer) bool) error {
+// not parse, or when the engagement does not hold its bytes: it would list as
+// evidence nobody can open.
+func (s *Store) checkPointer(engID string, data []byte) error {
 	p, ok, err := ParsePointer(data)
 	if err != nil || !ok {
 		return err
 	}
-	if held == nil || !held(p) {
-		return &PointerError{"evidence sha256:" + p.SHA256[:4] + "… is not on the server; upload the file on the website"}
+	if !EvidenceHeld(s.repo.Dir, engID, p) {
+		return fmt.Errorf("%w: evidence sha256:%s… is not on the server; upload the file on the website", ErrInvalidValue, p.SHA256[:4])
 	}
 	return nil
 }
@@ -442,8 +435,8 @@ var ErrOldCopy = errors.New("the evidence is not purged: a copy of it is left in
 // of the engagement that points at them. The pointers stay, and nothing is
 // committed: the files a sign-off was given for are the same. Directors only;
 // not on an archived engagement. It runs under the engagement's lock, so an
-// upload of the same bytes and a push are wholly before or after it. Bytes
-// that are gone already are no error.
+// upload of the same bytes is wholly before or after it. Bytes that are gone
+// already are no error.
 //
 // The bytes that a move left in the engagements these findings were in before
 // go first (purgeBefore), each under that engagement's lock: when one of them

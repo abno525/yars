@@ -164,8 +164,8 @@ func (d *DB) UserCount() (int, error) {
 	return n, err
 }
 
-// ErrEmailTaken: another account has that email already (git pushes are
-// matched to accounts by the commit's author email).
+// ErrEmailTaken: another account has that email already. An account commits
+// with its email, so two with one could not be told apart in the history.
 var ErrEmailTaken = errors.New("email used by another account")
 
 // commitEmail is the SQL for the email an account commits as (its own, or

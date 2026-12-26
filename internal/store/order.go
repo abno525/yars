@@ -89,11 +89,11 @@ func orderYAML(ids []string) ([]byte, error) {
 	return b.Bytes(), errors.Join(err, enc.Close())
 }
 
-// OrderProblems says why next is refused as an engagement's order.yaml: it does
+// orderProblems says why next is refused as an engagement's order.yaml: it does
 // not parse, or it names a finding that does not exist. An ID that prev (the
 // file as it was, nil for none) has already stays: its finding may be gone
 // since. A prev that does not parse has none.
-func OrderProblems(prev, next []byte, exists func(id string) bool) []string {
+func orderProblems(prev, next []byte, exists func(id string) bool) []string {
 	ids, err := ParseOrder(next)
 	if err != nil {
 		return []string{err.Error()}
@@ -153,7 +153,7 @@ func (s *Store) SetReportOrder(eng string, ids []string, base string, u config.U
 		exists := func(id string) bool {
 			return slices.ContainsFunc(refs, func(r FindingRef) bool { return r.F.Meta.ID == id })
 		}
-		if ps := OrderProblems(prev, next, exists); len(ps) > 0 {
+		if ps := orderProblems(prev, next, exists); len(ps) > 0 {
 			return nil, fmt.Errorf("%w: %s", ErrInvalidValue, strings.Join(ps, "; "))
 		}
 		return next, nil

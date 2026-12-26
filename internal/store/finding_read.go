@@ -143,7 +143,7 @@ func applyState(m *finding.Meta, st db.State, hash string, f workflow.Flow) {
 	}
 	if drifted {
 		// the content changed after approval without a director's edit
-		// through YARS (e.g. a push that raced the approve): review again
+		// through YARS (e.g. by hand in the data folder): review again
 		m.Status = "verification"
 	}
 }
@@ -280,7 +280,7 @@ func (s *Store) readAs(engID, dir string, states map[string]db.State, noAI *bool
 	if err != nil {
 		return FindingRef{}, nil, &UnreadableError{Eng: engID, Dir: dir, Err: err}
 	}
-	// a title pushed over git can still hold bidi controls: never show them
+	// a title written by hand can hold bidi controls: never show them
 	f.Meta.Title = CleanTitle(f.Meta.Title)
 	st := db.State{Status: "draft"}
 	if s.db != nil {

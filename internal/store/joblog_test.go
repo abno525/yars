@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -187,36 +186,5 @@ func TestCheckRunEndIsLogged(t *testing.T) {
 	if recs := out.With("check run dropped"); len(recs) != 1 || recs[0].Str("eng") != eng || recs[0].Str("finding") != "F-001" ||
 		recs[0].Str("user") != "alice" || recs[0].Str("outcome") != "interrupted" {
 		t.Fatalf("dropped run:\n%s", out.Text())
-	}
-}
-
-// A push writes one info line: accepted when the branch moved, refused when
-// it did not, with the engagement (or the main repo), the account and the
-// time.
-func TestPushIsLogged(t *testing.T) {
-	s, dir, fd := ready(t)
-	lg, out := logs.NewRecorder()
-	s.Logger = lg
-	ed := filepath.Join(dir, "engagements", eng)
-	s.ReceivePush(eng, uBob, func() {})
-	recs := out.With("push refused")
-	if len(recs) != 1 || recs[0].Level != slog.LevelInfo || recs[0].Str("eng") != eng || recs[0].Str("user") != "bob" || !recs[0].Has("ms") {
-		t.Fatalf("a push that moved nothing:\n%s", out.Text())
-	}
-	out.Reset()
-	s.ReceivePush(eng, uBob, func() {
-		git(t, ed, "commit", "-q", "--allow-empty", "-m", "pushed zqcommit7f3kq")
-	})
-	if recs := out.With("push accepted"); len(recs) != 1 || recs[0].Level != slog.LevelInfo || recs[0].Str("eng") != eng || recs[0].Str("user") != "bob" ||
-		!recs[0].Has("ms") || len(out.With("push refused")) != 0 {
-		t.Fatalf("a push that moved the branch:\n%s", out.Text())
-	}
-	if strings.Contains(out.Text(), "zqcommit7f3kq") || strings.Contains(out.Text(), strings.TrimPrefix(fd, "F-001")) {
-		t.Fatalf("the log holds text:\n%s", out.Text())
-	}
-	out.Reset()
-	s.ReceivePush("", uBob, func() {})
-	if recs := out.With("push refused"); len(recs) != 1 || recs[0].Str("repo") != "main" || recs[0].Has("eng") || recs[0].Str("user") != "bob" {
-		t.Fatalf("a push to the main repo:\n%s", out.Text())
 	}
 }

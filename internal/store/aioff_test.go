@@ -267,17 +267,17 @@ func TestEngagementAIValues(t *testing.T) {
 			t.Fatalf("%q: %v", src, err)
 		}
 		e.Type = "pentest"
-		ps := EngagementProblems(nil, e)
+		ps := engagementProblems(nil, e)
 		if e.AIOff() != want.off || (len(ps) == 0) != want.ok {
 			t.Errorf("%q: off %v, problems %v", src, e.AIOff(), ps)
 		}
 		if !want.ok && !strings.Contains(strings.Join(ps, "; "), "ai must be on or off") {
 			t.Errorf("%q: problems %v", src, ps)
 		}
-		// a push that changes nothing else is refused the same way
+		// a change of nothing else is refused the same way
 		prev := e
 		prev.AI = ""
-		if ps := EngagementProblems(&prev, e); (len(ps) == 0) != want.ok {
+		if ps := engagementProblems(&prev, e); (len(ps) == 0) != want.ok {
 			t.Errorf("%q as a change: problems %v", src, ps)
 		}
 	}

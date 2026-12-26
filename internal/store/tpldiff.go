@@ -78,7 +78,7 @@ func (s *Store) versionsApart(ref FindingRef, slug string, vs []TemplateVersion,
 	for n := range renames {
 		before, after := parsedOrNil(files[2+2*n]), parsedOrNil(files[3+2*n])
 		if before == nil || after == nil {
-			continue // a push deleted it there, or it does not parse
+			continue // not there in that commit, or it does not parse
 		}
 		old = renamedAs(old, renamesBetween(before, after), rowOrder(after))
 	}

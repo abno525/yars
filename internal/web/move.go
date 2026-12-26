@@ -291,8 +291,8 @@ func (s *Server) movePost(w http.ResponseWriter, r *http.Request) {
 		s.renderMove(w, r, http.StatusBadRequest, "", addTeam, "Pick the engagement to move to")
 		return
 	}
-	// it waits for a push to end, and copies the evidence where the disk has no
-	// links: longer than the server's write timeout allows
+	// it waits for both engagements' locks, and copies the evidence where the
+	// disk has no links: longer than the server's write timeout allows
 	clearDeadlines(w)
 	ref, err := s.Store.MoveFinding(r.PathValue("eng"), r.PathValue("fid"), to, addTeam, auth.UserFrom(r.Context()))
 	var d *workflow.Denied

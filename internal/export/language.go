@@ -66,8 +66,8 @@ func (b Brand) date(iso string) string {
 // LanguagesDir is where a data folder keeps its languages.
 func LanguagesDir(dataDir string) string { return filepath.Join(dataDir, ".yars", "languages") }
 
-// ParseLanguage reads one language file (<code>.yaml); an upload and a git push
-// of one are held to the same checks. An error names the key it is about.
+// ParseLanguage reads one language file (<code>.yaml); an upload is held to the
+// same checks. An error names the key it is about.
 func ParseLanguage(file string, b []byte) (Words, error) {
 	code, ok := strings.CutSuffix(file, ".yaml")
 	switch {

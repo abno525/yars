@@ -10,8 +10,8 @@ import (
 )
 
 // NameList is a list of accounts in a finding's front matter. What it may hold
-// is said once, here: the website, MCP and a push all ask it. Who may change
-// it is workflow.CanSetCoAuthors.
+// is said once, here: the website and MCP both ask it. Who may change it is
+// workflow.CanSetCoAuthors.
 type NameList struct {
 	Key string // in the front matter
 	Of  func(finding.Meta) []string
@@ -55,7 +55,7 @@ func (l NameList) Refusal(n string, x config.User, found bool, reviewers []strin
 
 // checkNew refuses the first name of list that had does not have and that
 // cannot be new on it. One that was there stays, whatever became of the
-// account. A clone has no accounts: its push is asked.
+// account. Without a database there are no accounts to ask.
 func (s *Store) checkNew(l NameList, engID string, had, reviewers, list []string) error {
 	if s.db == nil {
 		return nil

@@ -95,8 +95,8 @@ func openData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 }
 
 // refuseClone refuses a clone of a data folder: a repository with a git
-// remote and no .yars/yars.db. yars init makes the database, git ignores it
-// and no push can add it, so a clone has none. The start's reset would
+// remote and no .yars/yars.db. yars init makes the database and git ignores
+// it, so a clone has none. The start's reset would
 // discard what its owner has not committed, and an account command would make
 // a database there. A server's folder with a remote has the database; one
 // that lost it and has no remote still gets a new one.
@@ -125,7 +125,7 @@ func openServerData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 // checkDataFolder refuses a git repository that is no YARS data folder: one
 // with .yars/config.yaml neither in its files nor in its last commit. Every
 // yars init has written and committed that file (yars seed and the Docker
-// image run it, a restore unpacks it), and a push cannot delete it. A data
+// image run it, a restore unpacks it), and nothing in YARS deletes it. A data
 // folder whose file was deleted by hand still has it in its last commit, and
 // the start puts it back. yars serve asks before anything in the folder is
 // changed: in another repository its reset would discard uncommitted work,

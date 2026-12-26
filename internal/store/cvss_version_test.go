@@ -2,7 +2,6 @@ package store
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -285,35 +284,5 @@ func TestReasonOfOtherVersion(t *testing.T) {
 	}
 	if c := last(t, dir, "%s"); c != "F-001: edit CVSS reason VC" {
 		t.Fatalf("commit %q", c)
-	}
-}
-
-// A file that moves its vector to the other version takes the reasons of
-// metrics that are gone out; any other edit of it is not asked.
-func TestReasonsLeftByAMove(t *testing.T) {
-	parse := func(vector, reasons string) *finding.Finding {
-		t.Helper()
-		f, err := finding.Parse([]byte("---\nid: F-001\ntitle: X\nseverity: " + SeverityOf(finding.Meta{CVSS: vector}) + "\ncvss: " + vector + "\n" + reasons + "---\n\n## Impact\n\nx\n"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return f
-	}
-	const old, odd = "cvss_reasons:\n    AC: no race\n    I: one table\n    C: every table\n", "cvss_reasons:\n    FOO: x\n"
-	left := []string{"cvss_reasons C: not a CVSS 4.0 metric; remove it", "cvss_reasons I: not a CVSS 4.0 metric; remove it"}
-	for _, c := range []struct {
-		name   string
-		f, old *finding.Finding
-		want   []string
-	}{
-		{"moved, the reasons left", parse(vec40a, old), parse(vec98, old), left},
-		{"moved without them", parse(vec40a, "cvss_reasons:\n    AC: no race\n"), parse(vec98, old), nil},
-		{"another vector of the version", parse(vec40b, old), parse(vec40a, old), nil},
-		{"an odd key, no move", parse(vec91, odd), parse(vec98, odd), nil},
-		{"new", parse(vec40a, old), nil, nil},
-	} {
-		if ps := FindingProblems(scoresIn("4.0"), c.f, c.old); !slices.Equal(ps, c.want) {
-			t.Errorf("%s: %q, want %q", c.name, ps, c.want)
-		}
 	}
 }

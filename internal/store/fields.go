@@ -141,10 +141,10 @@ func (s *Store) changeVector(ch CVSSChange) (cvss.Vector, error) {
 }
 
 // applyCVSS writes ch into f, a finding or a template: v is ch's vector
-// (changeVector). It is refused with ErrConflict when a row ch writes
-// changed since it was read, then as a push is when the vector is of a
-// version it may not have (CheckCVSS), and returns the commit message and the
-// new bases of every CVSS row.
+// (changeVector). It is refused with ErrConflict when a row ch writes changed
+// since it was read, then when the vector is of a version it may not have
+// (CheckCVSS). It returns the commit message and the new bases of every CVSS
+// row.
 func applyCVSS(cfg config.Config, f *finding.Finding, ch CVSSChange, v cvss.Vector) (string, map[string]string, error) {
 	m := f.Meta
 	reasons := ch.Reasons
@@ -193,7 +193,7 @@ func applyCVSS(cfg config.Config, f *finding.Finding, ch CVSSChange, v cvss.Vect
 			return "", nil, fmt.Errorf("%w: set a CVSS vector first", ErrInvalidValue)
 		}
 	} else if v != nil {
-		// stored canonical, as a push must be
+		// stored canonical
 		if _, err := CheckCVSS(cfg, v.String(), m.CVSS); err != nil {
 			return "", nil, err
 		}

@@ -37,9 +37,9 @@ func (s *Server) publishChange(c store.Change) {
 }
 
 // events streams changes to one engagement (eng) or one finding in it (f,
-// the finding's ID) as server-sent events: chat, workflow, content, push.
-// A client reconnecting with a Last-Event-ID older than a matching event
-// gets one "resync" event instead of the ones it missed.
+// the finding's ID) as server-sent events, named by their kind. A client
+// reconnecting with a Last-Event-ID older than a matching event gets one
+// "resync" event instead of the ones it missed.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	eng, fid := q.Get("eng"), q.Get("f")

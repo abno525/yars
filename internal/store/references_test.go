@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -56,44 +55,6 @@ func TestCleanReferences(t *testing.T) {
 		if c.err == "" && err != nil || c.err != "" && (!errors.Is(err, ErrInvalidValue) || err.Error() != ErrInvalidValue.Error()+": "+c.err) {
 			t.Errorf("%s: %v, want %q", c.name, err, c.err)
 		}
-	}
-}
-
-// What a push may carry is what the website would write.
-func TestReferencesProblems(t *testing.T) {
-	const noList = "references must be a list of IDs, one per line"
-	for _, c := range []struct {
-		name, key string
-		want      []string
-	}{
-		{"none", "", nil},
-		{"IDs", "references: [CWE-89, A03:2021, CVE-2024-3094]\n", nil},
-		{"a text", "references: see below\n", []string{noList}},
-		{"an ID that is no list", "references: CWE-89\n", []string{noList}},
-		{"a map", "references: {cwe: 89}\n", []string{noList}},
-		{"a number in the list", "references: [cwe-89, 79]\n", []string{noList}},
-		{"another spelling", "references: [CWE-79, cwe-89]\n", []string{"references: item 2: write CWE-89"}},
-		{"an address and an OWASP ID that is none", "references: [CWE-79, https://example.com, A11:2021]\n", []string{
-			"references: item 2: https://example.com" + noRef,
-			"references: item 3: A11:2021 is not in the OWASP Top 10 of 2021 or 2025 or the API Security Top 10 of 2023",
-		}},
-		{"an empty item", "references: [CWE-79, \"\"]\n", []string{"references: item 2: the ID is empty"}},
-		{"an ID twice", "references: [CWE-89, CWE-79, CWE-89]\n", []string{"references: item 3: CWE-89 is listed twice"}},
-		{"an ID twice, in two spellings", "references: [CWE-89, cwe-89]\n", []string{"references: item 2: CWE-89 is listed twice"}},
-		{"50", "references: [" + strings.Join(cwes(50), ", ") + "]\n", nil},
-		{"51 of anything", "references: [see below, " + strings.Join(cwes(50), ", ") + "]\n", []string{"references: at most 50 IDs"}},
-	} {
-		if got := ReferencesProblems(refsFile(t, c.key).Meta.References); !slices.Equal(got, c.want) {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
-		}
-	}
-	// what the website stores passes
-	clean, err := CleanReferences([]string{"cwe 89", "api01:2023", "cwe89", "cve-1999-0001"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ps := ReferencesProblems(finding.NewReferences(clean...)); len(ps) != 0 {
-		t.Errorf("%q: %q", clean, ps)
 	}
 }
 
@@ -355,13 +316,6 @@ func TestOldReferencesKept(t *testing.T) {
 		if step != nil {
 			t.Fatal(step)
 		}
-	}
-	f := load(t, s, fd).F
-	if ps := FindingProblems(config.Default(), f, f); len(ps) != 0 {
-		t.Errorf("the file as it is: %q", ps)
-	}
-	if ps := FindingProblems(config.Default(), f, nil); len(ps) != 1 {
-		t.Errorf("as a new file: %q", ps)
 	}
 	if err := s.UpdateDetails(eng, fd, map[string]string{"Location": "POST /x"}, "", uDora); err != nil {
 		t.Fatal(err)

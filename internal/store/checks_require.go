@@ -3,7 +3,6 @@ package store
 import (
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -297,6 +296,3 @@ func (s *Store) CheckGates(keys []GateKey) (map[string]string, error) {
 	}
 	return out, nil
 }
-
-// IsGate reports whether a refusal is the check gate's.
-func IsGate(reason string) bool { return strings.Contains(reason, "run check first: ") }

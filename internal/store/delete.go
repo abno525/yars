@@ -30,7 +30,7 @@ import (
 
 // DeletedPrefix starts the name a deleted engagement's folder has until it is
 // removed. No engagement ID starts with a dot (ValidID), so no list, page,
-// push, export or pointer sync sees it.
+// clone, export or pointer sync sees it.
 const DeletedPrefix = ".deleted-"
 
 // asideDir is the data-dir path of engagement id's folder while it is deleted.
@@ -111,7 +111,7 @@ func (s *Store) DirectRetests(eng string) ([]Engagement, error) {
 // DeleteEngagement deletes eng for good: its repository, evidence, issued
 // reports and rows (directors only). It must be archived, since the time at
 // (EngMeta's ArchivedAt, as the page showed it). who is the account as it is
-// now: it is asked under the engagement's lock, which a push or an export can
+// now: it is asked under the engagement's lock, which an export or a backup can
 // hold for minutes. A nil answer means it is deleted, also when a file could
 // not be removed yet: FinishDeletes tries that again.
 func (s *Store) DeleteEngagement(eng, at string, who func() (config.User, error)) error {
@@ -185,7 +185,7 @@ func (s *Store) DeleteDates() (map[string]time.Time, error) {
 
 // DeleteDue deletes the engagements whose time has come at now, by ID, as
 // yars, and returns how many. The number of days and stop are asked again for
-// each one under its lock: the deletions and the waits for a push can be
+// each one under its lock: the deletions and the waits for a lock can be
 // long, and a 0 that an admin saves meanwhile ends the run. One that fails is
 // logged and does not hold up the next.
 func (s *Store) DeleteDue(now time.Time, stop func() bool) int {
@@ -238,7 +238,7 @@ func (s *Store) logUnfinished(eng string, err error) {
 }
 
 // startDelete counts eng among the deletions in progress until the result is
-// called. A count and no lock: a deletion can wait minutes for a push, and
+// called. A count and no lock: a deletion can wait minutes for an export, and
 // the daily run must not wait with it.
 func (s *Store) startDelete(eng string) (done func()) { return s.repos.startDelete(eng) }
 

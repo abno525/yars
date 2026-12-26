@@ -50,13 +50,13 @@ func TestFilter(t *testing.T) {
 	none(t, fin)
 	recv(t, eng)
 
-	// a push names only the engagement: every finding in it hears it
-	h.Publish(Event{Eng: "acme", Kind: Push})
-	if got := recv(t, fin); got.Kind != Push {
+	// an event that names only the engagement: every finding in it hears it
+	h.Publish(Event{Eng: "acme", Kind: Content})
+	if got := recv(t, fin); got.Kind != Content {
 		t.Fatalf("got %+v", got)
 	}
-	// a push to the main repo reaches everyone
-	h.Publish(Event{Kind: Push})
+	// one that names no engagement reaches everyone
+	h.Publish(Event{Kind: Content})
 	recv(t, other)
 }
 

@@ -3,20 +3,15 @@ package store
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
-	"github.com/abno525/yars/internal/finding"
-	"github.com/abno525/yars/internal/workflow"
 )
 
-// The content rules below are shared by the website (the store's writes)
-// and git pushes (package policy): what the website can't save, a push
-// can't carry. Each returns an ErrInvalidValue error in plain words.
+// The content rules below are those of every write, of the website and of MCP.
+// Each returns an ErrInvalidValue error in plain words.
 
 // ValidTitle accepts a title as stored: one line of 1–200 characters with
 // no spaces at either end and no hidden text-direction characters (the
@@ -69,53 +64,6 @@ func knownSeverity(cfg config.Config, sev string) error {
 	return fmt.Errorf("%w: unknown severity %s (configured: %s)", ErrInvalidValue, sev, strings.Join(cfg.Severities, ", "))
 }
 
-// CheckSeverity accepts a severity as stored with its reason and the vector:
-// one of the configured severities ("" too, without a vector), and with a
-// valid vector either the vector's rating and no reason, or another one and
-// the reason for it (Override). Without a vector there is nothing to explain.
-func CheckSeverity(cfg config.Config, sev, reason, vector string) error {
-	if sev != "" {
-		if err := knownSeverity(cfg, sev); err != nil {
-			return err
-		}
-	}
-	given := CleanSeverityReason(reason) != ""
-	if vector == "" {
-		if given {
-			return fmt.Errorf("%w: severity_reason needs a CVSS vector; add cvss or remove severity_reason", ErrInvalidValue)
-		}
-		return nil
-	}
-	v, err := cvss.Parse(vector)
-	if err != nil {
-		return nil // CheckCVSS says what is wrong with it
-	}
-	score, _ := cvss.Score(v)
-	r := cvss.Rating(score)
-	switch {
-	case sev == r && given:
-		return fmt.Errorf("%w: severity %s is the CVSS rating; remove severity_reason", ErrInvalidValue, sev)
-	case sev == r, sev != "" && given:
-		return nil
-	}
-	shown, or := sev, orReason
-	if sev == "" {
-		shown, or = "(none)", "" // a reason alone makes no override
-	}
-	return fmt.Errorf("%w: severity %s does not match the CVSS vector (score %s is %s); set severity: %s%s", ErrInvalidValue, shown, cvss.FormatScore(score), r, r, or)
-}
-
-// orReason ends the refusal of a severity that is not the rating, where an
-// override is the other way out.
-const orReason = ", or add severity_reason"
-
-// CheckAssets accepts an asset list as stored: every row passes
-// CleanAssets (rows left empty are harmless).
-func CheckAssets(list []finding.Asset) error {
-	_, err := CleanAssets(list)
-	return err
-}
-
 // MaxCoAuthors is the most co-authors a finding names, and the most finders.
 const MaxCoAuthors = 8
 
@@ -148,170 +96,6 @@ func SameNames(a, b []string) bool {
 	return slices.Equal(set(a), set(b))
 }
 
-// SectionProblems checks a finding's (or template's) section bodies, that
-// every section has a name (a heading of "##" and spaces has none, and no
-// page can show or edit it), and that no section name is used twice: only
-// the first one can be shown or edited, yet both would ship in exports.
-func SectionProblems(f *finding.Finding) []string {
-	var ps []string
-	seen := map[string]bool{}
-	for _, s := range f.Sections {
-		if s.Name == "" {
-			ps = append(ps, "a section heading (##) has no name; name it or remove it")
-			continue
-		}
-		if err := finding.ValidateBody(s.Body); err != nil {
-			ps = append(ps, "section "+s.Name+": "+err.Error())
-		}
-		if seen[s.Name] {
-			ps = append(ps, "section "+s.Name+" appears twice; merge them into one")
-		}
-		seen[s.Name] = true
-	}
-	return ps
-}
-
-// preambleProblem is the refusal for text between the front matter and the
-// first section heading ("" when there are only blank lines): no page shows
-// it and no export carries it. An unclosed code fence there hides every
-// heading after it, so the file has no sections at all.
-func preambleProblem(f *finding.Finding) string {
-	if strings.TrimSpace(f.Preamble) == "" {
-		return ""
-	}
-	p := "text before the first section heading is not shown or exported; move it under a ## heading"
-	if err := finding.ValidateBody(f.Preamble); err != nil && len(f.Sections) == 0 {
-		p += " (it has an " + err.Error() + ", which hides the headings after it)"
-	}
-	return p
-}
-
-// FindingProblems checks a finding file's content against the rules the
-// website saves by: workflow keys, title, co-authors, CVSS, severity, assets,
-// references, text before the first heading and sections. With old (the
-// previous version of the file), only the parts that changed are checked, so
-// an edit of one part is never refused for a problem another part already had.
-func FindingProblems(cfg config.Config, f, old *finding.Finding) []string {
-	return contentProblems(cfg, f, old, false)
-}
-
-// TemplateProblems is FindingProblems for a template, which takes no
-// override: its severity is the vector's rating.
-func TemplateProblems(cfg config.Config, f, old *finding.Finding) []string {
-	return contentProblems(cfg, f, old, true)
-}
-
-func contentProblems(cfg config.Config, f, old *finding.Finding, tpl bool) []string {
-	var ps []string
-	add := func(err error) {
-		if err != nil {
-			ps = append(ps, Refusal(err))
-		}
-	}
-	if l, ok := f.Legacy(); ok {
-		ps = append(ps, "workflow state is managed in YARS, not in the file; remove "+strings.Join(l.Keys, ", ")+" from the front matter")
-	}
-	n := f.Meta
-	var o finding.Meta
-	if old != nil {
-		o = old.Meta
-	}
-	if old == nil || n.Title != o.Title {
-		add(ValidTitle(n.Title))
-	}
-	for _, l := range []NameList{CoAuthorList, FinderList} {
-		switch list := l.Of(n); {
-		case SameNames(list, l.Of(o)):
-		case !tpl:
-			add(l.Check(n.Author, list))
-		case len(list) > 0:
-			ps = append(ps, "a template takes no "+l.Key+"; remove it")
-		}
-	}
-	cvssChanged := old == nil || n.CVSS != o.CVSS
-	if cvssChanged {
-		_, err := CheckCVSS(cfg, n.CVSS, o.CVSS)
-		add(err)
-		ps = append(ps, reasonsLeft(n, o)...)
-	}
-	sevChanged, whyChanged := cvssChanged || n.Severity != o.Severity, n.SeverityReason != o.SeverityReason
-	switch {
-	case tpl:
-		if sevChanged {
-			if err := CheckSeverity(cfg, n.Severity, "", n.CVSS); err != nil {
-				add(errors.New(strings.TrimSuffix(err.Error(), orReason)))
-			}
-		}
-		if whyChanged && CleanSeverityReason(n.SeverityReason) != "" {
-			ps = append(ps, "a template takes no severity_reason; remove it")
-		}
-	case sevChanged || whyChanged:
-		add(CheckSeverity(cfg, n.Severity, n.SeverityReason, n.CVSS))
-	}
-	if n.RetestResult != "" && n.RetestResult != o.RetestResult {
-		switch {
-		case tpl:
-			ps = append(ps, "a template takes no retest_result; remove it")
-		case !slices.Contains(workflow.RetestResults, n.RetestResult):
-			ps = append(ps, "retest result must be "+workflow.RetestResultsText())
-		}
-	}
-	if old == nil || !reflect.DeepEqual(n.Assets, o.Assets) {
-		rows := n.Assets
-		if tpl {
-			had := false
-			if rows, had = withoutResults(rows); had {
-				ps = append(ps, "a template takes no asset results; remove them")
-			}
-		}
-		add(CheckAssets(rows))
-	}
-	if old == nil || !n.References.Equal(o.References) {
-		ps = append(ps, ReferencesProblems(n.References)...)
-	}
-	// a front matter the website's own edits cannot rewrite (SetMeta)
-	if old == nil || f.RawMeta() != old.RawMeta() {
-		if p := f.MetaProblem(); p != "" {
-			ps = append(ps, p)
-		}
-	}
-	if old == nil || f.Preamble != old.Preamble {
-		if p := preambleProblem(f); p != "" {
-			ps = append(ps, p)
-		}
-	}
-	for _, p := range SectionProblems(f) {
-		if old != nil && !sectionProblemNew(p, old) {
-			continue
-		}
-		ps = append(ps, p)
-	}
-	return ps
-}
-
-// reasonsLeft are the problems of a vector that moved from o's CVSS version
-// to another one in n and left reasons of metrics that one does not have: no
-// page shows them.
-func reasonsLeft(n, o finding.Meta) []string {
-	v, err := cvss.Parse(n.CVSS)
-	was, wasErr := cvss.Parse(o.CVSS)
-	if err != nil || wasErr != nil || v.Version() == was.Version() {
-		return nil
-	}
-	var ps []string
-	for _, k := range slices.Sorted(maps.Keys(n.CVSSReasons)) {
-		if _, ok := cvss.MetricOf(v.Version(), k); !ok {
-			ps = append(ps, "cvss_reasons "+k+": not a CVSS "+v.Version()+" metric; remove it")
-		}
-	}
-	return ps
-}
-
-// sectionProblemNew reports whether the old version did not have problem p.
-func sectionProblemNew(p string, old *finding.Finding) bool {
-	return !slices.Contains(SectionProblems(old), p)
-}
-
 // CheckEngagement accepts an engagement.yaml's values: a one-line name,
 // a one-line client, dates as YYYY-MM-DD with the end not before the start,
 // ai on or off when it is written, brand the id of a brand (whether there is
@@ -320,15 +104,15 @@ func sectionProblemNew(p string, old *finding.Finding) bool {
 // (the engagement as it was), type and source must stay: they are fixed
 // when the engagement is created.
 func CheckEngagement(prev *Engagement, e Engagement) error {
-	if ps := EngagementProblems(prev, e); len(ps) > 0 {
+	if ps := engagementProblems(prev, e); len(ps) > 0 {
 		return fmt.Errorf("%w: %s", ErrInvalidValue, ps[0])
 	}
 	return nil
 }
 
-// EngagementProblems is every problem CheckEngagement finds (a pushed
-// engagement.yaml lists them all), in the order of the file's fields.
-func EngagementProblems(prev *Engagement, e Engagement) []string {
+// engagementProblems is every problem CheckEngagement finds, in the order of
+// the file's fields.
+func engagementProblems(prev *Engagement, e Engagement) []string {
 	var ps []string
 	name, client := strings.TrimSpace(e.Name), strings.TrimSpace(e.Client)
 	if name == "" || strings.ContainsAny(name, "\r\n") {
@@ -438,35 +222,4 @@ func CheckStructure(c config.Config) error {
 		return err
 	}
 	return c.CVSS.CheckStandard()
-}
-
-// CheckConfig accepts a .yars/config.yaml as the server loads it and as
-// Admin › Structure saves it (config.Parse, then CheckStructure).
-func CheckConfig(b []byte) (config.Config, error) {
-	c, err := config.Parse(b)
-	if err != nil {
-		return c, fmt.Errorf("cannot load: %w", err)
-	}
-	if err := CheckStructure(c); err != nil {
-		return c, err
-	}
-	return c, nil
-}
-
-// CheckAttachment accepts a file in a finding's attachments/ folder: a
-// plain name directly in the folder, at most MaxAttachment bytes, an image
-// or text (as the website accepts uploads), and not executable. An evidence
-// pointer is accepted when held says the engagement has its bytes (nil: it
-// has none).
-func CheckAttachment(name string, data []byte, executable bool, held func(Pointer) bool) error {
-	if !attachmentRe.MatchString("attachments/" + name) {
-		return fmt.Errorf("%w: attachment names are letters, digits, . _ - directly in attachments/ (no folders)", ErrInvalidValue)
-	}
-	if executable {
-		return fmt.Errorf("%w: attachments cannot be executable (chmod -x)", ErrInvalidValue)
-	}
-	if err := checkAttachment(data); err != nil {
-		return err
-	}
-	return checkPointer(data, held)
 }

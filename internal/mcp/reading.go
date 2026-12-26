@@ -231,9 +231,9 @@ func listHistory(s *Server, ctx context.Context, u config.User, a args) (string,
 	if err != nil {
 		return "", err
 	}
-	// a pushed commit's subject is free text, and so are the names of the
-	// parts that changed (a section's name, or the subject again) and the
-	// author's name: the pusher sets it, and the push compares the email only
+	// the subject of a commit made by hand is free text, and so are the names
+	// of the parts that changed (a section's name, or the subject again) and
+	// the author's name
 	type version struct {
 		Commit string `json:"commit"`
 		AI     bool   `json:"ai,omitempty"`
@@ -361,9 +361,9 @@ type madeFrom struct {
 	Dismissed int    `json:"dismissed,omitempty"` // the version last dismissed
 }
 
-// templateOf is what ref's file says of its template; nil without one. A push
-// from before the checks can have put any text there: one that is no template
-// name comes back as other.
+// templateOf is what ref's file says of its template; nil without one. A file
+// written by hand can have any text there: one that is no template name comes
+// back as other.
 func (s *Server) templateOf(ref store.FindingRef) (from *madeFrom, other string, err error) {
 	l, err := s.Store.TemplateLink(ref)
 	if err != nil {

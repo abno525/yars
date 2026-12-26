@@ -33,8 +33,8 @@ func DecodeSlot() (release func()) {
 }
 
 // PNGOf turns a BMP or WebP picture into a PNG: the exports read PNG, JPEG
-// and GIF only, so an upload is stored as one and an export converts what a
-// push or an earlier version stored. The bytes decide, not a file name. Any
+// and GIF only, so an upload is stored as one and an export converts what an
+// earlier version stored. The bytes decide, not a file name. Any
 // other data comes back as it is, with converted false. A picture that
 // cannot be read (an animated WebP is one), one over MaxPixels and one whose
 // PNG is over MaxAttachment are an ErrInvalidValue in plain words.

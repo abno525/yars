@@ -347,8 +347,8 @@ func changesOf(a, b config.Config, was structWas) int {
 	return n
 }
 
-// diskStructure is the structure as config.yaml has it now (a push
-// included) and a hash of the file's bytes: the base a save must match.
+// diskStructure is the structure as config.yaml has it now (also after an edit
+// by hand) and a hash of the file's bytes: the base a save must match.
 func (s *Server) diskStructure() (config.Config, string) {
 	dir := s.Store.Repo().Dir
 	c := s.conf()

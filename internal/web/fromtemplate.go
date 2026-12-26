@@ -74,8 +74,8 @@ type fromTplView struct {
 // tplTakes tells for each section whether Use can put next's text into ref,
 // and that text. Not one that is blank there, nor one that either file does
 // not show as its own (finding.Unclear), nor one that neither the finding nor
-// the structure knows, nor a name or a text the store refuses (a push may have
-// written it).
+// the structure knows, nor a name or a text the store refuses (a file written
+// by hand can have one).
 func (s *Server) tplTakes(ref store.FindingRef, next *finding.Finding) func(section string) (body string, ok bool) {
 	names, theirs, ours := s.sectionNames(ref.F), next.Unclear(), ref.F.Unclear()
 	return func(section string) (string, bool) {
@@ -112,7 +112,7 @@ func (s *Server) fromTplOf(r *http.Request, ref store.FindingRef) (fromTplView, 
 	}
 	v.Parts.Diffs, v.Added, v.Removed = partsOf(d.Base, d.Next, v.Full)
 	takes := s.tplTakes(ref, next)
-	// the layout is no difference: a push may write other line ends
+	// the layout is no difference: a file can have other line ends
 	text := func(body string) string { return strings.TrimSpace(store.SectionText(body)) }
 	for i := range v.Parts.Diffs {
 		p := &v.Parts.Diffs[i]

@@ -1,6 +1,6 @@
-// Package events is an in-process publish/subscribe hub: the store and the
-// git server publish what changed, and open browser tabs (server-sent
-// events) hear about the engagement or finding they show.
+// Package events is an in-process publish/subscribe hub: what changed in the
+// store is published, and open browser tabs (server-sent events) hear about
+// the engagement or finding they show.
 package events
 
 import (
@@ -16,7 +16,6 @@ const (
 	Chat     = "chat"     // a chat message
 	Workflow = "workflow" // workflow state: status, reviewers, clearances
 	Content  = "content"  // the finding's content (a commit by YARS)
-	Push     = "push"     // a git push to an engagement ("" = the main repo)
 	Check    = "check"    // a check run started, progressed or ended; a dismissal
 	Presence = "presence" // someone started, kept or stopped editing a section
 	// Board is a team board change; it is also the Fid of its events, which

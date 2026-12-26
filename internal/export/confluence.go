@@ -129,8 +129,8 @@ func pictureName(f *finding.Finding, rel string) string {
 // images inlines the attachments of f, or of the report sections (f nil), as
 // data URIs (a push shows them as attachments of the page) and removes every
 // other image, so a report can never pull in server files or remote URLs. A
-// BMP or WebP picture (an upload is stored as PNG; a push or an earlier
-// version may have left one) goes out as a PNG, named with .png added.
+// BMP or WebP picture (an upload is stored as PNG; an earlier version may have
+// left one) goes out as a PNG, named with .png added.
 // Evidence with a picture's name is removed too: what is read is its pointer,
 // not a picture. Links to attachments become names (linkNames) before the
 // pictures' bytes make the text large.
@@ -291,8 +291,8 @@ func XHTML(in Input, confluenceMacros bool) string {
 
 // sectionsOf is a finding's sections in report order: the configured
 // sections in the configuration's order, then the ones it does not name in
-// the file's order. A file may have them in any order (a push), and a name
-// twice (an old file): those stay together, in the file's order.
+// the file's order. A file may have them in any order (one written by hand),
+// and a name twice (an old one): those stay together, in the file's order.
 func sectionsOf(f *finding.Finding, in Input) []finding.Section {
 	out := make([]finding.Section, 0, len(f.Sections))
 	for _, name := range in.Cfg.Sections {

@@ -40,7 +40,7 @@ type Runner struct {
 	// kept reply is still served; the admin's Test is not asked).
 	OverLimit func() bool
 	// Results, when set, keeps script and AI results across restarts; nil
-	// keeps them in memory only (the push hook, yars lint).
+	// keeps them in memory only (yars lint).
 	Results ResultStore
 	// Logger takes the runner's log lines; nil writes none.
 	Logger *slog.Logger
@@ -59,8 +59,7 @@ type Runner struct {
 
 func (rn *Runner) log() *slog.Logger { return logs.Or(rn.Logger) }
 
-// SetAIConf replaces config.yaml's AI settings (a saved or pushed
-// config.yaml).
+// SetAIConf replaces config.yaml's AI settings (a saved config.yaml).
 func (rn *Runner) SetAIConf(c config.AIConfig) {
 	rn.aiMu.Lock()
 	rn.AIConf = c

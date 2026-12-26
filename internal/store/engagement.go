@@ -237,7 +237,7 @@ func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
 	return s.editEngagement(e.ID, "engagement "+e.ID+": settings", u.GitAuthor(), func(prev string, cur Engagement) (string, error) {
 		e.Type, e.Source = cur.Type, cur.Source // fixed at creation
 		e.AI = cur.AI                           // its own switch (SetEngagementAI)
-		if e.Testers != cur.Testers {           // one that was pushed stays as it is
+		if e.Testers != cur.Testers {           // an unchanged one stays as it is
 			e.Testers = NameLine(CleanTitle(string(e.Testers)))
 		}
 		if err := CheckEngagement(&cur, e); err != nil {
