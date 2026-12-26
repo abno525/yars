@@ -41,9 +41,11 @@ func (x subject) changedText() string {
 	return conflictText
 }
 
-// noComment: the panels have no Comment, in an archived engagement and on
-// a template, which has no chat.
-func (s *Server) noComment(x subject) bool { return x.Tpl != "" || s.Store.Archived(x.EngID) }
+// noChat: a template has no chat, so its panels have no Comment.
+func (x subject) noChat() bool { return x.Tpl != "" }
+
+// archived: a finding of an archived engagement, whose Comment is off.
+func (s *Server) archived(x subject) bool { return x.Tpl == "" && s.Store.Archived(x.EngID) }
 
 // liveOf is the live refresh of the read panel at view; a template's
 // panels have none.

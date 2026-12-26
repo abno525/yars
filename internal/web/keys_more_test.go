@@ -17,7 +17,7 @@ func TestTeamBoardKeys(t *testing.T) {
 	for _, w := range []string{`<table class="table tbtable" data-arrows>`,
 		`<td class="lid"><a href="/e/acme/board?n=L-001" id="lead-L-001" data-nav hx-get=`,
 		`hx-push-url="true" aria-keyshortcuts="N">New lead</a>`,
-		`<summary class="btn primary sm w136" aria-keyshortcuts="M">Make finding</summary>`,
+		`<summary class="btn save sm w136" aria-keyshortcuts="M">Make finding</summary>`,
 		`<summary class="btn ghost sm w96" aria-keyshortcuts="D">Dismiss</summary>`,
 		`<form class="tbcomposer" data-guard hx-post=`} {
 		if !strings.Contains(b, w) {
@@ -67,9 +67,9 @@ func TestTeamBoardGuardReview(t *testing.T) {
 	wantAll(t, "app.js", app,
 		"if (!q && tg && tg.id === 'board' && !live && !(evt.detail.verb !== 'get' && el && el.closest && el.closest('form[data-guard]')) && yarsDirty(tg)) {",
 		"var by = evt.detail.triggeringEvent, typing = !!by && (by.type === 'input' || by.type === 'search');",
-		"yarsConfirm(q, ok, function () { if (sel) sel.value = chosen; evt.detail.issueRequest(true); }, typing);",
+		"yarsConfirm(q, ok, function () { if (sel) sel.value = chosen; evt.detail.issueRequest(true); }, typing, null, calm);",
 		"if (sel) yarsSelectReset(sel);",
-		"function yarsConfirm(text, ok, done, safe, no)",
+		"function yarsConfirm(text, ok, done, safe, no, calm)",
 		"var f = safe ? d.querySelector('button[value=cancel]') || b : b;",
 		"window.addEventListener('pageshow', function () { yarsLeaving = false; });")
 	if strings.Contains(app, "evt.detail.verb === 'get' && !live") {

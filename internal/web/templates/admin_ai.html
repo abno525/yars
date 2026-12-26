@@ -22,7 +22,7 @@
     <div class="pfoot flush">
       <span class="pstate{{if or .Error (and .Test (not .Test.OK))}} error{{end}}" title="{{.Error}}{{with .Test}}{{.Error}}{{end}}">{{if .Error}}{{.Error}}{{else}}{{with .Test}}{{.At}} · {{if .OK}}{{.Took}}{{else}}{{.Error}}{{end}}{{end}}{{end}}</span>
       <button class="btn secondary w128" form="ai-test">Test</button>
-      <button class="btn primary w128">Save</button>
+      <button class="btn save w128">Save</button>
     </div>
   </form>
   <section class="panel compact sidecol">

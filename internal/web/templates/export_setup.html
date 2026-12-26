@@ -85,7 +85,7 @@
     <div class="pfoot flush">
       {{if .New}}<span class="slot w112"></span>{{else}}<button class="btn danger sm w112" form="dest-delete" data-confirm="Delete the destination {{.ID}}?">Delete</button>{{end}}
       <span class="pstate error" title="{{.Error}}">{{.Error}}</span>
-      <button class="btn primary sm w128">Save</button>
+      <button class="btn save sm w128">Save</button>
     </div>
   </form>
   {{if not .New}}<form id="dest-delete" method="post" action="/e/{{$.Eng.ID}}/export/setup/delete" hidden><input type="hidden" name="id" value="{{.ID}}"></form>{{end}}

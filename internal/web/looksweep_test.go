@@ -134,7 +134,7 @@ func TestCancelLooksLikeCancel(t *testing.T) {
 		t.Errorf("%d bulk forms end in a Cancel as wide as its neighbour", n)
 	}
 	tplHas(t, "assets.html", `<button type="button" class="btn secondary sm w96" data-redact-cancel>Cancel</button>`,
-		`<button type="button" class="btn primary sm w96" data-redact-save>Save</button>`)
+		`<button type="button" class="btn save sm w96" data-redact-save>Save</button>`)
 	tplHas(t, "checks.html", `<button type="button" class="btn secondary w96" hx-post="{{.CancelURL}}"`,
 		`<button type="button" class="btn secondary sm w120" data-dismiss-cancel="dismiss-{{.N}}">Cancel</button><button class="btn save sm w120"`)
 	tplHas(t, "chat.html", `<button type="button" class="btn secondary sm w80" data-msg-edit="{{.ID}}">Cancel</button>`)

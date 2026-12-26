@@ -137,7 +137,7 @@
 {{define "export_job"}}<div class="jobslot" id="export-job"{{if .URL}} hx-get="{{.URL}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
   {{- if .State}}<span class="tag {{if eq .State "ready"}}status-ok{{else if eq .State "failed"}}bad{{else}}job-run{{end}}">{{.State}}</span>{{else}}<span class="slot w120"></span>{{end -}}
   <span class="jobtext{{if eq .State "failed"}} error{{end}}" title="{{.Text}}">{{.Text}}</span>
-  {{- if .Download}}<a class="btn save sm w128" href="{{.Download}}">Download</a>{{else if .Result}}<a class="btn secondary sm w128" href="{{.Result}}">Result</a>{{else}}<span class="slot w128"></span>{{end -}}
+  {{- if .Download}}<a class="btn primary sm w128" href="{{.Download}}">Download</a>{{else if .Result}}<a class="btn secondary sm w128" href="{{.Result}}">Result</a>{{else}}<span class="slot w128"></span>{{end -}}
 </div>{{end}}
 
 {{define "export_result"}}
@@ -148,7 +148,7 @@
   </div>
   {{if .Download}}<div class="copyrow"><code title="{{.Filename}}">{{.Filename}}</code><a class="btn save sm w128" href="{{.Download}}">Download</a></div>{{end}}
   <table class="table stable restable flush">
-    <thead><tr><th class="c-fid">ID</th><th class="c-who">Author</th><th class="c-svc">Sent as</th><th>Result</th><th class="c-change">Change</th><th class="c-acts">Action</th></tr></thead>
+    <thead><tr><th class="c-fid">ID</th><th class="c-who">Author</th><th class="c-svc">Sent as</th><th>Result</th>{{if .HasChange}}<th class="c-change">Change</th>{{end}}{{if .HasAction}}<th class="c-acts">Action</th>{{end}}</tr></thead>
     <tbody>
       {{range .Items}}
       <tr{{if not .OK}} class="denied"{{end}}>
@@ -156,11 +156,11 @@
         <td>{{.Author}}</td>
         <td class="mono{{if and .SentAs (ne .SentAs "server")}} ownkey{{end}}">{{if eq .SentAs ""}}—{{else if eq .SentAs "server"}}server key{{else}}own key{{end}}</td>
         <td class="clip{{if not .OK}} error{{end}}" title="{{.Error}}">{{if .OK}}{{if .Marked}}sent · marked reported{{else}}sent{{with .Error}} · {{.}}{{end}}{{end}}{{else}}{{.Error}}{{end}}</td>
-        <td>{{if .Action}}<span class="tag sent-{{.Action}}">{{.Action}}</span>{{else}}<span class="tag none"></span>{{end}}</td>
-        <td><div class="actions">
-          {{- if and (not .OK) (not .Retried) $.ServerURL .SentAs (ne .SentAs "server")}}<button class="btn secondary sm w136" formaction="{{$.ServerURL}}" name="dir" value="{{.Dir}}">Use server key</button>{{else}}<span class="slot w136"></span>{{end -}}
-          {{- if .URL}}<a class="btn ghost sm w112" href="{{.URL}}" target="_blank" rel="noopener">Open</a>{{else if and (not .OK) $.Renew (eq .SentAs $.Viewer)}}<a class="btn secondary sm w112" href="{{$.Renew}}">Renew key</a>{{else}}<span class="slot w112"></span>{{end -}}
-        </div></td>
+        {{if $.HasChange}}<td>{{if .Action}}<span class="tag sent-{{.Action}}">{{.Action}}</span>{{else}}<span class="tag none"></span>{{end}}</td>{{end}}
+        {{if $.HasAction}}<td><div class="actions">
+          {{- if $.CanUseServerKey .}}<button class="btn secondary sm w136" formaction="{{$.ServerURL}}" name="dir" value="{{.Dir}}">Use server key</button>{{else}}<span class="slot w136"></span>{{end -}}
+          {{- if .URL}}<a class="btn ghost sm w112" href="{{.URL}}" target="_blank" rel="noopener">Open</a>{{else if $.CanRenew .}}<a class="btn secondary sm w112" href="{{$.Renew}}">Renew key</a>{{else}}<span class="slot w112"></span>{{end -}}
+        </div></td>{{end}}
       </tr>
       {{end}}
     </tbody>

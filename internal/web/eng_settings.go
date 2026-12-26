@@ -40,8 +40,8 @@ type engSettingsView struct {
 	// it, TestersWas the one the form was made with ("" for one that cannot
 	// print), TestersAuto what prints when none is typed
 	Testers, TestersWas, TestersAuto string
-	// TeamCols is the team table's column count: User, Role, Action; the
-	// simple workflow has no Role column
+	// TeamCols is the team table's column count: User, Role (not in the simple
+	// workflow) and Action (with CanTeam)
 	TeamCols int
 }
 
@@ -61,9 +61,12 @@ func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, statu
 		s.fail(w, err)
 		return
 	}
-	v := engSettingsView{CanEdit: p.CanManage && !p.Archive.On, CanTeam: (canEngs(p.User) || p.CanManage) && !p.Archive.On, CanLead: canEngs(p.User), Form: p.Eng, Was: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), Testers: p.Eng.TypedTesters(), TestersWas: p.Eng.TypedTesters(), TeamCols: 3}
-	if s.flow().Simple {
-		v.TeamCols = 2
+	v := engSettingsView{CanEdit: p.CanManage && !p.Archive.On, CanTeam: (canEngs(p.User) || p.CanManage) && !p.Archive.On, CanLead: canEngs(p.User), Form: p.Eng, Was: p.Eng, BrandWas: p.Eng.Brand, RiskWas: string(p.Eng.Risk), Testers: p.Eng.TypedTesters(), TestersWas: p.Eng.TypedTesters(), TeamCols: 1}
+	if !s.flow().Simple {
+		v.TeamCols++
+	}
+	if v.CanTeam {
+		v.TeamCols++
 	}
 	if ref != nil {
 		v.Error, v.Form, v.Was, v.BrandWas, v.RiskWas = ref.msg, ref.form, ref.was, ref.brandWas, ref.riskWas

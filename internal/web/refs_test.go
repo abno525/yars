@@ -298,7 +298,7 @@ func TestRefsLocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("an archived engagement", "dora", http.StatusForbidden)
-	if b := e.refsPanel(t, "dora", fpath); strings.Contains(b, "data-comment") || !strings.Contains(b, `<span class="slot w96"></span>`) || !strings.Contains(b, "lockslot") {
+	if b := e.refsPanel(t, "dora", fpath); strings.Contains(b, "data-comment") || !strings.Contains(b, `<button type="button" class="btn ghost sm w96" disabled>Comment</button>`) || !strings.Contains(b, "lockslot") {
 		t.Errorf("an archived finding:\n%s", b)
 	}
 	if e.commits(t) != before+1 { // the archive's own

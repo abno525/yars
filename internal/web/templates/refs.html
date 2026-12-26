@@ -3,7 +3,7 @@
   <div class="panelhead">
     <div class="panelname"><h2 id="s-classification">Classification</h2>{{template "assets_count" .Rows}}</div>
     <div class="panel-tools">
-      {{if .ReadOnly}}<span class="slot w96"></span>{{else}}<button class="btn ghost sm w96" type="button" data-comment="Classification" data-kskip>Comment</button>{{end}}
+      {{template "comment_tool" (comment .NoChat .ReadOnly "Classification")}}
       {{template "edit_tool" (tool .Locked .TooLong .EditURL "#refs")}}
     </div>
   </div>

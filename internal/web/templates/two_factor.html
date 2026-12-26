@@ -9,7 +9,7 @@
   <div class="frows flush">
     {{if $f.Key}}
     <div class="frow top"><span class="flabel">QR code</span>{{$f.QR}}</div>
-    <div class="frow"><span class="flabel">Key</span><div class="copyrow flush"><code id="two-factor-key" class="keygroups">{{range $f.Key}}<span>{{.}}</span>{{end}}</code><button type="button" class="btn save w96" data-copy="two-factor-key">Copy</button></div></div>
+    <div class="frow"><span class="flabel">Key</span><div class="copyrow flush"><code id="two-factor-key" class="keygroups">{{range $f.Key}}<span>{{.}}</span>{{end}}</code><button type="button" class="btn save sm w96" data-copy="two-factor-key">Copy</button></div></div>
     <div class="frow"><span class="flabel">Account</span><span class="fvalue mono" title="{{$f.Account}}">{{$f.Account}}</span></div>
     <div class="frow"><span class="flabel">Server time</span><span class="fvalue mono">{{$f.Time}}</span></div>
     <label class="frow"><span class="flabel">Code</span><input class="w240" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="24" required autofocus></label>

@@ -257,7 +257,7 @@ func TestSimpleBulkMenu(t *testing.T) {
 			// Assign reviewers' place is kept, empty, so nothing after it moves
 			`<span class="slot w152"></span>`,
 			// the reason panel, before an entry names its verb
-			`data-bulk-head>Revert 0 findings</h2>`, `<button class="btn secondary w112" name="action" value="reopen" data-bulk-go aria-keyshortcuts="Control+Enter">Revert</button>`,
+			`data-bulk-head>Revert 0 findings</h2>`, `<button class="btn save w112" name="action" value="reopen" data-bulk-go aria-keyshortcuts="Control+Enter">Revert</button>`,
 		} {
 			if !strings.Contains(bar, want) {
 				t.Errorf("%s bar lacks %s:\n%s", u, want, bar)
@@ -459,7 +459,7 @@ func TestSimpleInboxReportRow(t *testing.T) {
 	e.completeAs(t, fdir, sBen)
 	for _, u := range []string{"anna", "ben"} {
 		q := queue(e.do(t, u, "GET", "/inbox", nil, nil).Body.String(), "report")
-		for _, want := range []string{`<th class="c-what">Completed by</th>`, "<strong>ben</strong> · completed", `btn primary sm w128" href="` + fshort + `">Mark reported</a>`,
+		for _, want := range []string{`<th class="c-what">Completed by</th>`, "<strong>ben</strong> · completed", `btn save sm w128" href="` + fshort + `">Mark reported</a>`,
 			`name="id" value="acme/` + fdir + `"`, `data-acts="report reopen withdraw"`} {
 			if !strings.Contains(q, want) {
 				t.Errorf("%s: report queue lacks %s:\n%s", u, want, q)

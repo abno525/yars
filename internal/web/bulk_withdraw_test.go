@@ -70,7 +70,7 @@ func TestBulkWithdrawDialog(t *testing.T) {
 			strings.Replace(typeSelect, " required>", " required disabled>", 1),
 			`<select name="wdup" disabled>`+dupNone+`<option value="`+fdir+`">F-001 · SQL injection</option>`+dupXSS+`</select>`,
 			bulkReason,
-			`<button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button>`, "data-bulk-cancel>Cancel</button>")
+			"data-bulk-cancel>Cancel</button>", `<button class="btn danger w112" name="action" value="withdraw" data-bulk-go aria-keyshortcuts="Control+Enter">Withdraw</button>`)
 	}
 	bar := toolbarOf(e.do(t, "bob", "GET", "/e/acme", nil, nil).Body.String())
 	if n := strings.Count(bar, `<section class="bdlg"`); n != 1 || strings.Contains(bar, "wtype") {
@@ -184,7 +184,7 @@ func TestBulkWithdrawSimple(t *testing.T) {
 	bar := toolbarOf(e.do(t, "anna", "GET", "/e/acme", nil, nil).Body.String())
 	fieldsOff(t, bar, 4)
 	inOrder(t, "the simple bar", bar, `data-act="withdraw" disabled>Withdrawn</button>`, `<section class="bdlg" role="dialog"`,
-		`<button class="btn secondary w112" name="action" value="reopen" data-bulk-go`, `<section class="bdlg" data-for="withdraw"`, `value="withdraw" data-bulk-go`)
+		`<button class="btn save w112" name="action" value="reopen" data-bulk-go`, `<section class="bdlg" data-for="withdraw"`, `value="withdraw" data-bulk-go`)
 	e.bulkPost(t, "anna", url.Values{"action": {"withdraw"}, "id": {fdir}, "reason": {"x"}, "wtype": {"risk_accepted"}})
 	if w := e.withdrawn(t); w.Type != "risk_accepted" {
 		t.Errorf("%+v", w)

@@ -242,7 +242,7 @@ func TestStructureAppendixFromDisk(t *testing.T) {
 func TestStructureAppendixSlot(t *testing.T) {
 	css := styleSheet(t)
 	css.want(t, ".sapp", "width: 96px", "flex: none", "display: flex", "align-items: center", "gap: 8px")
-	css.want(t, ".sitem .sapp input", "flex: none", "height: 16px")
+	css.want(t, ".sitem .sapp input", "flex: none", "height: 18px")
 	css.want(t, `.sadd .btn[value="add:report"]`, "width: 208px")
 }
 

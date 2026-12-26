@@ -84,7 +84,7 @@ type cvssView struct {
 	RowBases                 map[string]string // each row's base (store.CVSSRowHashes): the editor's
 	Complete, HasStored, OOB bool
 	Locked                   bool
-	ReadOnly                 bool // no Comment: an archived engagement, or a template
+	NoChat, ReadOnly         bool // no Comment (a template), or it is off (an archived engagement)
 	// Tpl: a template's panel. Its severity is picked in the Template panel
 	// (tpl_sev), which a save sends along instead of the finding's sevpill.
 	Tpl bool
@@ -247,7 +247,7 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 		Version: sel.Version(),
 		Base:    store.CVSSHash(m), RowBases: store.CVSSRowHashes(m), SevBase: store.SeverityHash(m), Severity: store.SeverityOf(m), Severities: cfg.Severities,
 		ViewURL: base + "/cvss", EditURL: base + "/cvss/edit", CalcURL: base + "/cvss/calc",
-		SaveURL: base + "/cvss", ReadOnly: s.noComment(x), LiveURL: s.liveOf(base+"/cvss", x), Tpl: x.Tpl != "",
+		SaveURL: base + "/cvss", NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base+"/cvss", x), Tpl: x.Tpl != "",
 	}
 	if x.Tpl == "" {
 		v.SeverityURL = base + "/severity"

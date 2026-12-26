@@ -5,7 +5,7 @@
   <div class="panelhead">
     <div class="panelname"><h2 id="s-assets">Affected assets</h2>{{template "assets_count" .Rows}}</div>
     <div class="panel-tools">
-      {{if .ReadOnly}}<span class="slot w96"></span>{{else}}<button class="btn ghost sm w96" type="button" data-comment="Assets" data-kskip>Comment</button>{{end}}
+      {{template "comment_tool" (comment false .ReadOnly "Assets")}}
       {{template "edit_tool" (tool .Locked .TooLong .EditURL "#assets")}}
     </div>
   </div>
@@ -60,7 +60,7 @@
   </div>
   <div class="dscroll flush">
     <table class="table dtable">
-      <thead><tr><th class="c-id">ID</th><th>Title</th><th class="c-tag">Status</th><th class="c-tag">Severity</th><th class="c-pct">Similarity</th><th class="c-go"><span class="sr">Merge</span></th></tr></thead>
+      <thead><tr><th class="c-id">ID</th><th>Title</th><th class="c-tag">Status</th><th class="c-tag">Severity</th><th class="c-pct">Similarity</th>{{if .Merge}}<th class="c-go"><span class="sr">Merge</span></th>{{end}}</tr></thead>
       <tbody>
       {{range .Rows}}
         <tr{{if $.Side}} id="dup-{{.ID}}" data-pick{{end}}>
@@ -69,9 +69,9 @@
           <td><span class="tag status-{{.Shown}}">{{statusLabel .Shown}}</span></td>
           <td>{{template "sev_tag" .Severity}}</td>
           <td class="num">{{.Pct}}%</td>
-          <td>{{if .MergeURL}}<a class="btn secondary sm w96" href="{{.MergeURL}}" data-merge>Merge</a>{{else}}<span class="slot w96"></span>{{end}}</td>
+          {{with .MergeURL}}<td><a class="btn secondary sm w96" href="{{.}}" data-merge>Merge</a></td>{{end}}
         </tr>
-      {{else}}{{template "empty_row" 6}}
+      {{else}}{{template "empty_row" .Cols}}
       {{end}}
       </tbody>
     </table>
@@ -100,7 +100,7 @@
   <table class="table stable atttable flush">
     <thead><tr><th>Name</th><th class="c-kind">Type</th><th class="c-size">Size</th><th class="c-act">Action</th></tr></thead>
     <tbody>
-      {{range .Items}}<tr><td class="mono" title="{{.Name}}"><span class="attn"><span class="clip">{{.Name}}</span>{{if .HasOriginal}}<span class="histdot" title="An earlier version is in git history"></span>{{end}}</span></td><td>{{.Kind}}</td><td class="mono">{{.Size}}</td><td class="acts"><div class="actions">{{if .Purged}}<span class="slot w96"></span>{{else if .Evidence}}<a class="btn ghost sm w96" href="{{.URL}}" download>Download</a>{{else}}<a class="btn ghost sm w96" href="{{.URL}}">Open</a>{{end}}{{if .PurgeURL}}<a class="btn ghost sm w96" href="{{.PurgeURL}}">Purge</a>{{else}}<span class="slot w96"></span>{{end}}</div></td></tr>
+      {{range .Items}}<tr><td class="mono" title="{{.Name}}"><span class="attn"><span class="clip">{{.Name}}</span>{{if .HasOriginal}}<span class="histdot" title="An earlier version is in git history"></span>{{end}}</span></td><td>{{.Kind}}</td><td class="mono">{{.Size}}</td><td class="acts"><div class="actions">{{if .Purged}}<span class="slot w96"></span>{{else if .Evidence}}<a class="btn ghost sm w96" href="{{.URL}}" download>Download</a>{{else}}<a class="btn ghost sm w96" href="{{.URL}}">Open</a>{{end}}{{if .PurgeURL}}<a class="btn danger sm w96" href="{{.PurgeURL}}">Purge</a>{{else}}<span class="slot w96"></span>{{end}}</div></td></tr>
       {{else}}{{template "empty_row" 4}}{{end}}
     </tbody>
   </table>
@@ -121,7 +121,7 @@
   <div class="pfoot">
     <span class="pstate error" role="alert" data-redact-error></span>
     <button type="button" class="btn secondary sm w96" data-redact-cancel>Cancel</button>
-    <button type="button" class="btn primary sm w96" data-redact-save>Save</button>
+    <button type="button" class="btn save sm w96" data-redact-save>Save</button>
   </div>
 </dialog>
 {{- end}}

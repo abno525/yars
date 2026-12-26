@@ -82,7 +82,7 @@ func TestRuleTryRunsUnsavedValues(t *testing.T) {
 				t.Errorf("%s: the button lacks %s: %s", p, want, btn)
 			}
 		}
-		if !strings.Contains(foot, `Try unsaved</button>`+"\n    "+`<button class="btn primary sm w128">Save</button>`) {
+		if !strings.Contains(foot, `Try unsaved</button>`+"\n    "+`<button class="btn save sm w128">Save</button>`) {
 			t.Errorf("%s: Try unsaved is not right before Save", p)
 		}
 	}

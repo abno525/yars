@@ -30,6 +30,27 @@ type sendResult struct {
 	Viewer             string
 }
 
+// CanUseServerKey: it failed on its author's own key and goes again with the
+// server's.
+func (v *sendResult) CanUseServerKey(it store.SentItem) bool {
+	return it.Retryable() && v.ServerURL != "" && it.SentAs != "" && it.SentAs != "server"
+}
+
+// CanRenew: it failed on the viewer's own key.
+func (v *sendResult) CanRenew(it store.SentItem) bool {
+	return !it.OK && v.Renew != "" && it.SentAs == v.Viewer
+}
+
+// HasChange and HasAction are the two columns that are there when a finding has
+// something in them: a file changes nothing outside and leaves no button.
+func (v *sendResult) HasChange() bool {
+	return slices.ContainsFunc(v.Items, func(it store.SentItem) bool { return it.Action != "" })
+}
+
+func (v *sendResult) HasAction() bool {
+	return slices.ContainsFunc(v.Items, func(it store.SentItem) bool { return it.URL != "" || v.CanUseServerKey(it) || v.CanRenew(it) })
+}
+
 // senderKey is the author's own key for service (a destination's KeyName:
 // the service at one host) when they keep one ("user:token", or a token
 // alone: a personal access token of a self-hosted service, and on Atlassian's

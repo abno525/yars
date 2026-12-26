@@ -164,7 +164,7 @@ func TestTeamAddRowLinesUp(t *testing.T) {
 		return between(b, `<form class="inline flush addrow"`, "</form>")
 	}
 	r := rowOf()
-	if !strings.Contains(r, `<select class="grow flush" name="user" aria-label="Add person" aria-keyshortcuts="A"><option value=`) || !strings.Contains(r, `<button class="btn primary sm w96 flush">Add</button>`) {
+	if !strings.Contains(r, `<select class="grow flush" name="user" aria-label="Add person" aria-keyshortcuts="A"><option value=`) || !strings.Contains(r, `<button class="btn save sm w96 flush">Add</button>`) {
 		t.Fatalf("add row with people to add:\n%s", r)
 	}
 	for _, u := range []string{"alice", "bob", "carol", "dora"} {
@@ -173,7 +173,7 @@ func TestTeamAddRowLinesUp(t *testing.T) {
 	r = rowOf()
 	// disabled, it gives up its key, so the ? list does not offer a (as the
 	// board's disabled controls do)
-	if !strings.Contains(r, `<select class="grow flush" name="user" aria-label="Add person" disabled><option>—</option></select>`) || !strings.Contains(r, `<button class="btn primary sm w96 flush" disabled>Add</button>`) {
+	if !strings.Contains(r, `<select class="grow flush" name="user" aria-label="Add person" disabled><option>—</option></select>`) || !strings.Contains(r, `<button class="btn save sm w96 flush" disabled>Add</button>`) {
 		t.Fatalf("add row with everyone on the team:\n%s", r)
 	}
 	css := styleSheet(t)

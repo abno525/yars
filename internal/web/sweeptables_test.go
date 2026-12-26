@@ -30,7 +30,7 @@ func TestInboxActionFitsMarkReported(t *testing.T) {
 	}
 	st.DB().AddNotification(db.Notification{User: "dora", Event: "mentioned", Eng: "acme", Fid: "F-001", Title: "SQL injection", Actor: "bob", Text: "@dora a look?"})
 	b := e.do(t, "dora", "GET", "/inbox", nil, nil).Body.String()
-	acts := regexp.MustCompile(`<td class="c-go"><(?:a|button) class="btn (?:primary|secondary) sm (w\d+)"[^>]*>([^<]+)<`).FindAllStringSubmatch(b, -1)
+	acts := regexp.MustCompile(`<td class="c-go"><(?:a|button) class="btn (?:save|secondary) sm (w\d+)"[^>]*>([^<]+)<`).FindAllStringSubmatch(b, -1)
 	labels := map[string]bool{}
 	for _, a := range acts {
 		labels[a[2]] = true

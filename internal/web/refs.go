@@ -20,7 +20,7 @@ type refsView struct {
 	Options                   []refs.Ref // the editor's suggestions
 	Base, Error               string
 	Locked                    bool
-	ReadOnly                  bool // no Comment: an archived engagement, or a template
+	NoChat, ReadOnly          bool // no Comment (a template), or it is off (an archived engagement)
 	Dirty                     bool // the editor's fields are unsaved: not what is saved, or refused
 	TooLong                   bool // the editor could not send the saved list back: Edit is off
 	ViewURL, EditURL, SaveURL string
@@ -59,7 +59,7 @@ func (s *Server) refsFor(x subject) refsView {
 	base := x.url() + "/refs"
 	items := x.F.Meta.References.Items()
 	v := refsView{Base: store.ReferencesHash(x.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base,
-		ReadOnly: s.noComment(x), LiveURL: s.liveOf(base, x), TooLong: !refsSendable(items)}
+		NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base, x), TooLong: !refsSendable(items)}
 	for _, id := range items {
 		r, ok := refs.Of(id)
 		if !ok {

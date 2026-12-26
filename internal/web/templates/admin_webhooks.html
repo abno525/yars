@@ -30,7 +30,7 @@
       <label class="field grow">URL<input name="url" type="url" value="{{.Form.URL}}" placeholder="https://" required{{if not .Form.ID}} aria-keyshortcuts="N"{{end}}></label>
       {{if .Form.ID}}<label class="chk"><input type="checkbox" name="enabled" value="1"{{if .Form.Enabled}} checked{{end}}>Enabled</label>{{else}}<span class="slot w112"></span>{{end}}
       {{if .Form.ID}}<a class="btn secondary w112" href="/admin/webhooks">Cancel</a>{{else}}<span class="slot w112"></span>{{end}}
-      <button class="btn save w112">{{if .Form.ID}}Save{{else}}Add{{end}}</button>
+      <button class="btn {{if .Form.ID}}save{{else}}primary{{end}} w112">{{if .Form.ID}}Save{{else}}Add{{end}}</button>
     </div>
     <div class="evgrid flush">
       {{range .Events}}<label class="chk"><input type="checkbox" name="event" value="{{.Value}}"{{if .On}} checked{{end}}><span class="mono">{{.Label}}</span></label>{{end}}

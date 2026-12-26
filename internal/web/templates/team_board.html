@@ -58,14 +58,14 @@
     <div class="tbacts">
       {{if and .CanMake .Writers}}
       <details class="pop tbpop">
-        <summary class="btn primary sm w136" aria-keyshortcuts="M">Make finding</summary>
+        <summary class="btn save sm w136" aria-keyshortcuts="M">Make finding</summary>
         <form class="tbdlg" hx-post="{{.PostURL}}finding" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="find button">
           {{template "lead_keep" .}}
           <label>Writer<select name="writer">{{range .Writers}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
-          <div class="acts"><button class="btn primary sm w136" aria-keyshortcuts="Control+Enter">Make finding</button></div>
+          <div class="acts"><button class="btn save sm w136" aria-keyshortcuts="Control+Enter">Make finding</button></div>
         </form>
       </details>
-      {{else if .CanMake}}<form hx-post="{{.PostURL}}finding" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="find button">{{template "lead_keep" .}}<button class="btn primary sm w136" aria-keyshortcuts="M">Make finding</button></form>{{else}}<button type="button" class="btn sm w136" disabled>Make finding</button>{{end}}
+      {{else if .CanMake}}<form hx-post="{{.PostURL}}finding" hx-target="#board" hx-swap="outerHTML" hx-disabled-elt="find button">{{template "lead_keep" .}}<button class="btn save sm w136" aria-keyshortcuts="M">Make finding</button></form>{{else}}<button type="button" class="btn sm w136" disabled>Make finding</button>{{end}}
       {{if .CanDismiss}}
       <details class="pop tbpop">
         <summary class="btn ghost sm w96" aria-keyshortcuts="D">Dismiss</summary>
@@ -159,7 +159,7 @@
       </div>
       <label class="nefield grow">First message<textarea name="text" maxlength="10000" required{{if $e}} data-dirty{{end}}{{if index $e "text"}} aria-invalid="true"{{end}}>{{.New.Text}}</textarea><span class="ferr" id="err-text">{{index $e "text"}}</span></label>
     </div>
-    <div class="tbcrow"><span class="tberr"></span><button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button><a class="btn secondary sm w96" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" data-guard-cancel>Cancel</a><button class="btn primary sm w96">Create</button></div>
+    <div class="tbcrow"><span class="tberr"></span><button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button><a class="btn secondary sm w96" href="{{.URL}}" hx-get="{{.URL}}" hx-target="#board" hx-swap="outerHTML" hx-push-url="true" data-guard-cancel>Cancel</a><button class="btn save sm w96">Create</button></div>
   </form>
 </section>
 {{end}}

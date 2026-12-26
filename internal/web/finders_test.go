@@ -169,7 +169,7 @@ func TestMakeFindingWriterField(t *testing.T) {
 	}
 	board := "/e/acme/board?n=" + store.NoteID(n.Num)
 	b := e.do(t, "alice", "GET", board, nil, nil).Body.String()
-	wantAll(t, "the form", b, `<summary class="btn primary sm w136" aria-keyshortcuts="M">Make finding</summary>`,
+	wantAll(t, "the form", b, `<summary class="btn save sm w136" aria-keyshortcuts="M">Make finding</summary>`,
 		`<option value="alice">alice</option>`, `<option value="pen2">pen2</option>`)
 	post := "/e/acme/board/n/" + store.NoteID(n.Num) + "/finding"
 	hx := map[string]string{"HX-Request": "true"}
@@ -192,7 +192,7 @@ func TestMakeFindingWriterField(t *testing.T) {
 		t.Fatal(err)
 	}
 	b = alone.do(t, "anna", "GET", "/e/acme/board?n="+store.NoteID(n.Num), nil, nil).Body.String()
-	wantAll(t, "alone", b, `<button class="btn primary sm w136" aria-keyshortcuts="M">Make finding</button>`)
+	wantAll(t, "alone", b, `<button class="btn save sm w136" aria-keyshortcuts="M">Make finding</button>`)
 }
 
 // The list filters by who found it, and keeps the filter in its links; a

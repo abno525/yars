@@ -292,7 +292,8 @@ func TestAuthorMarksReported(t *testing.T) {
 }
 
 // R4: Revert sits in Complete's and Reported's first slot, for the author
-// and a director: a secondary button that opens its reason panel.
+// and a director: a secondary button that opens its reason panel, whose own
+// button is navy, as whatever saves a panel.
 func TestWorkflowBarRevertSlots(t *testing.T) {
 	e := setup(t)
 	e.toComplete(t)
@@ -301,9 +302,9 @@ func TestWorkflowBarRevertSlots(t *testing.T) {
 		wf := wfSection(t, e.do(t, user, "GET", fpath, nil, nil).Body.String())
 		// its title says which revert, as the panel's head does
 		btn := `<button type="button" class="btn w120 secondary" id="wf-` + act + `" aria-keyshortcuts="Shift&#43;U" data-slot="` + act + `" data-action="` + act + `" title="` + head + `" aria-controls="wf-` + act + `-reason" aria-expanded="false" data-reason-toggle>Revert</button>`
-		panel := `<form method="post" action="/e/acme/f/001/action/` + act + `" hx-post="/e/acme/f/001/action/` + act + `" hx-swap="none" hx-disabled-elt="find button" class="wfpanel ` + act + `" id="wf-` + act + `-reason" hidden>
+		panel := `<form method="post" action="/e/acme/f/001/action/` + act + `" hx-post="/e/acme/f/001/action/` + act + `" hx-swap="none" hx-disabled-elt="find button:not([type=button])" class="wfpanel ` + act + `" id="wf-` + act + `-reason" hidden>
     <div class="panelhead"><h2>` + head + `</h2></div>`
-		has := strings.Contains(wf, btn) && strings.Contains(wf, panel) && strings.Contains(wf, `<button class="btn secondary sm w96" aria-keyshortcuts="Control+Enter">Revert</button>`)
+		has := strings.Contains(wf, btn) && strings.Contains(wf, panel) && strings.Contains(wf, `<button class="btn save sm w96" aria-keyshortcuts="Control+Enter">Revert</button>`)
 		if has != want || (!want && strings.Contains(wf, `data-action="`+act+`"`)) {
 			t.Errorf("%s on %s: Revert %v, want %v:\n%s", user, act, has, want, wf)
 		}

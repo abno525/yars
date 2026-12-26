@@ -14,8 +14,17 @@ import (
 
 // dupView lists possible duplicates of a finding or of a title being typed.
 type dupView struct {
-	Rows []dupRow
-	Side bool // the finding page's side column: the keys pick its rows (keys.js)
+	Rows  []dupRow
+	Side  bool // the finding page's side column: the keys pick its rows (keys.js)
+	Merge bool // the viewer may merge the finding into any of them: a column for it
+}
+
+// Cols is how many columns the list has.
+func (v dupView) Cols() int {
+	if v.Merge {
+		return 6
+	}
+	return 5
 }
 
 type dupRow struct {
@@ -55,10 +64,10 @@ func (s *Server) routesMerge(mux *http.ServeMux) {
 // dupsOf turns index matches into rows; mergeFrom, when set, is the
 // finding a director may merge into each of them.
 func dupsOf(eng string, ms []index.Match, mergeFrom string) dupView {
-	var v dupView
+	v := dupView{Merge: mergeFrom != ""}
 	for _, m := range ms {
 		d := dupRow{ID: m.ID, Title: m.Title, Shown: m.Shown, Severity: m.Severity, Pct: m.Pct, URL: findingURL(eng, m.Dir)}
-		if mergeFrom != "" {
+		if v.Merge {
 			d.MergeURL = mergeFrom + "/merge?into=" + m.Dir
 		}
 		v.Rows = append(v.Rows, d)

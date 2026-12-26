@@ -17,7 +17,7 @@
   <div class="panelhead">
     <h2 id="s-cvss">CVSS {{.Version}}{{if .HasStored}} <code class="vector" title="{{.Vector}}">{{.Vector}}</code>{{end}}</h2>
     <div class="panel-tools">
-      {{if .ReadOnly}}<span class="slot w96"></span>{{else}}<button class="btn ghost sm w96" type="button" data-comment="CVSS" data-kskip>Comment</button>{{end}}
+      {{template "comment_tool" (comment .NoChat .ReadOnly "CVSS")}}
       {{if .Locked}}<span class="slot w96 lockslot">{{template "lock"}}</span>{{else}}<button class="btn ghost sm w96" aria-keyshortcuts="E" data-kskip hx-get="{{.EditURL}}" hx-target="#cvss" hx-swap="outerHTML">{{if .HasStored}}Edit{{else}}Calculate{{end}}</button>{{end}}
     </div>
   </div>

@@ -28,7 +28,7 @@ func (s *Server) reportPanel(eng, name string, as []store.Attachment) (panel, er
 		return panel{}, err
 	}
 	p := s.sectionPanel("/e/"+eng+"/report", name, body)
-	p.ReadOnly, p.PreviewURL = true, "/e/"+eng+"/preview?report=1"
+	p.NoChat, p.PreviewURL = true, "/e/"+eng+"/preview?report=1"
 	if s.conf().Appendix(name) {
 		p.Tag = "Appendix"
 	}

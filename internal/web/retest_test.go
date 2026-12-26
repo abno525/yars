@@ -59,7 +59,7 @@ func TestNewRetestFlow(t *testing.T) {
 	// Q11: the complete finding is listed and pre-selected; the draft cannot
 	// be retested and is not listed
 	if !strings.Contains(b, `id="pick-F-001-sql-injection" checked`) || strings.Contains(b, `F-002-open-redirect`) {
-		t.Fatalf("form selection:\n%s", between(b, `<section class="panel pickpanel">`, "</section>"))
+		t.Fatalf("form selection:\n%s", between(b, `<section class="panel compact pickpanel">`, "</section>"))
 	}
 	if !strings.Contains(b, `value="acme-retest"`) || !strings.Contains(b, `name="assignee"`) {
 		t.Fatal("id not prefilled or no retester field")
@@ -99,7 +99,7 @@ func TestNewRetestPickHeadFirst(t *testing.T) {
 	e.toComplete(t)
 	e.srv.Store.CreateFinding("acme", "Open redirect", e.authorOf(wAlice))
 	b := e.do(t, "dora", "GET", "/e/acme/retest/new", nil, nil).Body.String()
-	panel := between(b, `<section class="panel pickpanel">`, "</section>")
+	panel := between(b, `<section class="panel compact pickpanel">`, "</section>")
 	head, table := strings.Index(panel, `class="panelhead"`), strings.Index(panel, "<table")
 	if head < 0 || table < 0 || head > table {
 		t.Fatalf("pick panel order:\n%s", panel)
@@ -112,7 +112,7 @@ func TestNewRetestPickHeadFirst(t *testing.T) {
 	// no longer listed, nor one sent twice
 	for _, picks := range [][]string{{"F-001-sql-injection", "F-009-gone"}, {"F-001-sql-injection", "F-001-sql-injection"}} {
 		rec := e.do(t, "dora", "POST", "/e/acme/retest/new", url.Values{"id": {"acme"}, "name": {"X"}, "finding": picks}, nil)
-		panel := between(rec.Body.String(), `<section class="panel pickpanel">`, "</section>")
+		panel := between(rec.Body.String(), `<section class="panel compact pickpanel">`, "</section>")
 		if rec.Code != http.StatusBadRequest || !strings.Contains(panel, `data-of="1">1 of 1</span>`) || strings.Count(panel, " checked>") != 1 {
 			t.Fatalf("%v: %d\n%s", picks, rec.Code, panel)
 		}

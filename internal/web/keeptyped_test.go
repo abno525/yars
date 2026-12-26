@@ -94,7 +94,7 @@ func TestTypedChosenFormAsks(t *testing.T) {
 	}
 	send := jsFunc(t, app, "document.addEventListener('submit', function (evt) {\n  var f = evt.target, by = evt.submitter;", "\n});")
 	wantAll(t, "the submit handler", send, "yarsDirtyBeside(f)", "if (f.hasAttribute('data-guard')) yarsLeaving = true;")
-	if n := strings.Count(send, "}, true, function () { yarsChoiceBack(f); });"); n != 2 {
+	if n := strings.Count(send, "}, true, function () { yarsChoiceBack(f); }"); n != 2 {
 		t.Errorf("%d of the 2 questions put the choice back", n)
 	}
 	wantAll(t, "yarsDirty", jsFunc(t, app, "function yarsDirty(scope)", "\n}\n"), "form[data-guard] input[type=date]")

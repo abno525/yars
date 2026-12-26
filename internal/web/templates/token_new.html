@@ -1,15 +1,23 @@
 {{define "content"}}
 {{$f := .Settings.Token}}{{$mcp := $f.For.MCP}}
-<div class="titlecol">
-  {{- if $mcp}}
-  <nav class="crumbs"><a href="/admin/users">Users</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{$f.For.Username}}</span></nav>
-  {{- else}}
-  <nav class="crumbs"><a href="/settings">Settings</a><span class="sep" aria-hidden="true">/</span><a href="/settings#tokens">Tokens</a></nav>
-  {{- end}}
-  <h1>New token</h1>
+<div class="newf">
+<div class="titlerow">
+  <div class="titlecol">
+    {{- if $mcp}}
+    <nav class="crumbs"><a href="/admin/users">Users</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{$f.For.Username}}</span></nav>
+    {{- else}}
+    <nav class="crumbs"><a href="/settings">Settings</a><span class="sep" aria-hidden="true">/</span><a href="/settings#tokens">Tokens</a></nav>
+    {{- end}}
+    <h1>New token</h1>
+  </div>
+  <div class="actions">
+    <a class="btn secondary w128" href="{{if $mcp}}/admin/users{{else}}/settings#tokens{{end}}">Cancel</a>
+    <button class="btn primary w128" form="new-token">Create token</button>
+  </div>
 </div>
+<div class="errslot">{{with $f.Error}}<p class="error" title="{{.}}">{{.}}</p>{{end}}</div>
 <div class="sidegrid">
-  <form class="panel" method="post" action="{{if $mcp}}/admin/users/{{$f.For.Username}}/tokens/new{{else}}/settings/tokens/new{{end}}">
+  <form id="new-token" class="panel" method="post" action="{{if $mcp}}/admin/users/{{$f.For.Username}}/tokens/new{{else}}/settings/tokens/new{{end}}">
     <div class="frows flush">
       <label class="frow"><span class="flabel">Name</span><input class="w360" name="name" value="{{$f.Name}}" maxlength="64" required></label>
       <div class="frow"><span class="flabel">Use for</span>
@@ -51,11 +59,6 @@
       </div>
       <label class="frow"><span class="flabel">{{if $mcp}}Your password{{else}}Password{{end}}</span><input class="w360" type="password" name="password" autocomplete="current-password" required></label>
     </div>
-    <div class="pfoot flush">
-      <span class="pstate error" title="{{$f.Error}}">{{$f.Error}}</span>
-      <a class="btn secondary w128" href="{{if $mcp}}/admin/users{{else}}/settings#tokens{{end}}">Cancel</a>
-      <button class="btn primary w128">Create token</button>
-    </div>
   </form>
   <aside class="sidecol">
     <section class="panel compact">
@@ -66,5 +69,6 @@
       </div>
     </section>
   </aside>
+</div>
 </div>
 {{end}}
