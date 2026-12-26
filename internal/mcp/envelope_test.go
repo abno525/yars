@@ -123,6 +123,7 @@ func TestEverySuccessIsAnObjectWithOK(t *testing.T) {
 			return with(map[string]any{"name": "notes.txt", "content": "R0VUIC8gSFRUUC8xLjEK"})
 		}},
 		{tool: "list_attachments", args: func() map[string]any { return fd }},
+		{tool: "delete_attachment", args: func() map[string]any { return with(map[string]any{"name": "notes.txt"}) }},
 		{tool: "read_template", args: func() map[string]any { return map[string]any{"template": "sqli"} }},
 		{tool: "update_report_section", args: func() map[string]any { return scope() }},
 		{tool: "update_scope", args: func() map[string]any { return setScope("targets", `[{"target":"app.example"}]`) }},
