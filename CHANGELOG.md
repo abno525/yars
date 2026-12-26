@@ -2,12 +2,13 @@
 
 What changed for people who run or use YARS. Newest first.
 
-## 1.3.0 (unreleased)
+## 1.3.0 (2026-12-26)
 
 ### Upgrade notes
 
 - The database schema is 59. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v58` when you come from 1.2.0 ([docs/deploy.md](docs/deploy.md#upgrade)).
 - `yars users` has a new last column, `mcp` or `-`: a script that reads the list by its last column has to count from the front.
+- 1.2.0 does not read a brand with **Page per finding** off. Tick it in every brand before you go back ([docs/deploy.md](docs/deploy.md#upgrade)).
 
 ### Added
 
