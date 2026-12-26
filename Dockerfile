@@ -2,7 +2,7 @@
 # pandoc and no LaTeX, so the PDF and Word downloads are off; docs/deploy.md
 # says how an image of your own adds them.
 #
-#   docker build --build-arg VERSION=v1.1.1 -t yars:v1.1.1 .
+#   docker build --build-arg VERSION=v1.2.0 -t yars:v1.2.0 .
 
 FROM golang:1.27-alpine3.24 AS build
 WORKDIR /src
