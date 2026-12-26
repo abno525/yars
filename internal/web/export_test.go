@@ -719,9 +719,10 @@ func TestExportSendWithAllTicked(t *testing.T) {
 	if !strings.Contains(page, "1 of 1 · 1 reported") || strings.Join(j.writes, " ") != "POST POST" {
 		t.Fatalf("dora's send wrote %v", j.writes)
 	}
-	// nothing is left that fits: refused by name, nothing sent
+	// nothing is left that fits: refused by name, with what this one takes, and
+	// nothing sent
 	rec := e.do(t, "dora", "POST", "/e/acme/export", url.Values{"dest": {"jira"}, "finding": all}, nil)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "F-001 is reported") || len(j.writes) != 2 {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "F-001 is reported; the destination takes complete</p>") || len(j.writes) != 2 {
 		t.Fatalf("a send of nothing: %d, wrote %v", rec.Code, j.writes)
 	}
 }

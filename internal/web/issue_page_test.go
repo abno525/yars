@@ -92,7 +92,7 @@ func panelRow(r db.ReportIssue, remove bool) string {
 		last = `<button class="btn danger sm w96" formaction="` + issuedPath + r.Version + `/remove" data-confirm="Remove version ` + r.Version + `?">Remove</button>`
 	}
 	return `<tr><td class="mono">` + r.Version + `</td><td><span class="tag ` + tag + `">` + r.Status + `</span></td><td>` + format + `</td><td class="mono">` + string(day(r.TS)) + `</td><td>` + r.By +
-		`</td><td class="clip" title="` + r.Note + `">` + r.Note + `</td><td class="num">1</td><td class="mono" title="` + r.Commit + `">` + short(r.Commit) +
+		`</td><td title="` + r.Note + `"><span class="chg">` + r.Note + `</span></td><td class="num">1</td><td class="mono" title="` + r.Commit + `">` + short(r.Commit) +
 		`</td><td><div class="actions"><a class="btn ghost sm w112" href="` + issuedPath + r.Version + `">Download</a>` + last + `</div></td></tr>`
 }
 

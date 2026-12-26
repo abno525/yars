@@ -395,7 +395,7 @@ func TestFindingAttachmentsMarkup(t *testing.T) {
   <div class="pfoot">
     <span class="pstate error" role="alert" data-redact-error></span>
     <button type="button" class="btn secondary sm w96" data-redact-cancel>Cancel</button>
-    <button type="button" class="btn primary sm w112" data-redact-save>Save</button>
+    <button type="button" class="btn primary sm w96" data-redact-save>Save</button>
   </div>
 `
 	if got := between(b, `<dialog class="redact"`, "</dialog>"); got != dialog {

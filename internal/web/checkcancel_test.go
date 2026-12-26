@@ -20,7 +20,7 @@ func cancelSlot(t *testing.T, body string) string {
 	if strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(acts, `<div class="headacts flush">`)), `<span class="slot w96" data-cancel-slot></span>`) {
 		return "slot"
 	}
-	return between(acts, `<button type="button" class="btn ghost w96"`, `</button>`)
+	return between(acts, `<button type="button" class="btn secondary w96"`, `</button>`)
 }
 
 // A check under way is cancelled from the strip: the head's first place is

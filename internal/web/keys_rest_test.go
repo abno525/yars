@@ -75,7 +75,7 @@ func TestAdminRulesWebhooksKeys(t *testing.T) {
 		`aria-label="Enabled" aria-keyshortcuts="D"><span></span></button>`)
 	tplHas(t, "admin_webhooks.html", `<table class="table stable hooktable" data-arrows="focus">`,
 		`<a href="/admin/webhooks?hook={{.ID}}" title="{{.URL}}" data-nav id="row-hook-{{.ID}}">{{.URL}}</a>`,
-		`<a class="btn secondary sm w96" href="/admin/webhooks?edit={{.ID}}&amp;hook={{.ID}}" aria-keyshortcuts="E">Edit</a>`,
+		`<a class="btn ghost sm w96" href="/admin/webhooks?edit={{.ID}}&amp;hook={{.ID}}" aria-keyshortcuts="E">Edit</a>`,
 		`<button class="btn danger sm w96" data-confirm="Delete the webhook to {{.URL}}?">Delete</button>`,
 		`<input name="url" type="url" value="{{.Form.URL}}" placeholder="https://" required{{if not .Form.ID}} aria-keyshortcuts="N"{{end}}>`)
 	tplHas(t, "admin_activity.html", `<button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s session?">Revoke</button>`,

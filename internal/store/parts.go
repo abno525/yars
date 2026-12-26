@@ -263,7 +263,7 @@ func (s *Store) EditParts(engID, dir string, parts []Part, a Actor) error {
 
 // unchangedBy reports whether p, written over any value, leaves f's file as
 // it is: its value is the one stored. A section the file lacks is stored
-// empty (the page shows it Empty), so an empty text is its value too, though
+// empty (the page shows it as "—"), so an empty text is its value too, though
 // writing it would add the heading.
 func unchangedBy(s *Store, f *finding.Finding, p Part) bool {
 	if e, ok := p.(SectionEdit); ok {

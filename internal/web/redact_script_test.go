@@ -172,7 +172,7 @@ func TestRedactSaveShowsThePercent(t *testing.T) {
 		"if (!save) return;", "save.textContent = now || 'Save';", "save.classList.toggle('checking', !!now);")
 	page := e.do(t, "alice", "GET", fshort, nil, nil).Body.String()
 	wantAll(t, "the dialog", between(page, `<dialog class="redact"`, `</dialog>`),
-		`<button type="button" class="btn primary sm w112" data-redact-save>Save</button>`)
+		`<button type="button" class="btn primary sm w96" data-redact-save>Save</button>`)
 }
 
 // The next file's dialog opens within milliseconds, with its buttons in the

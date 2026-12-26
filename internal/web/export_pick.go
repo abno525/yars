@@ -3,6 +3,7 @@ package web
 import (
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/export"
@@ -39,8 +40,11 @@ func (s *Server) picked(eng string, dirs []string, statuses []string) ([]store.F
 			return nil, "unknown finding " + d
 		}
 		st := ref.F.Meta.Status
-		if !slices.Contains(exportable, st) || (statuses != nil && !slices.Contains(statuses, st)) {
+		if !slices.Contains(exportable, st) {
 			return nil, ref.F.Meta.ID + " is " + st
+		}
+		if statuses != nil && !slices.Contains(statuses, st) {
+			return nil, ref.F.Meta.ID + " is " + st + "; the destination takes " + strings.Join(statuses, ", ")
 		}
 		if !slices.ContainsFunc(refs, func(r store.FindingRef) bool { return r.Dir == ref.Dir }) { // named twice: once
 			refs = append(refs, ref)

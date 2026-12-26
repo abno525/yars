@@ -20,7 +20,7 @@
         <tbody>
         {{range $m.Targets}}
           <tr>
-            <td><input type="radio" name="to" data-nav value="{{.ID}}"{{if .On}} checked{{end}}{{if .Disabled}} disabled{{end}} id="to-{{.ID}}" required></td>
+            <td><input type="radio" name="to" data-nav value="{{.ID}}"{{if .On}} checked{{end}}{{if or .Disabled $m.Off}} disabled{{end}} id="to-{{.ID}}" required></td>
             <td class="clip mono" title="{{.ID}}">{{.ID}}</td>
             <td class="title"><label for="to-{{.ID}}" title="{{.Name}}">{{.Name}}</label></td>
             {{if $m.Team}}<td class="clip"{{with .Missing}} title="{{.}}"{{end}}>{{if .Missing}}{{.Missing}}{{else}}—{{end}}</td>{{end}}
@@ -56,7 +56,7 @@
     </section>{{end}}
     {{if $m.Team}}<section class="panel compact">
       <div class="panelhead"><h2>Team</h2></div>
-      <label class="chk"><input type="checkbox" name="team" value="1"{{if $m.AddTeam}} checked{{end}}{{if $m.Waits}} disabled{{end}}>Add to the team</label>
+      <label class="chk"><input type="checkbox" name="team" value="1"{{if $m.AddTeam}} checked{{end}}{{if or $m.Waits $m.Off}} disabled{{end}}>Add to the team</label>
       {{if and $m.Waits $m.AddTeam}}<input type="hidden" name="team" value="1">{{end}}
     </section>{{end}}
     </aside>

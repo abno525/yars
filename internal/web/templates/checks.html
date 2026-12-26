@@ -4,7 +4,7 @@
 {{if .Enabled}}{{if .Withdrawn}}<div id="checks" hidden hx-get="{{.URL}}" hx-trigger="sse:check, sse:content, sse:workflow, sse:resync, sse:poll" hx-swap="outerHTML" data-sse></div>{{else}}
 <section class="panel checks strip" id="checks" data-kpanel{{if or .Running .Fixing}} data-running{{end}} hx-get="{{.URL}}" hx-trigger="sse:check, sse:content, sse:workflow, sse:resync, sse:poll{{if .OOB}}, load{{end}}" hx-swap="outerHTML" data-sse{{if .OOB}} hx-swap-oob="true"{{end}}>
   <div class="headacts flush">
-    {{if .CanCancel}}<button type="button" class="btn ghost w96" hx-post="{{.CancelURL}}" hx-target="#workflow" hx-swap="outerHTML" id="checks-cancel" data-kskip>Cancel</button>
+    {{if .CanCancel}}<button type="button" class="btn secondary w96" hx-post="{{.CancelURL}}" hx-target="#workflow" hx-swap="outerHTML" id="checks-cancel" data-kskip>Cancel</button>
     {{else}}<span class="slot w96" data-cancel-slot></span>
     {{end}}
     {{if not .FixShow}}<span class="slot w152"></span>
@@ -50,7 +50,7 @@
             <form class="dismissform" hx-post="{{$.DismissURL}}" hx-target="#checks" hx-swap="outerHTML">
               <input type="hidden" name="rule" value="{{.Rule}}"><input type="hidden" name="target" value="{{.Target}}"><input type="hidden" name="quote" value="{{.Quote}}">
               <label class="field">Reason<input name="reason" required maxlength="500" autocomplete="off"></label>
-              <div class="dismissacts"><button type="button" class="btn ghost sm w96" data-dismiss-cancel="dismiss-{{.N}}">Cancel</button><button class="btn save sm w120" aria-keyshortcuts="Control+Enter">{{if eq .Level "error"}}Dismiss error{{else}}Dismiss{{end}}</button></div>
+              <div class="dismissacts"><button type="button" class="btn secondary sm w120" data-dismiss-cancel="dismiss-{{.N}}">Cancel</button><button class="btn save sm w120" aria-keyshortcuts="Control+Enter">{{if eq .Level "error"}}Dismiss error{{else}}Dismiss{{end}}</button></div>
             </form>
           </td>
         </tr>

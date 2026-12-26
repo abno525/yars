@@ -40,13 +40,17 @@ What changed for people who run or use YARS. Newest first.
 
 - Settings › Tokens › New token has Access and Actions off for a Git token, and the lists show `read only` for each.
 - `yars export` has a row in the export History, by `cli`, and the webhooks get its `export.sent` and the findings it marked reported (before: only a line in the audit log, and only when something arrived). That line counts every finding of the send now, also those that failed, as the website's does ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
-
 - An address that may be plain `http` because it is on this machine is the same everywhere: `localhost`, `127.x.x.x` and `[::1]`, for AI, Jira and Confluence (before: Jira and Confluence refused `[::1]`, and all refused `127.0.0.2`). An `ai.base_url` without a host, such as `https:///v1`, stops the start with a message (before: the AI calls failed).
 
 ### Fixed
 
 - The PDF is made without the LaTeX package soul too: struck text is then plain (before: it failed with `Illegal parameter number in definition of \reserved@a`).
 - A wide or high picture fits its page in the PDF of an older pandoc as well, such as 3.1 (before: it ran off the page, and a report could get a page for each strip of it).
+- Beside the chat the CVSS editor shows the vector whole, and the reasons under it have the width that the metrics leave. Panel titles stay on one line, the new lead form of the team board keeps its height in a low window, and Export shows more of what a job says and of what changed in an issued version.
+- Placeholders, and Withdraw and Return while their reason is open, can be read in the dark theme.
+- Create retest is off when there is nothing to retest, and Move to has nothing to pick when the finding cannot move. The webhook that is edited is marked in its row. A finding of an archived retest that has no result shows a dash (before: an empty panel that asked for one).
+- A refused field, a field that cannot be changed, and Cancel look the same on every page.
+- A destination that does not take a finding says what it takes: `F-001 is reported; the destination takes complete` (before: only the first half).
 - A download or a file for a destination is refused when a report section, the order of the findings, the targets or the test coverage is there and cannot be read, and the page says which (before: the file was made without it, a destination could mark the findings reported, and only the service log said so). The preview still opens and names what is missing ([docs/exporters.md](docs/exporters.md#parts-that-cannot-be-read)).
 - An export that is over its time limit, or is cancelled, stops everything it started. Before, the LaTeX of a PDF or a program started by an export script could go on running. Not on Windows.
 - Ctrl-C ends `yars export` and `yars lint` together with the script or the pandoc they run.

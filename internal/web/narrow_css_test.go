@@ -193,18 +193,14 @@ func TestSectionHeadFitsBesideTheChat(t *testing.T) {
 }
 
 // In the narrowest window (1024) the panel beside the chat is 376px wide, 326
-// inside its border and padding. The calculator's head and footer are wider on
-// one line: each takes two there, so All reasons is not under the chat and
-// Clear vector not outside the window. The widths on the screen are checked in
-// a browser.
+// inside its border and padding. The calculator's footer is wider on one line:
+// it takes two there, so Clear vector is not outside the window. The widths on
+// the screen are checked in a browser; the head is
+// TestCVSSEditorHeadShowsTheVector's.
 func TestCVSSEditorFitsTheNarrowestWindow(t *testing.T) {
 	css := styleSheet(t)
-	narrow, at := css.under(t, ".panel.cvss.editing .panelhead", "@container")
+	narrow, at := css.under(t, ".panel.cvss.editing .pfoot", "@container")
 	const padding, inside = 2 * 24, 326
-	// the title (about 75), the score, the rating and All reasons; the vector gives way
-	if head := padding + 75 + 3*128 + 4*12.0; at < head {
-		t.Errorf("the head takes two lines below %gpx, one line needs %gpx", at, head)
-	}
 	// Clear vector, Restore, Cancel and Save
 	if foot := padding + 128 + 3*96 + 4*8.0; at < foot {
 		t.Errorf("the footer takes two lines below %gpx, one line needs %gpx", at, foot)
@@ -213,12 +209,6 @@ func TestCVSSEditorFitsTheNarrowestWindow(t *testing.T) {
 		t.Errorf("the footer's second line needs %dpx of %dpx", line, inside)
 	}
 	css.want(t, ".panel.cvss", "container-type: inline-size")
-	css.wantIn(t, narrow, ".panel.cvss.editing .panelhead", "height: 104px", "display: grid", "grid-template-columns: repeat(3, minmax(0, 1fr))", "align-content: center", "gap: 12px")
-	css.wantIn(t, narrow, ".scorehead", "display: contents")
-	css.wantIn(t, narrow, ".scorehead .vector", "grid-column: 2 / -1")
-	for _, sel := range []string{".scorehead .scorebox", ".scorehead .tag", ".scorehead .btn"} {
-		css.wantIn(t, narrow, sel, "width: 100%", "padding: 0 4px")
-	}
 	css.wantIn(t, narrow, ".panel.cvss.editing .pfoot", "flex-wrap: wrap")
 	css.wantIn(t, narrow, ".panel.cvss.editing .pstate", "flex-basis: calc(100% - 144px)")
 	// the widths of one line
@@ -226,5 +216,4 @@ func TestCVSSEditorFitsTheNarrowestWindow(t *testing.T) {
 	css.want(t, ".scorehead", "display: flex")
 	css.want(t, ".scorehead .scorebox", "width: 128px")
 	css.want(t, ".scorehead .tag", "width: 128px")
-	afterWide(t, css, narrow, ".panel.cvss.editing .panelhead", ".scorehead", ".scorehead .scorebox", ".scorehead .tag")
 }
