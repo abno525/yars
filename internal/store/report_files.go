@@ -135,8 +135,8 @@ func (s *Store) RedactReportAttachment(eng, name, base string, data []byte, a Ac
 
 // reportFile writes one report picture, with the commit "report: <verb>
 // <name>". fn runs under the engagement's lock and says which file gets which
-// bytes (no name: nothing to do); after, when set, runs under it too, once the
-// commit is made.
+// bytes (no name: nothing to do; no bytes: the file goes); after, when set,
+// runs under it too, once the commit is made.
 func (s *Store) reportFile(eng string, a Actor, verb string, fn func() (name string, data []byte, err error), after func()) error {
 	if _, err := s.Engagement(eng); err != nil {
 		return err
