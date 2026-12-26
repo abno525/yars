@@ -117,6 +117,7 @@
     </div>
     <label class="rf k k-ai">Rule for the AI<textarea name="ai"{{with index .Errs "ai"}} aria-invalid="true"{{end}}>{{.AI}}</textarea><span class="ferr" title="{{index .Errs "ai"}}">{{index .Errs "ai"}}</span></label>
     <label class="rf">Message<input name="message" value="{{.Message}}"></label>
+    <label class="rf">Engagements{{with .Unseen}} · {{.}} more{{end}}<input class="monoin" name="engagements" value="{{.Engagements}}"{{if not .Unseen}} placeholder="All"{{end}}{{with index .Errs "engagements"}} aria-invalid="true"{{end}}><span class="ferr" title="{{index .Errs "engagements"}}">{{index .Errs "engagements"}}</span></label>
   </div>
   <div class="pfoot flush">
     {{if .New}}<span class="slot w112"></span>{{else}}<button class="btn danger sm w112" form="rule-delete" data-confirm="Delete the rule {{.Old}}?">Delete</button>{{end}}

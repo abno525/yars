@@ -1,8 +1,14 @@
 package web
 
 import (
+	"bytes"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/auth"
 )
 
 // Helpers that tests of every page use. The server with its accounts is
@@ -10,6 +16,28 @@ import (
 
 // hxReq marks a request as one that htmx sent.
 var hxReq = map[string]string{"HX-Request": "true"}
+
+// postFile posts a multipart form as user: the fields, and the file name with
+// data as the field file ("" as its name: none is chosen).
+func (e *env) postFile(t *testing.T, user, path string, fields map[string]string, file, name string, data []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		mw.WriteField(k, v)
+	}
+	if name != "" {
+		fw, _ := mw.CreateFormFile(file, name)
+		fw.Write(data)
+	}
+	mw.Close()
+	req := httptest.NewRequest("POST", path, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	return rec
+}
 
 // gate is why the finding fd of acme waits for a check, as the store says it
 // now ("" = it does not).

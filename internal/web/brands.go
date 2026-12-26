@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -37,16 +36,29 @@ type brandForm struct {
 // english is the language of a brand that names none.
 const english = "en"
 
+// languageRow is a language in the panel under the brands.
+type languageRow struct {
+	Code    string
+	Missing int  // words it does not have: printed in English
+	Brands  int  // that are in it
+	BuiltIn bool // English
+}
+
 type brandSetup struct {
-	Rows   []brandRow
-	Form   brandForm
-	Errors []string
+	Rows      []brandRow
+	Form      brandForm
+	Errors    []string
+	Languages []languageRow
+	LangError string // why an upload or a deletion of a language was refused
 }
 
 func (s *Server) routesBrands(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/export/brands", s.brandPage)
 	mux.HandleFunc("POST /e/{eng}/export/brands", s.brandSave)
 	mux.HandleFunc("POST /e/{eng}/export/brands/delete", s.brandDelete)
+	mux.HandleFunc("GET /e/{eng}/export/brands/languages/{file}", s.languageDownload)
+	mux.HandleFunc("POST /e/{eng}/export/brands/languages", s.languageSave)
+	mux.HandleFunc("POST /e/{eng}/export/brands/languages/delete", s.languageDelete)
 }
 
 // brandBase is the Brands page for a director; ok false: answered. The
@@ -82,11 +94,16 @@ func (s *Server) renderBrands(w http.ResponseWriter, p *page, status int, f bran
 	for _, err := range errs {
 		v.Errors = append(v.Errors, "languages/"+err.Error())
 	}
-	missing := map[string]int{}
+	missing, in := map[string]int{}, map[string]int{}
+	for _, b := range brands {
+		in[b.Language]++
+	}
 	f.Languages = []option{{Label: english}}
+	v.Languages = []languageRow{{Code: english, Brands: in[""], BuiltIn: true}}
 	for _, l := range langs {
 		missing[l.Code] = len(l.Words.Missing())
 		f.Languages = append(f.Languages, option{Value: l.Code, Label: l.Code})
+		v.Languages = append(v.Languages, languageRow{Code: l.Code, Missing: missing[l.Code], Brands: in[l.Code]})
 	}
 	if _, ok := missing[f.Language]; !ok && f.Language != "" { // it stays what was picked
 		f.Languages = append(f.Languages, option{Value: f.Language, Label: f.Language})
@@ -175,13 +192,20 @@ func (s *Server) brandPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f, ok := s.formOfBrand(r.URL.Query().Get("edit"))
-	if !ok { // a new brand, in YARS's own colours; the first is every engagement's
-		f = brandForm{New: true, Cover: "#13233F", Accent: "#F26B1D", Classification: "CONFIDENTIAL"}
-		if ents, _ := os.ReadDir(s.brandsDir()); len(ents) == 0 {
-			f.ID = export.DefaultBrand
-		}
+	if !ok {
+		f = s.newBrand()
 	}
 	s.renderBrands(w, p, http.StatusOK, f)
+}
+
+// newBrand is the editor of a new brand, in YARS's own colours; the first is
+// every engagement's.
+func (s *Server) newBrand() brandForm {
+	f := brandForm{New: true, Cover: "#13233F", Accent: "#F26B1D", Classification: "CONFIDENTIAL"}
+	if ents, _ := os.ReadDir(s.brandsDir()); len(ents) == 0 {
+		f.ID = export.DefaultBrand
+	}
+	return f
 }
 
 // brandFromForm reads the editor and the logo sent with it (nil: none).
@@ -190,15 +214,7 @@ func brandFromForm(r *http.Request) (brandForm, []byte, error) {
 	f := brandForm{New: v("new") == "1", NoLogo: v("nologo") == "1", Base: v("base"),
 		ID: v("id"), Name: v("name"), Cover: v("cover"), Accent: v("accent"), Classification: v("classification"),
 		Language: v("language"), DateFormat: v("date_format")}
-	file, _, err := r.FormFile("logo")
-	if errors.Is(err, http.ErrMissingFile) || errors.Is(err, http.ErrNotMultipart) {
-		return f, nil, nil
-	}
-	if err != nil {
-		return f, nil, err
-	}
-	defer file.Close()
-	logo, err := io.ReadAll(file) // the whole form is at most formMax; an empty file is not nil
+	_, logo, err := formFile(r, "logo")
 	return f, logo, err
 }
 
@@ -233,6 +249,69 @@ func (s *Server) brandSave(w http.ResponseWriter, r *http.Request) {
 	f.Error = err.Error()
 	f.HasLogo = !f.New && export.IDRe.MatchString(f.ID) && s.hasLogo(f.ID)
 	s.renderBrands(w, p, status, f)
+}
+
+// languageDownload answers the file of a language, en.yaml with every word in
+// English: what a translation starts from.
+func (s *Server) languageDownload(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.brandBase(w, r); !ok {
+		return
+	}
+	code, ok := strings.CutSuffix(r.PathValue("file"), ".yaml")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := export.LanguageFile(s.Store.Repo().Dir, code)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+code+`.yaml"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(b)
+}
+
+// languageSave takes the file of a language; its name is the language's code.
+func (s *Server) languageSave(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.brandBase(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseMultipartForm(formMax); !errors.Is(err, http.ErrNotMultipart) && badForm(w, r, err) {
+		return
+	}
+	name, data, err := formFile(r, "file")
+	switch {
+	case err != nil:
+	case data == nil:
+		err = &export.Refused{Msg: "choose a file"}
+	default:
+		err = export.SaveLanguage(s.Store, name, data, p.User)
+	}
+	s.languageDone(w, r, p, err)
+}
+
+func (s *Server) languageDelete(w http.ResponseWriter, r *http.Request) {
+	if p, ok := s.brandBase(w, r); ok {
+		s.languageDone(w, r, p, export.DeleteLanguage(s.Store, r.PostFormValue("code"), p.User))
+	}
+}
+
+// languageDone answers an upload or a deletion of a language that ended with
+// err: the page again, with the reason in the panel when it was refused.
+func (s *Server) languageDone(w http.ResponseWriter, r *http.Request, p *page, err error) {
+	var no *export.Refused
+	switch {
+	case err == nil:
+		http.Redirect(w, r, "/e/"+p.Eng.ID+"/export/brands#languages", http.StatusSeeOther)
+	case errors.As(err, &no):
+		p.ExportV.Brands.LangError = no.Msg
+		s.renderBrands(w, p, http.StatusBadRequest, s.newBrand())
+	default:
+		s.fail(w, err)
+	}
 }
 
 func (s *Server) brandDelete(w http.ResponseWriter, r *http.Request) {

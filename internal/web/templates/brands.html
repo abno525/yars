@@ -10,13 +10,12 @@
 <div class="destsetup">
   <section class="panel compact">
     <table class="table stable desttable brandtable flush" data-arrows>
-      <thead><tr><th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th>Classification</th><th class="c-lang">Language</th><th class="c-num">Engagements</th><th class="c-act">Action</th></tr></thead>
+      <thead><tr><th>Brand</th><th class="c-colour">Colours</th><th>Classification</th><th class="c-lang">Language</th><th class="c-num">Engagements</th><th class="c-act">Action</th></tr></thead>
       <tbody>
         {{range .ExportV.Brands.Rows}}
         <tr{{if .Editing}} class="editing"{{end}} data-rowkeys>
           <td class="stack"><span class="strong" title="{{.Name}}">{{.Name}}</span><span class="mono" title="{{.ID}}.yaml">{{.ID}}.yaml</span></td>
-          <td class="mono">{{template "swatch" .Cover}}{{.Cover}}</td>
-          <td class="mono">{{template "swatch" .Accent}}{{.Accent}}</td>
+          <td class="stack"><span class="mono" title="Cover {{.Cover}}">{{template "swatch" .Cover}}{{.Cover}}</span><span class="mono" title="Accent {{.Accent}}">{{template "swatch" .Accent}}{{.Accent}}</span></td>
           <td title="{{.Classification}}">{{or .Classification "—"}}</td>
           <td class="stack"><span class="mono">{{.Language}}</span><span class="muted">{{if .Missing}}{{.Missing}} missing{{else}}&nbsp;{{end}}</span></td>
           <td class="num">{{.Engagements}}</td>
@@ -24,7 +23,7 @@
           <td>{{if .Editing}}<span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-brand-{{.ID}}">Editing</span>{{else}}<a class="btn ghost sm w96" href="/e/{{$.Eng.ID}}/export/brands?edit={{.ID}}" data-nav id="row-brand-{{.ID}}" aria-keyshortcuts="E">Edit</a>{{end}}</td>
         </tr>
         {{else}}
-        {{template "empty_row" 7}}
+        {{template "empty_row" 6}}
         {{end}}
       </tbody>
     </table>
@@ -64,6 +63,21 @@
   {{if not .New}}<form id="brand-delete" method="post" action="/e/{{$.Eng.ID}}/export/brands/delete" hidden><input type="hidden" name="id" value="{{.ID}}"></form>{{end}}
   {{end}}
 </div>
+{{with .ExportV.Brands}}{{$url := printf "/e/%s/export/brands/languages" $.Eng.ID}}
+<section class="panel sys" id="languages">
+  <div class="panelhead"><h2>Languages</h2><form class="actions" method="post" action="{{$url}}" enctype="multipart/form-data"><span class="pstate error" title="{{.LangError}}">{{.LangError}}</span><input class="restorefile" type="file" name="file" accept=".yaml" required aria-label="Language file"{{if .LangError}} autofocus{{end}}><button class="btn primary sm w128">Upload</button></form></div>
+  <table class="table stable langtable" data-arrows>
+    <thead><tr><th>Language</th><th class="c-num">Missing</th><th class="c-num">Brands</th><th class="c-acts">Action</th></tr></thead>
+    <tbody>
+      {{range .Languages}}
+      <tr data-rowkeys><td class="mono">{{.Code}}</td><td class="num">{{.Missing}}</td><td class="num">{{.Brands}}</td>
+        {{/* the row the keys move to: Enter downloads it */}}
+        <td><div class="actions"><a class="btn ghost sm w96" href="{{$url}}/{{.Code}}.yaml" download data-nav id="row-lang-{{.Code}}">Download</a><form method="post" action="{{$url}}/delete"><input type="hidden" name="code" value="{{.Code}}"><button class="btn danger sm w96" data-confirm="Delete the language {{.Code}}?"{{if or .BuiltIn .Brands}} disabled{{end}}>Delete</button></form></div></td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
 {{end}}
 
 {{define "swatch"}}<svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="{{.}}"></rect></svg>{{end}}

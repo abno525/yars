@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -291,7 +292,7 @@ func TestBrandsPage(t *testing.T) {
 	wantAll(t, "the page without a brand", b, newLink, "<h1>Brands</h1>", "<h2>New brand</h2>", `<input type="hidden" name="new" value="1">`,
 		`name="id" value="default" required>`, `name="cover" value="#13233F" required>`, `name="accent" value="#F26B1D" required>`, `name="classification" value="CONFIDENTIAL">`,
 		`<input type="file" name="logo" accept="image/png" aria-label="Logo">`, `<div class="errslot"></div>`, `<span class="slot w112"></span>`)
-	if strings.Contains(b, "nologo") || strings.Contains(b, ">Delete</button>") {
+	if strings.Contains(b, "nologo") || strings.Contains(b, "brand-delete") {
 		t.Error("a new brand has a logo to remove or can be deleted")
 	}
 
@@ -322,16 +323,19 @@ func TestBrandsPage(t *testing.T) {
 	for _, m := range regexp.MustCompile(`(?s)<tr[ >].*?</tr>`).FindAllString(between(b, "<tbody>", "</tbody>"), -1) {
 		rows = append(rows, regexp.MustCompile(`\s*\n\s*`).ReplaceAllString(m, ""))
 	}
-	colour := func(hex string) string {
-		return `<td class="mono"><svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="` + hex + `"></rect></svg>` + hex + `</td>`
+	colour := func(name, hex string) string {
+		return `<span class="mono" title="` + name + ` ` + hex + `"><svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="` + hex + `"></rect></svg>` + hex + `</span>`
+	}
+	colours := func(cover, accent string) string {
+		return `<td class="stack">` + colour("Cover", cover) + colour("Accent", accent) + `</td>`
 	}
 	const english = `<td class="stack"><span class="mono">en</span><span class="muted">&nbsp;</span></td>`
 	want := []string{
 		`<tr class="editing" data-rowkeys><td class="stack"><span class="strong" title="ACME Security">ACME Security</span><span class="mono" title="acme.yaml">acme.yaml</span></td>` +
-			colour("#102A43") + colour("#F2C230") + `<td title="ACME RESTRICTED">ACME RESTRICTED</td>` + english + `<td class="num">1</td>` +
+			colours("#102A43", "#F2C230") + `<td title="ACME RESTRICTED">ACME RESTRICTED</td>` + english + `<td class="num">1</td>` +
 			`<td><span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-brand-acme">Editing</span></td></tr>`,
 		`<tr data-rowkeys><td class="stack"><span class="strong" title="The firm">The firm</span><span class="mono" title="default.yaml">default.yaml</span></td>` +
-			colour("#FFFFFF") + colour("#0A0B0C") + `<td title="">—</td>` + english + `<td class="num">3</td>` +
+			colours("#FFFFFF", "#0A0B0C") + `<td title="">—</td>` + english + `<td class="num">3</td>` +
 			`<td><a class="btn ghost sm w96" href="` + brandsPath + `?edit=default" data-nav id="row-brand-default" aria-keyshortcuts="E">Edit</a></td></tr>`,
 	}
 	if strings.Join(rows, "\n") != strings.Join(want, "\n") {
@@ -339,7 +343,7 @@ func TestBrandsPage(t *testing.T) {
 	}
 	const broken = `broken.yaml: cover: six hex digits, like &#34;#102A43&#34;`
 	wantAll(t, "the page", b, newLink, `<p class="checkerr" title="`+broken+`">`+broken+`</p>`,
-		`<th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th>Classification</th><th class="c-lang">Language</th><th class="c-num">Engagements</th><th class="c-act">Action</th>`,
+		`<th>Brand</th><th class="c-colour">Colours</th><th>Classification</th><th class="c-lang">Language</th><th class="c-num">Engagements</th><th class="c-act">Action</th>`,
 		"<h2>Edit brand</h2>", `name="id" value="acme" required readonly>`, `name="name" value="ACME Security" required autofocus>`, `name="cover" value="#102A43" required>`,
 		`name="accent" value="#F2C230" required>`, `name="classification" value="ACME RESTRICTED">`, `name="base" value="`+store.BodyHash(acmeBrand+logo)+`">`,
 		`<span class="mono scriptname" title="acme.png">acme.png</span>`, `<input type="checkbox" name="nologo" value="1">Remove logo`,
@@ -932,6 +936,92 @@ func TestBrandsLanguageColumn(t *testing.T) {
 	wantAll(t, "the page", b, `<p class="checkerr" title="languages/fr.yaml: chapter.scop: there is no such word">languages/fr.yaml: chapter.scop: there is no such word</p>`)
 }
 
+// langRows are the rows of the panel Languages, "code|missing|brands" with a
+// "-" when Delete is off.
+func langRows(b string) string {
+	p := between(b, `<section class="panel sys" id="languages">`, "</section>")
+	var out []string
+	for _, m := range regexp.MustCompile(`(?s)<tr data-rowkeys><td class="mono">([^<]*)</td><td class="num">([^<]*)</td><td class="num">([^<]*)</td>(.*?)</tr>`).FindAllStringSubmatch(p, -1) {
+		row := m[1] + "|" + m[2] + "|" + m[3]
+		if strings.Contains(m[4], " disabled>Delete</button>") {
+			row += "-"
+		}
+		out = append(out, row)
+	}
+	return strings.Join(out, " ")
+}
+
+// A language is a file on the Brands page: a director downloads the English
+// words, uploads them in their own language, and deletes what no brand is in.
+func TestLanguageFiles(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	all := len(export.Keys())
+	const files = brandsPath + "/languages"
+	if got := langRows(brandsPage(t, e, "")); got != "en|0|0-" {
+		t.Errorf("without a language: %q", got)
+	}
+	rec := e.do(t, "dora", "GET", files+"/en.yaml", nil, nil)
+	if rec.Code != 200 || rec.Header().Get("Content-Disposition") != `attachment; filename="en.yaml"` || rec.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.Contains(rec.Body.String(), "\nchapter.scope: Scope and overview\n") {
+		t.Fatalf("the English words: %d %v\n%s", rec.Code, rec.Header(), rec.Body.String())
+	}
+	german := strings.Replace(rec.Body.String(), "Scope and overview", "Umfang", 1)
+	if rec := e.uploadFile(t, "dora", files, "file", "de.yaml", []byte(german)); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != brandsPath+"#languages" {
+		t.Fatalf("an upload: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := e.mainCommit(t); got != "dora|languages: save de" {
+		t.Errorf("commit %q", got)
+	}
+	e.uploadFile(t, "dora", files, "file", "nl.yaml", []byte("chapter.scope: Omvang\n"))
+	e.brands(t, map[string]string{"acme.yaml": acmeBrand + "language: de\n", "plain.yaml": acmeBrand})
+	b := brandsPage(t, e, "")
+	if got := langRows(b); got != "en|0|1- de|0|1- nl|"+strconv.Itoa(all-1)+"|0" {
+		t.Errorf("the rows: %q", got)
+	}
+	wantAll(t, "the panel", b, `<form class="actions" method="post" action="`+files+`" enctype="multipart/form-data">`,
+		`<a class="btn ghost sm w96" href="`+files+`/de.yaml" download data-nav id="row-lang-de">Download</a>`)
+	if got := e.do(t, "dora", "GET", files+"/de.yaml", nil, nil).Body.String(); got != german {
+		t.Errorf("its download:\n%s", got)
+	}
+
+	refused := func(what string, rec *httptest.ResponseRecorder, says string) {
+		t.Helper()
+		b := rec.Body.String()
+		wantAll(t, what, between(b, `id="languages"`, "</form>"), `<span class="pstate error" title="`+says+`">`+says+`</span>`, ` required aria-label="Language file" autofocus>`)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(b, "<h2>New brand</h2>") {
+			t.Errorf("%s: %d", what, rec.Code)
+		}
+	}
+	at := e.mainHead(t)
+	refused("a word that is none", e.uploadFile(t, "dora", files, "file", "fr.yaml", []byte("chapter.scop: x\n")), "chapter.scop: there is no such word")
+	refused("the built-in one", e.uploadFile(t, "dora", files, "file", "en.yaml", nil), "en is built in")
+	refused("no file", e.postFile(t, "dora", files, nil, "file", "", nil), "choose a file")
+	del := func(user, code string) *httptest.ResponseRecorder {
+		return e.do(t, user, "POST", files+"/delete", url.Values{"code": {code}}, nil)
+	}
+	refused("one in use", del("dora", "de"), "still used by: acme")
+	for _, code := range []string{"en", "fr", "../brands/acme"} {
+		if rec := del("dora", code); rec.Code != http.StatusNotFound {
+			t.Errorf("a deletion of %s: %d", code, rec.Code)
+		}
+	}
+	for _, name := range []string{"fr.yaml", "de", "acme.yaml"} {
+		if rec := e.do(t, "dora", "GET", files+"/"+name, nil, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("a download of %s: %d", name, rec.Code)
+		}
+	}
+	if e.mainHead(t) != at {
+		t.Error("a refusal made a commit")
+	}
+	if rec := del("dora", "nl"); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != brandsPath+"#languages" {
+		t.Errorf("a deletion: %d", rec.Code)
+	}
+	if got := langRows(brandsPage(t, e, "")); got != "en|0|1- de|0|1-" {
+		t.Errorf("after the deletion: %q", got)
+	}
+}
+
 // The preview, its list of chapters and the ZIP are in the brand's language. The
 // document control on the Issue page, which the team reads, stays English.
 func TestPreviewLanguage(t *testing.T) {
@@ -1020,5 +1110,8 @@ func TestBrandsDirectorsOnly(t *testing.T) {
 	e.srv.Export = &export.Runner{Dir: t.TempDir()}
 	if rec := sendBrand(t, e, "ben", brandFields("new", "1"), nil); rec.Code != http.StatusSeeOther || e.mainCommit(t) != "ben|brands: save acme" {
 		t.Errorf("the simple workflow: %d, the last commit %q", rec.Code, e.mainCommit(t))
+	}
+	if rec := e.uploadFile(t, "ben", brandsPath+"/languages", "file", "de.yaml", nil); rec.Code != http.StatusSeeOther || e.mainCommit(t) != "ben|languages: save de" {
+		t.Errorf("a language in the simple workflow: %d, the last commit %q", rec.Code, e.mainCommit(t))
 	}
 }

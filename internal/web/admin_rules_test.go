@@ -1,8 +1,6 @@
 package web
 
 import (
-	"bytes"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/testgit"
 )
@@ -46,22 +43,7 @@ func (e *env) bench(t *testing.T, rule, dir string, all bool) *httptest.Response
 // upload posts a multipart form with one file field "script".
 func (e *env) upload(t *testing.T, user, path string, fields map[string]string, name, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	for k, v := range fields {
-		mw.WriteField(k, v)
-	}
-	if name != "" {
-		fw, _ := mw.CreateFormFile("script", name)
-		fw.Write([]byte(body))
-	}
-	mw.Close()
-	req := httptest.NewRequest("POST", path, &buf)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
-	rec := httptest.NewRecorder()
-	e.h.ServeHTTP(rec, req)
-	return rec
+	return e.postFile(t, user, path, fields, "script", name, []byte(body))
 }
 
 func TestAdminDirectorsOnly(t *testing.T) {

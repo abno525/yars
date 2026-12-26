@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
@@ -37,7 +38,7 @@ type ruleRow struct {
 }
 
 // ruleForm is the rule editor: the values shown and the field errors (by
-// field: id, pattern, check, script, ai, form).
+// field: id, pattern, check, script, ai, engagements, form).
 type ruleForm struct {
 	New                              bool
 	Old, File                        string
@@ -46,6 +47,8 @@ type ruleForm struct {
 	// the pattern's flags as boxes: (?i) and (?m) in front of it; NonEmpty
 	// is require_nonempty (Match mode only), NoCode is exclude: code
 	ICase, Multiline, NonEmpty, NoCode bool
+	Engagements                        string // the IDs the rule is limited to, "" for none
+	Unseen                             int    // how many more there are that the admin does not see
 	Targets                            []option
 	Builtins                           []rules.Builtin
 	Errs                               map[string]string
@@ -123,7 +126,7 @@ func (s *Server) routesAdminRules(mux *http.ServeMux) {
 const tryID = "try"
 
 // tryFields is the order a Try names a field error in (the first is said).
-var tryFields = []string{"id", "form", "pattern", "check", "script", "ai"}
+var tryFields = []string{"id", "form", "pattern", "check", "script", "ai", "engagements"}
 
 // ruleTry runs the editor's values, saved or not, on the finding the bench
 // has selected and answers the bench's output. It writes nothing: no rule
@@ -373,11 +376,57 @@ func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f = s.formOf(x)
+		s.showLimit(r, &f, x.Engagements)
 	}
 	s.adminPage(w, r, "rules", http.StatusOK, func(p *page) error { return s.rulesView(r, p, f) })
 }
 
 var levels = []string{"error", "warning"}
+
+// showLimit puts the engagements a rule is limited to into the editor, those
+// the admin does not see as a number.
+func (s *Server) showLimit(r *http.Request, f *ruleForm, engs []string) {
+	var seen []string
+	for _, id := range engs {
+		if s.benchSees(r, id) {
+			seen = append(seen, id)
+		}
+	}
+	f.Engagements, f.Unseen = strings.Join(seen, ", "), len(engs)-len(seen)
+}
+
+// limitFromForm reads the engagements a rule is limited to: IDs with commas or
+// spaces between them. Those of the saved rule, was, that the admin does not see
+// stay, and so do all of them when the form has no such field: a rule must not
+// run everywhere because a page did not know of its limit. no is why it is
+// refused, in the same words for an engagement that the admin does not see and
+// for one that is not there.
+func (s *Server) limitFromForm(r *http.Request, f *ruleForm, was []string) (engs []string, no string) {
+	s.showLimit(r, f, was)
+	if _, sent := r.Form["engagements"]; !sent {
+		return was, ""
+	}
+	f.Engagements = strings.TrimSpace(r.Form.Get("engagements"))
+	typed := strings.FieldsFunc(f.Engagements, func(c rune) bool { return c == ',' || unicode.IsSpace(c) })
+	for _, id := range was { // in their order, so a save with no change writes nothing
+		if !s.benchSees(r, id) || slices.Contains(typed, id) {
+			engs = append(engs, id)
+		}
+	}
+	for _, id := range typed {
+		known := slices.Contains(was, id) // also one that is gone since
+		if !known {
+			_, known = s.Index.Engagement(id)
+		}
+		if !known || !s.benchSees(r, id) {
+			return nil, "no engagement " + id
+		}
+		if !slices.Contains(engs, id) {
+			engs = append(engs, id)
+		}
+	}
+	return engs, ""
+}
 
 // ruleFromForm reads the editor. It returns the form as typed, the rule,
 // the uploaded script (name and content, if any) and the field errors.
@@ -400,9 +449,12 @@ func (s *Server) ruleFromForm(r *http.Request) (ruleForm, rules.Rule, string, []
 		}
 		f.File, f.Script = old.File, old.Script
 	}
-	// what the editor has no field for stays the saved rule's: on or off, and
-	// the engagements it is limited to
-	rule := rules.Rule{ID: f.ID, Level: f.Level, Message: f.Message, Target: f.Target, Enabled: old.Enabled, Engagements: old.Engagements}
+	// what the editor has no field for stays the saved rule's: on or off
+	rule := rules.Rule{ID: f.ID, Level: f.Level, Message: f.Message, Target: f.Target, Enabled: old.Enabled}
+	var no string
+	if rule.Engagements, no = s.limitFromForm(r, &f, old.Engagements); no != "" {
+		errs["engagements"] = no
+	}
 	if !store.ValidID(f.ID) {
 		errs["id"] = "letters, digits, . _ -"
 	}
