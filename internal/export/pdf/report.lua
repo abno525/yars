@@ -108,16 +108,26 @@ local function lines(row, specs)
   return most
 end
 
--- a name (yarssub, from Header below) stays on the page of the table under it:
--- 5 mm for a line, and what the name, the rules and the distances take
+-- the mm that a name (yarssub, from Header below) and the first row of the table
+-- under it take: 5 for a line, and what the name, the rules and the distances do
+local function room(name, tbl)
+  if name and name.t == 'RawBlock' and name.text:sub(1, 9) == '\\yarssub{' and tbl and tbl.t == 'Table' then
+    local n = lines(tbl.head.rows[1], tbl.colspecs) + lines(tbl.bodies[1] and tbl.bodies[1].body[1], tbl.colspecs)
+    return math.min(28 + 5 * n, 200)
+  end
+end
+
+-- a name stays on the page of the table under it, and so does the head of a
+-- finding before them, whose title of up to four lines takes 40 mm. Before
+-- other text the head and the first lines have 70.
 local keep = {
   Blocks = function(list)
     local out = pandoc.List()
     for i, el in ipairs(list) do
-      local tbl = list[i + 1]
-      if el.t == 'RawBlock' and el.text:sub(1, 9) == '\\yarssub{' and tbl and tbl.t == 'Table' then
-        local n = lines(tbl.head.rows[1], tbl.colspecs) + lines(tbl.bodies[1] and tbl.bodies[1].body[1], tbl.colspecs)
-        out:insert(raw(string.format('\\yarskeep{%dmm}', math.min(28 + 5 * n, 200))))
+      local own = room(el, list[i + 1])
+      if own then out:insert(raw(string.format('\\yarskeep{%dmm}', own))) end
+      if el.t == 'RawBlock' and el.text == '\\yarsgap' then
+        el = raw(string.format('\\yarsgap{%dmm}', math.max(70, 40 + (room(list[i + 2], list[i + 3]) or 0))))
       end
       out:insert(el)
     end

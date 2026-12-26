@@ -177,18 +177,35 @@ func TestPDFHighParts(t *testing.T) {
 }
 
 // When the findings follow each other, one can end anywhere on a page. The next
-// one's head stands on the page its text begins on.
+// one's head stands on the page its text begins on, also when that is a table
+// with a high row, which LaTeX does not break.
 func TestPDFHeadStaysWithItsText(t *testing.T) {
+	for name, begin := range map[string]string{
+		"a sentence": "Begin%s.\n",
+		"a table":    "| Begin%s | Text |\n|---|---|\n| a | " + strings.Repeat(longText+" ", 3) + " |\n",
+		"a high row": "| Begin%s | Text |\n|---|---|\n| a | " + strings.Repeat(longText+" ", 8) + " |\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if most := headsStay(t, begin); most < 2 && name == "a sentence" {
+				t.Error("no page has two findings")
+			}
+		})
+	}
+}
+
+// headsStay makes a PDF of findings that begin with begin, which says Begin and
+// a finding's number, and differ in length. It returns the most heads of a page.
+func headsStay(t *testing.T, begin string) (most int) {
+	t.Helper()
 	in := input(t)
 	in.Brand.PagePerFinding = new(bool)
 	in.Findings = nil
 	for i := range 40 {
 		n := strconv.Itoa(100 + i)
 		in.Findings = append(in.Findings, mk(t, "F-"+n, "Title"+n, "low", "complete",
-			map[string]string{"Impact": "Begin" + n + ".\n" + strings.Repeat("\nOne more line.\n", 1+i*7%19)}))
+			map[string]string{"Impact": strings.Replace(begin, "%s", n, 1) + strings.Repeat("\nOne more line.\n", 1+i*7%19)}))
 	}
 	pages := strings.Split(pdfText(t, Report(in)), "\f")
-	most := 0
 	for i := range in.Findings {
 		n := strconv.Itoa(100 + i)
 		var on []string
@@ -205,9 +222,7 @@ func TestPDFHeadStaysWithItsText(t *testing.T) {
 			t.Errorf("finding %s begins on the pages %v", n, on)
 		}
 	}
-	if most < 2 {
-		t.Error("no page has two findings")
-	}
+	return most
 }
 
 // More assets than a page holds go on over the next pages, with a result and

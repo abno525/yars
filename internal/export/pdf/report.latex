@@ -159,9 +159,9 @@ $endif$
 \newcommand{\yarskeep}[1]{\par\begingroup\dimen@=#1\relax\vskip\z@\@plus\dimen@\penalty-100\vskip\z@\@plus-\dimen@
   \vskip\dimen@\penalty9999\vskip-\dimen@\vskip\z@skip\endgroup}
 \makeatother
-% between two findings that follow each other (rp-gap): the next one's head, of
-% up to four lines of title, is not left alone at the foot of a page
-\newcommand{\yarsgap}{\par\addvspace{12mm}\yarskeep{70mm}}
+% between two findings that follow each other (rp-gap): the next one's head is
+% not left alone at the foot of a page, for it and its text have #1
+\newcommand{\yarsgap}[1]{\par\addvspace{12mm}\yarskeep{#1}}
 % the cover and the contents: brand (its logo in place of the name), kicker,
 % title, subtitle, bar, counts, facts. A long name wraps in the width the
 % classification's box leaves it
