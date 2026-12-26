@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -483,8 +484,29 @@ func (s *Store) toPurge(engID, dir, name string) (ref FindingRef, a Attachment, 
 	return ref, a, losing, err
 }
 
-// maxMovesBack is how many moves purgeBefore follows.
+// maxMovesBack is how many moves movesBefore follows.
 const maxMovesBack = 10
+
+// movesBefore are the moves that brought ref here, the last one first.
+func (s *Store) movesBefore(ref FindingRef) ([]db.Move, error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	var out []db.Move
+	eng, fid := ref.EngID, ref.F.Meta.ID
+	for range maxMovesBack {
+		from, err := s.db.MovesTo(eng, fid)
+		if err != nil {
+			return nil, err
+		}
+		if len(from) == 0 || !validMove(from[0]) { // a row changed by hand leads nowhere
+			break
+		}
+		out = append(out, from[0])
+		eng, fid = from[0].FromEng, from[0].FromFid
+	}
+	return out, nil
+}
 
 // purgeBefore deletes the bytes sha in each engagement that ref was in before
 // it was moved, unless another finding there points at them: those are its
@@ -499,17 +521,12 @@ func (s *Store) purgeBefore(ref FindingRef, sha string, u config.User) error {
 	if i := slices.IndexFunc(as, func(a Attachment) bool { return a.Evidence && a.SHA256 == sha }); i >= 0 {
 		name = as[i].Name
 	}
-	eng, fid := ref.EngID, ref.F.Meta.ID
-	for range maxMovesBack {
-		from, err := s.db.MovesTo(eng, fid)
-		if err != nil || len(from) == 0 {
-			return err
-		}
-		m := from[0]
-		if !validMove(m) {
-			return nil // a row changed by hand leads nowhere
-		}
-		eng, fid = m.FromEng, m.FromFid
+	moves, err := s.movesBefore(ref)
+	if err != nil {
+		return err
+	}
+	for _, m := range moves {
+		eng, fid := m.FromEng, m.FromFid
 		leaving := "" // the old copy of a move that is not finished points at them still
 		if !m.Done {
 			leaving = fid

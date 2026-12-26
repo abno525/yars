@@ -1,10 +1,12 @@
 package store
 
 import (
+	"html"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -68,18 +70,31 @@ func deletable(as []Attachment, name string, kept func([]Attachment) (map[string
 // Who may delete is another question (CanEdit).
 func (s *Store) KeptAttachments(ref FindingRef, as []Attachment) (map[string]string, error) {
 	kept := keptFiles(as, attachmentsIn(string(ref.F.Bytes())))
-	var ways map[string]int // evidence to the number of its pointers, read when it is asked
+	held := func(a Attachment) bool { return a.Evidence && !a.Purged && kept[a.Name] == "" }
+	if !slices.ContainsFunc(as, held) {
+		return kept, nil
+	}
+	pointers, err := s.evidencePointers(ref.EngID)
+	if err != nil {
+		return nil, err
+	}
+	moves, err := s.movesBefore(ref)
+	if err != nil {
+		return nil, err
+	}
 	for _, a := range as {
-		if !a.Evidence || a.Purged || kept[a.Name] != "" {
+		if !held(a) {
 			continue
 		}
-		if ways == nil {
-			var err error
-			if ways, err = s.waysToEvidence(ref); err != nil {
-				return nil, err
-			}
+		ways := pointers[a.SHA256]
+		// the bytes that an engagement it was in before holds are found by its
+		// moves alone (purgeBefore): there its own pointers count, not the others'
+		if slices.ContainsFunc(moves, func(m db.Move) bool {
+			return EvidenceHeld(s.repo.Dir, m.FromEng, Pointer{a.SHA256, a.Size})
+		}) {
+			ways = slices.DeleteFunc(slices.Clone(ways), func(dir string) bool { return dir != ref.Dir })
 		}
-		if ways[a.SHA256] < 2 {
+		if len(ways) < 2 {
 			kept[a.Name] = "the server holds " + a.Name + "; purge it first"
 		}
 	}
@@ -118,12 +133,13 @@ func keptFiles(as []Attachment, named map[string]bool) map[string]string {
 }
 
 // attachmentsIn are the names of the attachments that text links or shows. The
-// backslashes of Markdown (my\_shot.png) are no part of a name. What ends a
-// name can be punctuation (relink): the shorter names count too, as a file too
-// many that stays does no harm.
+// backslashes of Markdown (my\_shot.png) are no part of a name, and an entity
+// (my&#95;shot.png) is its character. What ends a name can be punctuation
+// (relink): the shorter names count too, as a file too many that stays does no
+// harm.
 func attachmentsIn(text string) map[string]bool {
 	names := map[string]bool{}
-	for _, m := range attachLinkRe.FindAllString(strings.ReplaceAll(text, `\`, ""), -1) {
+	for _, m := range attachLinkRe.FindAllString(strings.ReplaceAll(html.UnescapeString(text), `\`, ""), -1) {
 		n := strings.TrimPrefix(m, "attachments/")
 		names[n] = true
 		for n != "" && strings.ContainsRune("._-", rune(n[len(n)-1])) {
@@ -134,37 +150,25 @@ func attachmentsIn(text string) map[string]bool {
 	return names
 }
 
-// waysToEvidence counts, by hash, the pointers from which a purge reaches what
-// the server holds of ref's evidence: those of the engagement. For a finding
-// that was moved here they are its own, since the bytes its old engagement
-// holds are found by its moves alone (purgeBefore).
-func (s *Store) waysToEvidence(ref FindingRef) (map[string]int, error) {
-	dirs := []string{ref.Dir}
-	moved := false
-	if s.db != nil {
-		from, err := s.db.MovesTo(ref.EngID, ref.F.Meta.ID)
-		if err != nil {
-			return nil, err
-		}
-		moved = len(from) > 0
+// evidencePointers are the engagement's pointers to evidence, by hash: for each
+// pointer the directory of its finding. One that cannot be read is not counted:
+// a pointer too few keeps a file, and the pages of the other findings open.
+func (s *Store) evidencePointers(engID string) (map[string][]string, error) {
+	dirs, err := s.FindingDirs(engID)
+	if err != nil {
+		return nil, err
 	}
-	if !moved {
-		var err error
-		if dirs, err = s.FindingDirs(ref.EngID); err != nil {
-			return nil, err
-		}
-	}
-	ways := map[string]int{}
+	out := map[string][]string{}
 	for _, d := range dirs {
-		as, err := s.attachments(ref.EngID, d, "")
+		as, err := s.attachments(engID, d, "")
 		if err != nil {
-			return nil, err
+			continue
 		}
 		for _, a := range as {
 			if a.Evidence {
-				ways[a.SHA256]++
+				out[a.SHA256] = append(out[a.SHA256], d)
 			}
 		}
 	}
-	return ways, nil
+	return out, nil
 }

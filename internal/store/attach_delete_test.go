@@ -99,6 +99,7 @@ func TestDeleteAttachmentInText(t *testing.T) {
 		"[l](attachments/log.txt)":               "log.txt",
 		`![s](attachments/my\_shot.png)`:         "my_shot.png",
 		"![s](attachments/shot.png \"a title\")": "shot.png",
+		"![s](attachments/my&#95;shot.png)":      "my_shot.png",
 	} {
 		if err := s.UpdateSection(eng, fd, "Impact", text, "", uAlice); err != nil {
 			t.Fatal(err)
@@ -184,6 +185,34 @@ func TestDeleteEvidenceMoved(t *testing.T) {
 	if err := s.DeleteAttachment("beta", other.Dir, "same.pcap", uAlice); err != nil {
 		t.Errorf("the one that was always here: %v", err)
 	}
+
+	// bytes that came here after the move are in no other engagement: any
+	// pointer to them here will do
+	const pdf = "%PDF-1.7\nevidence"
+	for _, dir := range []string{ref.Dir, other.Dir} {
+		if _, err := s.AddFile("beta", dir, "later.pdf", strings.NewReader(pdf), uAlice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteAttachment("beta", ref.Dir, "later.pdf", uAlice); err != nil {
+		t.Errorf("one of two that came later: %v", err)
+	}
+	refusedFor(t, "the last that came later", s.DeleteAttachment("beta", other.Dir, "later.pdf", uAlice), "the server holds later.pdf; purge it first")
+}
+
+// Attachments of another finding that cannot be read are no pointer: the page of
+// this one opens, and its evidence stays.
+func TestDeleteEvidenceBesideUnreadable(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	withEvidence(t, s, fd, "cap.pcap")
+	other, err := s.CreateFinding(eng, "XSS", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "engagements", eng, "findings", other.Dir, "attachments"), []byte("no folder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refusedFor(t, "the last readable one", s.DeleteAttachment(eng, fd, "cap.pcap", uAlice), "the server holds cap.pcap; purge it first")
 }
 
 // An empty file is a file: it is stored, not taken for a delete.
@@ -194,6 +223,15 @@ func TestAddEmptyAttachment(t *testing.T) {
 	}
 	if a := attachment(t, s, fd, "empty.txt"); a.Size != 0 {
 		t.Errorf("%+v", a)
+	}
+	if _, err := s.AddAttachment(eng, fd, "notes.txt", []byte("secret"), uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RedactAttachment(eng, fd, "notes.txt", nil, uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if a := attachment(t, s, fd, "notes.txt"); a.Size != 0 || !a.HasOriginal {
+		t.Errorf("redacted: %+v", a)
 	}
 }
 
