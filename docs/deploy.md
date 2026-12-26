@@ -62,7 +62,7 @@ An account with the admin flag can add a rule script, and any director can uploa
 The accounts from the shell. These commands work while the server runs:
 
 ```sh
-sudo -u yars yars users --data /srv/yars            # name, role, admin, disabled, created, 2fa, mcp
+sudo -u yars yars users --data /srv/yars            # name, role (not in the simple workflow), admin, disabled, created, 2fa, mcp
 sudo -u yars yars disable --data /srv/yars bob
 sudo -u yars yars enable --data /srv/yars bob
 sudo -u yars yars admin --data /srv/yars bob on     # or off
@@ -310,7 +310,7 @@ An account has one role for everything: pentester, reviewer or director. On an e
 
 - The higher of the two roles counts. A director stays one with Reviewer. The **Set state** menu of the findings list has the entries of both roles.
 - Directors and admins give and take Lead. A lead cannot change or remove a lead, themselves included.
-- **What needs a director's account:** a new engagement or a retest, deleting an engagement, brands, languages and destinations.
+- **What needs a director's account:** a retest, deleting an engagement, brands, languages and destinations. A new engagement needs a director's or an admin's.
 - **Moving a finding** touches two engagements: a lead moves it only when they lead both.
 - A lead does not sign off or approve alone. An approval needs the sign-off of an assigned reviewer other than the approver, as with a director.
 - The role holds on the website and over MCP. It gives a token no action the token does not have.
@@ -426,7 +426,7 @@ The client's contacts of each engagement (names, email addresses, phone numbers)
 
 `yars backup` checks the ZIP by unpacking it into a folder, and removes the folder after. Where that is depends on [backup keys](#backup-keys).
 
-Without keys the folder is `yars-verify-*` beside `--out`. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there: remove it.
+Without keys the folder is `yars-verify-*` beside `--out`. That disk needs free room for the ZIP and about the size of the data folder, with each retest's evidence counted again, while the command runs; `TMPDIR` needs none. On a full disk the command stops with `not enough free space in <folder>`. A killed run can leave a folder `yars-verify-*` or `yars-backup-*` there, and the file `<out>.part`: remove them. A run for the same `--out` stops while that file is there.
 
 With keys the ZIP and everything of its check are in `.yars/work` in the data folder, and only the encrypted file is written to the disk of `--out`. The disk of the data folder, which is the live server's, then needs the room for the ZIP and about the size of the data folder while the command runs. No backup holds `.yars/work`. A killed run leaves a folder `yars-backup-*` there. The next `yars backup` removes it after 48 hours; until then you can remove it yourself when no backup runs. It also leaves the file `<out>.part`, and a run for the same `--out` stops until you remove that.
 
@@ -512,7 +512,7 @@ A restore always goes into a new (or empty) folder and checks it before it repor
 
 `yars restore` prints `point in time: yes` when every repository is at the commit recorded with the database. A backup written by an earlier YARS records no commits: it restores as before and prints `point in time: no (the backup records no commits)`. Its files can then be newer than its database, and a finding changed in that moment reads as in verification. `no (not reset: acme)` names a repository that was left as the ZIP holds it. The Restore panel of Admin › System shows the same as **Point in time**. The commits made after the recorded one stay in the restored repository's git folder; YARS does not read them.
 
-Nobody is signed in on a restored server: everyone logs in again. The restore says how many accounts have [two-factor login](#two-factor-login).
+Nobody is signed in on a restored server: everyone logs in again. The Restore panel says how many accounts have [two-factor login](#two-factor-login). `yars restore` says it when the backup has no key: they need a recovery code then, or `yars 2fa --data <dir> <user> off`.
 
 A restored server does not send the webhook deliveries that waited at the time of the backup: the restore gives them up, since the live server sends them. It prints `webhooks: 2 waiting deliveries given up`, and the Restore panel shows the number as **Deliveries given up**. After the loss of the live server, send the ones you need with **Redeliver** on Admin › Webhooks. The webhooks stay on. With a backup made with `--key`, what you change on the drill's server goes to the receivers.
 
@@ -543,6 +543,8 @@ Disk encryption protects a disk that is stolen or thrown away. It does not prote
 
 ## Upgrade
 
+Read the upgrade notes of each release after yours in the [changelog](../CHANGELOG.md) first. From before 1.2 two things need work beforehand: everybody pushes what they have, since the server takes no push any more, and you go through Scans, since scan imports are deleted.
+
 ```sh
 yars version                      # the running release and its schema
 sudo systemctl stop yars
@@ -569,7 +571,7 @@ Changes to the database made since the upgrade (chat, workflow state, accounts, 
 
 **From 1.3 to 1.2**, tick **Page per finding** in every [brand](git.md#brands) before you stop the service. 1.2 does not read a brand where it is off: it makes no report with that brand, and the error names the file. The line `page_per_finding: false` can also be taken out [on the server](git.md#changing-a-file-on-the-server).
 
-**From 1.1 to 1.0**, restore the backup made before the upgrade instead. With the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 must do the restore: a restore by 1.1, on the command line or in the Restore panel, migrates the database, and 1.0 does not open it then. `yars restore` of 1.1 says so with `schema v38, migrated to v54`.
+**From 1.1 to 1.0**, restore the backup made before the upgrade instead. With the old database alone, a complete finding of an open retest reads as in verification, since its file has changed. 1.0 must do the restore: a restore by 1.1, on the command line or in the Restore panel, migrates the database, and 1.0 does not open it then. `yars restore` of 1.1 says so with `schema v38, migrated to v55`.
 
 1. Stop the service.
 2. Put `yars.previous` back as `/usr/local/bin/yars`. `yars version` shows 1.0.

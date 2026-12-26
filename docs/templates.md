@@ -60,7 +60,7 @@ Anything else in such brackets is text. To write a placeholder's name as text, p
 
 ## When a template changes
 
-Click `missing-hsts v2 → v3` on a finding to see what the template changed since the version the finding took. **Use** puts the new text of a section into the finding. It replaces the whole section; **Edited** marks a section that differs from the version the finding took. Use is for the finding's author and directors while the finding may be edited, and for everyone in the simple workflow. The title, severity, CVSS, Classification and Details are shown too; change them in their own editors. **History › Restore** undoes a Use.
+Click `missing-hsts v2 → v3` on a finding to see what the template changed since the version the finding took. **Use** puts the new text of a section into the finding. It replaces the whole section; **Edited** marks a section that differs from the version the finding took. Use is for the finding's authors, directors and leads of the engagement while the finding may be edited, and for everyone in the simple workflow. The title, severity, CVSS, Classification and Details are shown too; change them in their own editors. **History › Restore** undoes a Use.
 
 The version turns yellow on a draft and on a finding in verification when a newer version changed something the finding took. A finding copied into a retest never turns yellow. **Dismiss** on that page takes the colour off for the team, until the next change. While the version is yellow, whoever may Use may Dismiss. A Use alone leaves the colour. Dismiss changes nothing in the finding, so sign-offs stay.
 

@@ -121,7 +121,7 @@ A result that is right to ignore can be dismissed. A dismissal needs a reason. R
 
 - A warning: anyone who may edit the finding.
 - An error: the same, and the reviewer role or more.
-- An error on your own finding: another reviewer or a director dismisses it, whatever your role, and restores it. A team needs a second person with the reviewer role or more for that. In the simple workflow you dismiss it yourself.
+- An error on your own finding: another reviewer, a director or a lead of the engagement dismisses it, whatever your role, and restores it. A team needs a second person who is one of these. In the simple workflow you dismiss it yourself.
 - A dismissal covers one result: that rule, that place and that quote. The same quote in another place still counts. A result that is dismissed already keeps its dismissal: a second one is refused.
 - The same wording a pattern finds more than once in one place is one result. Its dismissal covers the matches that were there when it was made; the Dismissed table shows the number in its Covers · By column. One more match in that place opens the result again. Fewer matches stay dismissed. Dismissing it again covers the new number.
 - A result of a built-in check, a script or an AI rule is one match. The row that counts the rest (`and 5 more`) shows no number.
@@ -292,6 +292,8 @@ With AI off for an engagement:
 - An answer the server kept from before is not used.
 - Nothing of the engagement's findings is sent to the provider.
 
+The switch is about the provider set up in YARS. An assistant that connects over [MCP](mcp.md) still reads the findings its account can open: limit its token to other engagements.
+
 Only `on` and `off` are taken for the key. Any other value in the file, an empty one, and a file that does not read count as off. The switch is one commit in the engagement's repository and one row in Admin › Activity.
 
 A retest takes the switch of its source when it is made. Results an AI rule left before the switch went off stay on a finding until its next Check. A Retry of one rule after the switch moved is such a Check: it runs every rule the finding has now.
@@ -328,6 +330,7 @@ A model can still be talked into passing a text, and a text can make its call fa
 | Tries per question | 3 · the wait is 1 s, then 2 s, or what the provider's `Retry-After` asks, up to 10 s · 1 for the questions of a check after one that failed with all its tries |
 | Redirects | followed on the provider's own address only |
 | Reply | 4,096 tokens (Anthropic) · a reply cut at the model's limit is a failed check |
+| Fix with AI | 180 s per question · a reply of 8,192 tokens (Anthropic) |
 | OpenAI-compatible request | `temperature: 0` and a JSON `response_format` · a model that answers 400 is asked once more without both, and from then on without them until a restart |
 | Quote, message | as script rules |
 | Stored results | 2,000 in memory per kind · 50,000 in the database, script and AI together; the oldest go first · deleted after the check run days |
