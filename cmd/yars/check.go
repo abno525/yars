@@ -39,7 +39,7 @@ var dataOwner = ownerOf
 //
 // It works beside a running server and takes no lock: the database is
 // opened read-only (db.OpenReadOnly), git fsck and the reads of the files
-// take no lock a push or a save waits for, and nothing is written.
+// take no lock a save waits for, and nothing is written.
 func cmdCheck(args []string, out io.Writer) (int, error) {
 	f := flag.NewFlagSet("check", flag.ContinueOnError)
 	data := dataFlag(f)

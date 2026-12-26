@@ -63,8 +63,8 @@ func (b Brand) class() string {
 	return b.Classification
 }
 
-// ParseBrand reads one brand file (<id>.yaml), without its logo; a git push
-// of a brand is held to the same checks. An error names the key it is about.
+// ParseBrand reads one brand file (<id>.yaml), without its logo. An error names
+// the key it is about.
 func ParseBrand(file string, b []byte) (Brand, error) {
 	id, ok := strings.CutSuffix(file, ".yaml")
 	if !ok || !IDRe.MatchString(id) {

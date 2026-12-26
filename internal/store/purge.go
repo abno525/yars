@@ -19,11 +19,11 @@ var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 // PurgeFromHistory removes every earlier version of an attachment from the
 // engagement's git history (the original of a redacted file).
 // Directors only; not on an archived engagement. It runs under the
-// engagement's lock, so a push is wholly before or after it. A failure
+// engagement's lock, so a save is wholly before or after it. A failure
 // before git's gc puts the repository back as it was; once gc ran there is
 // no way back, so the purge is recorded and the error says the cleanup
-// failed. The removed blobs are remembered, so a push from an older clone
-// cannot bring them back.
+// failed. The removed blobs are remembered: a finding moved here cannot bring
+// them back (notPurgedIn), and a purge that was cut off can be finished.
 func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(s.In(u, engID), "director") {
 		return &workflow.Denied{Reason: "only a director or a lead can purge a file"}
@@ -115,7 +115,7 @@ func (s *Store) purgeFile(engID, p, fid, name string, versions func(string) bool
 		return err
 	}
 	// the ids are remembered first: once the history is rewritten nothing
-	// may lose them, or a push from an old clone brings the original back
+	// else knows them, and the cleanup needs them
 	added, err := s.db.AddPurgedBlobs(engID, name, old)
 	if err != nil {
 		return err
@@ -158,7 +158,7 @@ func (s *Store) purgeFile(engID, p, fid, name string, versions func(string) bool
 
 // versionPaths matches the paths an attachment's versions have in its
 // engagement's repository: p, and name under every folder name the finding
-// fid has had (a push may rename it, before or after the redaction):
+// fid has had (it can be renamed, before or after the redaction):
 // "<id>" or "<id>-<slug>".
 func versionPaths(p, fid, name string) func(string) bool {
 	return func(q string) bool {

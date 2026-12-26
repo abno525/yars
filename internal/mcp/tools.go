@@ -439,7 +439,7 @@ var coreTools = []tool{
 			if slug := a.str("template"); slug != "" {
 				ref, err = s.Store.CreateFindingFound(a.str("engagement"), a.str("title"), slug, fill, finders, u)
 				var sec *store.SectionError
-				if errors.As(err, &sec) && !s.ownSection(sec.Name) { // a pushed template's heading
+				if errors.As(err, &sec) && !s.ownSection(sec.Name) { // a heading written by hand
 					return "", refusal{"invalid", store.ErrInvalidBody.Error() + ": " + sec.Err.Error(), sec.Name}
 				}
 				if errors.Is(err, store.ErrNotFound) {
@@ -473,7 +473,7 @@ var coreTools = []tool{
 			}
 			// same rule as the web: a configured section or one already in the file
 			own := s.conf().Sections
-			var theirs []string // a pushed file's headings
+			var theirs []string // headings written by hand
 			for _, sct := range ref.F.Sections {
 				if !slices.Contains(own, sct.Name) && !slices.Contains(theirs, sct.Name) {
 					theirs = append(theirs, sct.Name)

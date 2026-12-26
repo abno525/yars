@@ -1,14 +1,13 @@
 // Live updates: one EventSource per visible tab, opened when the page has an
 // element with data-sse-url. Each event is re-dispatched as "sse:<name>" on
-// every element marked data-sse, whose hx-trigger decides what to refetch.
-// "push" and "resync" (missed events) become "sse:resync". A hidden tab
-// closes its stream (browsers allow few connections per host) and catches
-// up when shown again. When the stream keeps failing, the page falls back to
-// "sse:poll" every 30 s, paused while the tab is hidden, and tries the
-// stream again at each poll; once one opens, the polling stops.
+// every element marked data-sse, whose hx-trigger decides what to refetch;
+// "resync" says that events were missed. A hidden tab closes its stream
+// (browsers allow few connections per host) and catches up when shown again.
+// When the stream keeps failing, the page falls back to "sse:poll" every
+// 30 s, paused while the tab is hidden, and tries the stream again at each
+// poll; once one opens, the polling stops.
 (function () {
-  var NAMES = ['chat', 'workflow', 'content', 'presence', 'check', 'board', 'notice', 'tracker'];
-  var RESYNC = ['push', 'resync'];
+  var NAMES = ['chat', 'workflow', 'content', 'presence', 'check', 'board', 'notice', 'tracker', 'resync'];
   var POLL_MS = 30000;
   var MAX_ERRORS = 3;
 
@@ -85,9 +84,6 @@
     };
     NAMES.forEach(function (n) {
       s.addEventListener(n, function () { errors = 0; fire(n); });
-    });
-    RESYNC.forEach(function (n) {
-      s.addEventListener(n, function () { errors = 0; fire('resync'); });
     });
   }
 

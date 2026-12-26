@@ -11,9 +11,9 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 )
 
-// errMoved is returned when HEAD moved (e.g. a git push landed) between
-// reading a finding and writing it; the caller should reload and retry.
-var errMoved = fmt.Errorf("%w: the repository changed meanwhile (a push arrived); reload and try again", ErrConflict)
+// errMoved is returned when HEAD moved (somebody committed in the data folder)
+// between reading a finding and writing it; the caller should reload and retry.
+var errMoved = fmt.Errorf("%w: the repository changed meanwhile; reload and try again", ErrConflict)
 
 // unmoved reports whether the engagement repo's HEAD is still head0.
 func (s *Store) unmoved(engID, head0 string) error {
@@ -101,8 +101,8 @@ func (c *repoCache) inDeletion() map[string]int {
 }
 
 // headCache is each repository's HEAD as last read ("" key = the main repo),
-// from the files under .git (no git process). Our own commits and pushes
-// (Invalidate) drop entries; a HEAD read before a drop is not stored (gen).
+// from the files under .git (no git process). Our own commits drop entries, as
+// Invalidate does; a HEAD read before a drop is not stored (gen).
 type headCache struct {
 	mu  sync.RWMutex
 	m   map[string]string
@@ -185,12 +185,11 @@ func (s *Store) EngHead(id string) (string, error) {
 }
 
 // Invalidate drops the cached HEAD of an engagement repo ("" = the main
-// repo), after a commit YARS did not make itself (a push).
+// repo), after its history was changed another way than by a save.
 func (s *Store) Invalidate(eng string) { s.heads.drop(eng) }
 
 // Version identifies the content of all repositories (main and every
-// engagement); it changes with any commit by YARS, and with a push once
-// the git server called Invalidate. It starts no git process.
+// engagement); it changes with any commit by YARS. It starts no git process.
 func (s *Store) Version() (string, error) {
 	v, err := s.head("")
 	if err != nil {

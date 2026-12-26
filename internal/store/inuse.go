@@ -65,8 +65,7 @@ func FirstUses(users []string) string {
 	return fmt.Sprintf("%s (+%d more)", strings.Join(users[:maxNameUses], ", "), len(users)-maxNameUses)
 }
 
-// String is the refusal for a dropped name still in use, for the website
-// (Admin › Structure) and a push alike.
+// String is the refusal for a dropped name still in use (Admin › Structure).
 func (u NameUse) String() string {
 	return fmt.Sprintf("%s %q is still used by: %s. Change those %s first, then remove the name.",
 		u.List, u.Name, AndOthers(FirstUses(u.Findings), len(u.Others)), usersOf(slices.Concat(u.Findings, u.Others)))

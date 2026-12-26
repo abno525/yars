@@ -89,8 +89,8 @@ func TestSSENoEventAfterTeamRemoval(t *testing.T) {
 			e.srv.Events.Publish(events.Event{Eng: "acme", Fid: "F-001", Kind: events.Chat})
 			if q == "" {
 				// a stream of every engagement stays open, without that event
-				e.srv.Events.Publish(events.Event{Kind: events.Push})
-				if l := s.waitFor(t, "event: "); l != "event: push" {
+				e.srv.Events.Publish(events.Event{Kind: events.Content})
+				if l := s.waitFor(t, "event: "); l != "event: content" {
 					t.Fatalf("got %q after the removal", l)
 				}
 				return

@@ -27,7 +27,7 @@ const stateFileHead = "# Written by YARS. YARS does not read it.\n"
 // stateFile is the content of the file: who and when. It holds no chat and
 // no reason of a return, a withdrawal or a dismissal: what is committed is
 // in every clone for good. Findings is a list, not a map: two folders can
-// have one ID after an old push.
+// have one ID when somebody wrote a file by hand.
 type stateFile struct {
 	Engagement string         `yaml:"engagement"`
 	Workflow   string         `yaml:"workflow"`

@@ -34,9 +34,9 @@ func (t TemplateFill) assets() ([]finding.Asset, error) {
 	return list, nil
 }
 
-// TemplateFields reads the value of TemplateFieldsKey. A push can leave any
-// there: what is no map of the placeholders' names, each with one line of
-// text, is none.
+// TemplateFields reads the value of TemplateFieldsKey. A file written by hand
+// can have any there: what is no map of the placeholders' names, each with one
+// line of text, is none.
 func TemplateFields(v any) (map[string]string, bool) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -264,7 +264,7 @@ func unfilled(f *finding.Finding, cfg config.Config) []string {
 // filledFor are the versions base and next of a template with the values that
 // ref's finding was filled with, for a comparison: a section they would break
 // stays as it is. Rows or reasons that are filled in one version are written
-// anew in both, else each line would differ that a push wrote in its own way.
+// anew in both, else each line would differ that has a layout of its own.
 func filledFor(ref FindingRef, base, next []byte) ([]byte, []byte) {
 	values, _ := TemplateFields(ref.F.Meta.Extra[TemplateFieldsKey])
 	if mark := []byte("{{"); len(values) == 0 || !bytes.Contains(base, mark) && !bytes.Contains(next, mark) {

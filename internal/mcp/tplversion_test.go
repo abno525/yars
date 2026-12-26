@@ -65,24 +65,23 @@ func TestReadFindingTemplate(t *testing.T) {
 		t.Errorf("F-001: %s", text)
 	}
 
-	// any text can stand in a file from before the push checks
+	// any text can stand in a file changed by hand
 	ed := filepath.Join(f.dir, "engagements", "acme")
 	p := filepath.Join(ed, "findings", c["dir"].(string), "finding.md")
-	f.s.Store.ReceivePush("acme", alice, func() {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		nf, err := finding.Parse(b)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		nf.SetMeta(store.TemplateKey, planted)
-		os.WriteFile(p, nf.Bytes(), 0o644)
-		commitIn(t, ed, "by hand")
-	})
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nf, err := finding.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nf.SetMeta(store.TemplateKey, planted)
+	if err := os.WriteFile(p, nf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, ed, "by hand")
+	f.s.Store.Invalidate("acme")
 	m := read()
 	un, _ := m["untrusted"].(map[string]any)
 	if un["template"] != planted || m["template"] != nil {
@@ -119,16 +118,15 @@ func TestReadFindingTemplateUpdated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(f.dir, "engagements", "acme", "findings", ref.Dir, "finding.md")
-	f.s.Store.ReceivePush("acme", alice, func() {
-		if err := ref.F.SetMeta(store.TemplateCommitKey, nil); err != nil {
-			t.Error(err)
-		}
-		if err := os.WriteFile(p, ref.F.Bytes(), 0o644); err != nil {
-			t.Error(err)
-		}
-		commitIn(t, filepath.Join(f.dir, "engagements", "acme"), "by hand")
-	})
+	ed := filepath.Join(f.dir, "engagements", "acme")
+	if err := ref.F.SetMeta(store.TemplateCommitKey, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ed, "findings", ref.Dir, "finding.md"), ref.F.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, ed, "by hand")
+	f.s.Store.Invalidate("acme")
 	want("no version recorded", f, nil, nil)
 }
 

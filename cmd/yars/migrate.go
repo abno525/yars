@@ -432,7 +432,7 @@ func cmdMigrate(args []string, out io.Writer) error {
 	// database; one commit
 	var paths []string
 	// everything changed on disk is put back if the commit fails, so an
-	// interrupted migration leaves a clean tree (pushes need one)
+	// interrupted migration leaves a clean tree
 	backup := map[string][]byte{}
 	save := func(rel string) {
 		if b, err := os.ReadFile(filepath.Join(r.Dir, rel)); err == nil {

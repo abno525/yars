@@ -171,7 +171,7 @@ func (s *Store) UpdateTemplateCVSS(slug string, ch CVSSChange, a Actor) (map[str
 		if cur == nil {
 			return nil, ErrNotFound
 		}
-		// a pushed file may carry the key
+		// a file written by hand may carry the key
 		if err := cur.SetMeta("severity_reason", nil); err != nil {
 			return nil, err
 		}
@@ -278,11 +278,11 @@ func (s *Store) DeleteTemplate(slug string, a Actor) error {
 // FromTemplate is a new draft finding made from the template file raw, named
 // slug: its sections, severity, CVSS, details and references, with the new
 // id, title and author, and in the front matter the template's name and the
-// commit of its version ("": left out). An assets list a pushed template
-// carries is left out: the affected assets are each finding's own. So is a
-// severity's reason: a template takes no override, and its severity is the
-// vector's rating, as its page shows it. And a retest result: a new finding
-// is no copy. And co-authors and finders: they are each finding's own.
+// commit of its version ("": left out). An assets list that a template written
+// by hand carries is left out: the affected assets are each finding's own. So
+// is a severity's reason: a template takes no override, and its severity is
+// the vector's rating, as its page shows it. And a retest result: a new
+// finding is no copy. And co-authors and finders: they are each finding's own.
 //
 // The template's placeholders get the title, the names of e and what fill
 // has; the finding keeps those values (TemplateFieldsKey). What fill has is

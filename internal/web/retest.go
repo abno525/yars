@@ -47,7 +47,7 @@ func (s *Server) routesRetest(mux *http.ServeMux) {
 }
 
 // retestResult answers the result panel alone (live refresh): a result set
-// in another window or by a push, and a lock, show on an open page.
+// in another window or over MCP, and a lock, show on an open page.
 func (s *Server) retestResult(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.liveRef(w, r)
 	if !ok {
@@ -83,7 +83,7 @@ func (s *Server) retestFor(r *http.Request, ref store.FindingRef) *retestView {
 	if eng, dir, ok := strings.Cut(rt.Source, "/"); ok {
 		src, err := s.Store.Finding(eng, dir)
 		if errors.Is(err, store.ErrNotFound) {
-			// a push can rename the folder; a copy keeps its finding's ID
+			// the folder can be renamed since; a copy keeps its finding's ID
 			src, err = s.Store.Finding(eng, ref.F.Meta.ID)
 		}
 		// the original as it is now, with its status and a link to it, only

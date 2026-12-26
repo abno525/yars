@@ -15,8 +15,9 @@ import (
 // it as data. What the server says itself and what the agent sends back
 // (ids, folder names, the configured section and details row names, hashes,
 // bases, statuses, allowed_actions) stays outside it. A section name the
-// configuration does not name is a pushed file's heading: under the key. JSON's own string encoding keeps a text inside its
-// field; no text is marked inside the string.
+// configuration does not name is a heading written by hand: under the key.
+// JSON's own string encoding keeps a text inside its field; no text is marked
+// inside the string.
 
 // theirNote ends the description of every tool whose answers have the key
 // (tool.untrusted), in both workflows.
@@ -45,7 +46,7 @@ type theirThread struct {
 
 // ownSection reports whether a section's name is the server's own word: one
 // the configuration names, or a panel a comment may point at. Any other name
-// is a "## heading" of a pushed finding.md, free text: it goes under
+// is a "## heading" somebody wrote into finding.md, free text: it goes under
 // "untrusted" (the agent sends it back from there all the same).
 func (s *Server) ownSection(name string) bool {
 	return slices.Contains(s.conf().Sections, name) || slices.Contains(store.PanelTargets, name)

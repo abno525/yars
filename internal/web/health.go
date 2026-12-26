@@ -65,7 +65,7 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 }
 
 // healthRead reads the database once (its schema number: no write, no
-// transaction, no repository lock, so a long push or a held engagement is
+// transaction, no repository lock, so a long export or a held engagement is
 // not "down") and waits for the answer for the server's health wait. One
 // read runs at a time: probes that come while it runs share it, and once it
 // has run longer than the wait they are answered at once, so a database

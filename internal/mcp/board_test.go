@@ -124,16 +124,18 @@ func TestBoardToolsRoundTrip(t *testing.T) {
 		t.Fatalf("the lead at the end: %s %+v", kinds, l)
 	}
 
-	// a push deletes the finding: the lead takes a new one, under a new number
+	// the finding is deleted on the server: from the next start on the lead
+	// takes a new one, under a new number
 	ed := filepath.Join(f.dir, "engagements", "acme")
-	f.s.Store.ReceivePush("acme", dora, func() {
-		if err := os.RemoveAll(filepath.Join(ed, "findings", "F-002-public-bucket")); err != nil {
-			t.Error(err)
-		}
-		commitIn(t, ed, "drop F-002")
-	})
+	if err := os.RemoveAll(filepath.Join(ed, "findings", "F-002-public-bucket")); err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, ed, "drop F-002")
+	if _, err := f.s.Store.Recover(); err != nil {
+		t.Fatal(err)
+	}
 	l = f.readLead(alice)
-	if m := l.Messages[len(l.Messages)-1]; l.Finding != "" || l.State != "confirmed" || m.Kind != "gone" || m.Value != "F-002" || m.User != "dora" || m.Untrusted != nil {
+	if m := l.Messages[len(l.Messages)-1]; l.Finding != "" || l.State != "confirmed" || m.Kind != "gone" || m.Value != "F-002" || m.User != store.System.Name || m.Untrusted != nil {
 		t.Fatalf("the lead of a deleted finding: %+v", l)
 	}
 	if text := do("make_finding", l001(), "acme/F-003"); text != `{"ok":true,"id":"F-003","dir":"F-003-public-bucket"}` {

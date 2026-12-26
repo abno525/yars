@@ -130,7 +130,7 @@ func (s *Server) deleteFor(eng string) (v deleteView, err error) {
 }
 
 // deletePost deletes the engagement once its ID is typed. The store asks for
-// the account again under the engagement's lock, which a push can hold for
+// the account again under the engagement's lock, which an export can hold for
 // minutes, and compares the time of the archive the page showed.
 func (s *Server) deletePost(w http.ResponseWriter, r *http.Request) {
 	if s.deleteDenied(w, r) {

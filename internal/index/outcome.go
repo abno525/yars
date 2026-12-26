@@ -89,8 +89,8 @@ func outcomesOf(engs map[string]*engRows) map[string]map[string][]Outcome {
 				continue
 			}
 			o := Outcome{EngID: r.EngID, Dir: r.Dir, ID: r.ID, Result: r.RetestResult, Since: r.Since}
-			// a copy keeps its finding's ID, while a push may rename the folder
-			// its source names: the ID in the source's engagement is the original
+			// a copy keeps its finding's ID, while the folder its source names
+			// may be renamed: the ID in the source's engagement is the original
 			// (as the store's copyIn). On from there while that is a copy itself.
 			passed := map[string]bool{r.EngID: true}
 			for r.IsRetest {

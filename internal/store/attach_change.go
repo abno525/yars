@@ -38,7 +38,7 @@ func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (st
 	}
 	_, err = s.changeFiles(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		// under the lock: the bytes cannot go between this and the commit
-		if err := checkPointer(data, func(p Pointer) bool { return EvidenceHeld(s.repo.Dir, engID, p) }); err != nil {
+		if err := s.checkPointer(engID, data); err != nil {
 			return nil, "", err
 		}
 		ad := attachDir(engID, ref.Dir)

@@ -21,7 +21,7 @@ func (r *Repo) BlobsOf(path string) ([]string, error) {
 }
 
 // BlobsWhere is BlobsOf for every path match accepts (the names a file had
-// before a push renamed it or its folder; git's own rename detection would
+// before it or its folder was renamed; git's own rename detection would
 // also take a different, similar file for one).
 func (r *Repo) BlobsWhere(match func(path string) bool) ([]string, error) {
 	var blobs []string
@@ -106,19 +106,6 @@ func (r *Repo) treeFiles(rev string) ([]treeEntry, error) {
 		}
 	}
 	return es, nil
-}
-
-// TreeBlobs is the set of blob ids in rev's tree.
-func (r *Repo) TreeBlobs(rev string) (map[string]bool, error) {
-	es, err := r.treeFiles(rev)
-	if err != nil {
-		return nil, err
-	}
-	ids := map[string]bool{}
-	for _, e := range es {
-		ids[e.ID] = true
-	}
-	return ids, nil
 }
 
 // GC removes the objects nothing reaches any more.

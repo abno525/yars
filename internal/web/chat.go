@@ -215,7 +215,7 @@ func (s *Server) chatFor(ref store.FindingRef, msgs []chat.Message, stamp string
 	}
 	v.Open, v.BySection = chat.OpenCount(msgs)
 	// a thread on a section that is gone from the file and is not configured
-	// (a push removed its heading, Admin › Structure its name) is a general
+	// (its name left Admin › Structure, its heading the file) is a general
 	// one here: no panel has its anchor or shows its count. The stored
 	// message keeps its section, so the thread is back on its panel when the
 	// section is.

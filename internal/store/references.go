@@ -36,37 +36,6 @@ func CleanReferences(rows []string) ([]string, error) {
 	return out, nil
 }
 
-// ReferencesProblems is what keeps r from being stored as it is: a push must
-// carry what the website would write (CleanReferences).
-func ReferencesProblems(r finding.References) []string {
-	if !r.IsList() {
-		return []string{"references must be a list of IDs, one per line"}
-	}
-	items := r.Items()
-	if len(items) > MaxReferences {
-		return []string{fmt.Sprintf("references: at most %d IDs", MaxReferences)}
-	}
-	var ps []string
-	seen := map[string]bool{}
-	for i, item := range items {
-		id, err := refs.Parse(item)
-		why := ""
-		switch {
-		case err != nil:
-			why = err.Error()
-		case seen[id]:
-			why = id + " is listed twice"
-		case id != item:
-			why = "write " + id
-		}
-		seen[id] = true
-		if why != "" {
-			ps = append(ps, fmt.Sprintf("references: item %d: %s", i+1, why))
-		}
-	}
-	return ps
-}
-
 // ReferencesHash is the base value of the reference list of m. The line breaks
 // a hand-written text can have do not count: the editor's fields lose them.
 func ReferencesHash(m finding.Meta) string {
@@ -97,7 +66,7 @@ func (e ReferencesEdit) apply(_ *Store, f *finding.Finding) (string, error) {
 	if e.Base != "" && ReferencesHash(f.Meta) != e.Base {
 		return "", ErrConflict
 	}
-	// the list it has, in another layout (a pushed file): nothing to write
+	// the list it has, in another layout (a file written by hand): nothing to write
 	if r := f.Meta.References; holdsIDs(r) && slices.Equal(r.Items(), clean) {
 		return msg, nil
 	}

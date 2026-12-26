@@ -1,5 +1,5 @@
-// Package workflow holds the status/role rules shared by the web UI, the
-// git pre-receive check and the MCP server.
+// Package workflow holds the status/role rules shared by the web UI and the
+// MCP server.
 package workflow
 
 import (

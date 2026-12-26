@@ -39,7 +39,7 @@ func (e *env) pushTpl(t *testing.T, edit func(string) string) {
 // pushText commits another text of ref's file past the checks.
 func (e *env) pushText(t *testing.T, ref store.FindingRef, edit func(string) string) {
 	t.Helper()
-	pushSteps(t, e, ref.EngID, wAlice, func(findings string) error {
+	addSteps(t, e, ref.EngID, wAlice, func(findings string) error {
 		p := filepath.Join(findings, ref.Dir, "finding.md")
 		b, err := os.ReadFile(p)
 		if err != nil {

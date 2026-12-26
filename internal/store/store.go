@@ -64,7 +64,7 @@ func (e *UnreadableError) Error() string {
 func (e *UnreadableError) Unwrap() []error { return []error{ErrUnreadable, e.Err} }
 
 // SectionError is an ErrInvalidBody that names the section, whose name can
-// be a pushed file's heading.
+// be a heading somebody wrote by hand.
 type SectionError struct {
 	Name string
 	Err  error
@@ -212,8 +212,8 @@ func (s *Store) Config() config.Config { return s.cfg.get() }
 // store was created with it: applyConfig keeps it).
 func (s *Store) Flow() workflow.Flow { return workflow.FlowOf(s.Config()) }
 
-// SetConfig replaces the configuration (after config.yaml was saved, on
-// the website or by a push) and tells the OnConfig subscribers.
+// SetConfig replaces the configuration (after config.yaml was saved) and
+// tells the OnConfig subscribers.
 func (s *Store) SetConfig(c config.Config) {
 	s.cfg.apply.Lock()
 	defer s.cfg.apply.Unlock()
@@ -238,8 +238,7 @@ func (s *Store) applyConfig(c config.Config) config.Config {
 
 // ReloadConfig applies config.yaml as the main repo has it now and returns
 // it as applied (its workflow the store's): read and applied in one step,
-// so of two saves (a push, Admin › Structure) the one applied last is the
-// one on disk last.
+// so of two saves the one applied last is the one on disk last.
 func (s *Store) ReloadConfig() (config.Config, error) {
 	s.cfg.apply.Lock()
 	defer s.cfg.apply.Unlock()
@@ -256,14 +255,6 @@ func (s *Store) ReloadConfig() (config.Config, error) {
 // (the pages and the check rules keep their own copy).
 func (s *Store) OnConfig(fn func(config.Config)) { s.cfg.subscribe(fn) }
 
-// reloadConfig applies config.yaml as the main repo has it now (after a
-// push). One that does not load keeps the running configuration: the push
-// checks refuse those, so it is only logged.
-func (s *Store) reloadConfig() {
-	if _, err := s.ReloadConfig(); err != nil {
-		s.Log().Error("push to the main repo: config.yaml not applied", "err", err)
-	}
-}
 func (s *Store) Repo() *gitrepo.Repo { return s.repo }
 
 // ValidID accepts path-safe names; leading dots (".", "..", ".git") are rejected.

@@ -131,7 +131,7 @@ func (s *Server) detailsPart(x subject, form url.Values) detailsSaveForm {
 		if name, ok := strings.CutPrefix(k, rowField); ok && len(vs) > 0 {
 			gone = gone || !known[name]
 			// per row: a row the user left as it was is not written, so a
-			// change made meanwhile (MCP, a push) stays
+			// change made meanwhile (MCP, another tab) stays
 			if b, ok := bases[name]; perRow && ok && store.RowHash(store.CleanRow(vs[0])) == b {
 				continue
 			}

@@ -263,8 +263,8 @@ func (s *Server) purgePost(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// both wait for a push to end, and git rewrites the whole history: longer
-	// than the server's write timeout allows
+	// both wait for the engagement's lock, and git rewrites the whole history:
+	// longer than the server's write timeout allows
 	clearDeadlines(w)
 	if evidence {
 		err := s.Store.PurgeEvidence(ref.EngID, ref.Dir, name, auth.UserFrom(r.Context()))

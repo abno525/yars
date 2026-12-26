@@ -22,9 +22,9 @@ func (s *Store) findingsGone(eng, user string, fids []string) ([]int, error) {
 }
 
 // freeLeads does findingsGone, at the start, for the leads whose finding is
-// gone and that still are linked to it: a push deleted it before leads were
-// given back, or a stop came between a push and that. A moved finding is not
-// gone. An archived engagement stays as it is until it is reopened (Unarchive).
+// gone and that still are linked to it: it was deleted by hand while the server
+// was stopped, or by an earlier version. A moved finding is not gone. An
+// archived engagement stays as it is until it is reopened (Unarchive).
 //
 // When the number of a deleted finding went to another one before numbers were
 // kept, the lead stays with that: nothing tells the two apart.
@@ -76,8 +76,8 @@ func (s *Store) freeLeadsOf(eng string) (freed int, err error) {
 }
 
 // findingIn reports whether one of the folders names of eng holds finding fid.
-// One without a finding.md is none, as in findingAt; one that cannot be looked
-// at is an error, not a deletion.
+// One without a finding.md is none; one that cannot be looked at is an error,
+// not a deletion.
 func (s *Store) findingIn(eng string, names []string, fid string) (bool, error) {
 	for _, n := range names {
 		if !holdsID(n, fid) {

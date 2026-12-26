@@ -177,7 +177,7 @@ func (a Asset) Key() string {
 var StateKeys = []string{"cleared_by", "retest", "returned", "reviewers", "status"}
 
 // LegacyState is workflow state found in a file written before it moved to
-// the database (read by the migration; rejected on push).
+// the database (read by the migration).
 type LegacyState struct {
 	Keys      []string  // which state keys the file has, sorted
 	Status    string    `yaml:"status"`
@@ -459,18 +459,6 @@ func (f *fence) step(line string) bool {
 		f.n = 0
 	}
 	return true
-}
-
-// FenceMask reports, for each line of body (split on "\n"), whether it is
-// inside or delimits a fenced code block.
-func FenceMask(body string) []bool {
-	lines := strings.Split(body, "\n")
-	out := make([]bool, len(lines))
-	var fc fence
-	for i, l := range lines {
-		out[i] = fc.step(strings.TrimSuffix(l, "\r"))
-	}
-	return out
 }
 
 // ValidateBody rejects section bodies that would corrupt the file structure:

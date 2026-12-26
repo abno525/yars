@@ -3,63 +3,18 @@ package store
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
 )
 
-// dropFinding takes a finding's folder out as a push does.
+// dropFinding takes a finding's folder out of its repository by hand, as an
+// admin of the server does.
 func dropFinding(t *testing.T, dir, folder string) {
 	t.Helper()
 	ed := filepath.Join(dir, "engagements", eng)
 	git(t, ed, "rm", "-rq", "findings/"+folder)
 	git(t, ed, "commit", "-qm", "drop")
-}
-
-// pushDrop deletes a finding's folder with a director's push.
-func pushDrop(t *testing.T, s *Store, dir, folder string) {
-	t.Helper()
-	s.ReceivePush(eng, uDora, func() { dropFinding(t, dir, folder) })
-}
-
-// The number of a finding that a push deleted is given to no other one, also
-// of a draft nobody did anything with.
-func TestDeletedNumberIsUsed(t *testing.T) {
-	s, dir := withEngagement(t)
-	ref, err := s.CreateFinding(eng, "SQL injection", alice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pushDrop(t, s, dir, ref.Dir)
-	if ref, err = s.CreateFinding(eng, "XSS", alice); err != nil || ref.F.Meta.ID != "F-002" {
-		t.Errorf("the next finding %s %v", ref.Dir, err)
-	}
-}
-
-// A deleted file that does not parse has its number in the folder's name, and
-// F-7 takes the number of F-007.
-func TestDeletedNumberOfFolder(t *testing.T) {
-	s, dir := withEngagement(t)
-	ed := filepath.Join(dir, "engagements", eng)
-	for folder, text := range map[string]string{"F-001-broken": "no front matter\n", "F-2-short": "---\nid: F-2\ntitle: Short\nauthor: alice\n---\n\n## Description\n\nx\n"} {
-		if err := os.MkdirAll(filepath.Join(ed, "findings", folder), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(ed, "findings", folder, "finding.md"), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	git(t, ed, "add", "-A")
-	git(t, ed, "commit", "-qm", "two")
-	pushDrop(t, s, dir, "F-001-broken")
-	pushDrop(t, s, dir, "F-2-short")
-	if ids, err := s.DB().KnownIDs(eng); err != nil || !slices.Equal(ids, []string{"F-001", "F-002"}) {
-		t.Errorf("known %v %v", ids, err)
-	}
-	if ref, err := s.CreateFinding(eng, "XSS", alice); err != nil || ref.F.Meta.ID != "F-003" {
-		t.Errorf("the next finding %s %v", ref.Dir, err)
-	}
 }
 
 // A renamed folder is no deletion: the number stays the finding's, and so does
@@ -71,18 +26,19 @@ func TestRenamedFolderKeepsLead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.ReceivePush(eng, uDora, func() {
-		ed := filepath.Join(dir, "engagements", eng)
-		git(t, ed, "mv", "findings/"+ref.Dir, "findings/F-001-other")
-		git(t, ed, "commit", "-qm", "rename")
-	})
+	ed := filepath.Join(dir, "engagements", eng)
+	git(t, ed, "mv", "findings/"+ref.Dir, "findings/F-001-other")
+	git(t, ed, "commit", "-qm", "rename")
+	if _, err := s.Recover(); err != nil {
+		t.Fatal(err)
+	}
 	if n, err := s.Note(eng, 1, uDora); err != nil || n.Finding != "F-001" {
 		t.Errorf("the lead %+v %v", n, err)
 	}
 }
 
-// A lead whose finding a push deleted is a lead again: it takes messages and a
-// new finding can be made of it.
+// A lead whose finding was deleted is a lead again after the next start: it
+// takes messages and a new finding, with another number, can be made of it.
 func TestDeletedFindingFreesLead(t *testing.T) {
 	s, dir := withEngagement(t)
 	boardNote(t, s, "S3 bucket", "bucket", "open")
@@ -93,21 +49,15 @@ func TestDeletedFindingFreesLead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	told := 0
-	s.OnChange(func(c Change) {
-		if c.Kind == ChangeBoard {
-			told++
-		}
-	})
-	pushDrop(t, s, dir, ref.Dir)
-	if told != 1 {
-		t.Errorf("the board was told %d times", told)
+	dropFinding(t, dir, ref.Dir)
+	if _, err := s.Recover(); err != nil {
+		t.Fatal(err)
 	}
 	n, err := s.Note(eng, 1, uDora)
 	if err != nil || n.Finding != "" || n.State != "confirmed" {
 		t.Fatalf("the lead %+v %v", n, err)
 	}
-	if msgs, _, err := s.NoteMessages(eng, 1, 50, uDora); err != nil || msgs[len(msgs)-1].Kind != db.KindGone || msgs[len(msgs)-1].Text != "F-001" || msgs[len(msgs)-1].User != "dora" {
+	if msgs, _, err := s.NoteMessages(eng, 1, 50, uDora); err != nil || msgs[len(msgs)-1].Kind != db.KindGone || msgs[len(msgs)-1].Text != "F-001" || msgs[len(msgs)-1].User != System.Name {
 		t.Errorf("its thread %+v %v", msgs, err)
 	}
 	if err := s.PostNote(eng, 1, "real after all", bPen); err != nil {
@@ -119,8 +69,7 @@ func TestDeletedFindingFreesLead(t *testing.T) {
 	}
 }
 
-// A folder that a push left without its finding.md is no finding: the start
-// gives back its lead.
+// A folder without a finding.md is no finding: the start gives back its lead.
 func TestRecoverFreesLeadOfRest(t *testing.T) {
 	s, dir := withEngagement(t)
 	boardNote(t, s, "S3 bucket", "bucket", "info")

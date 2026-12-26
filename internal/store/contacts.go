@@ -6,8 +6,8 @@ import (
 )
 
 // ContactList is the client's people of an engagement. They are personal data:
-// they are in the database and in no file, so no push, clone, report or export
-// has them. An email address or a phone number is any text: YARS sends nothing
+// they are in the database and in no file, so no clone, report or export has
+// them. An email address or a phone number is any text: YARS sends nothing
 // there.
 var ContactList = TeamList[db.Contact]{
 	Max:    50,

@@ -20,7 +20,7 @@ func (d *DB) Unpurged(eng, fid string) (map[string]bool, error) {
 }
 
 // MarkPurged records that the originals of name were purged and remembers
-// their blob ids, so a push cannot bring them back.
+// their blob ids, so a moved finding cannot bring them back.
 func (d *DB) MarkPurged(eng, fid, name string, blobs []string) error {
 	return d.Tx(func(tx *Tx) error {
 		now := tx.stamp()

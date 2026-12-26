@@ -389,40 +389,6 @@ func TestReportAttachmentKeepsStatus(t *testing.T) {
 	}
 }
 
-func TestCheckReportAttachment(t *testing.T) {
-	white := pngBytes(t, color.White)
-	for what, tc := range map[string]struct {
-		name string
-		data []byte
-		exec bool
-		says string // "": accepted
-	}{
-		"png":        {"shot.png", white, false, ""},
-		"jpeg":       {"shot.JPG", jpegBytes(t), false, ""},
-		"webp":       {"shot.webp", webpBytes(t), false, ""},
-		"executable": {"shot.png", white, true, "cannot be executable"},
-		"folder":     {"a/shot.png", white, false, "(no folders)"},
-		"parent":     {"../shot.png", white, false, "(no folders)"},
-		"text":       {"notes.png", []byte("notes"), false, "report pictures are"},
-		"pcap":       {"dump.png", []byte("\xd4\xc3\xb2\xa1\x02\x00\x04\x00"), false, "report pictures are"},
-		"pointer":    {"dump.png", Pointer{SHA256: strings.Repeat("a", 64), Size: 5}.Bytes(), false, "report pictures are"},
-		"ending":     {"shot.txt", white, false, "ends in .png, .jpg"},
-		"no ending":  {"shot", white, false, "ends in .png, .jpg"},
-		"too large":  {"shot.png", make([]byte, MaxAttachment+1), false, "larger than 10 MB"},
-	} {
-		err := CheckReportAttachment(tc.name, tc.data, tc.exec)
-		if tc.says == "" {
-			if err != nil {
-				t.Errorf("%s: %v", what, err)
-			}
-			continue
-		}
-		if !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), tc.says) {
-			t.Errorf("%s: %v, want %q", what, err, tc.says)
-		}
-	}
-}
-
 func TestReportAttachmentSimple(t *testing.T) {
 	s, dir, _ := simpleDraft(t)
 	name, err := s.AddReportAttachment(eng, "shot.png", pngBytes(t, color.White), sBen)

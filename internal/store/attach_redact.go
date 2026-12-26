@@ -93,7 +93,7 @@ func (s *Store) redact(engID, dir, name, base string, data []byte, vers map[stri
 				return nil, "", err // none, changed since, or redacted already: left alone
 			}
 			if rerr == nil && redactKind(cur) != redactKind(data) {
-				return nil, "", errRedactKind // a version from before a push put another kind of file there
+				return nil, "", errRedactKind // a version from before another kind of file was put there
 			}
 			done = true
 			return map[string][]byte{p: data}, "redact " + name, nil

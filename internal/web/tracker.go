@@ -149,7 +149,7 @@ func (s *Server) trackPass(ctx context.Context, now time.Time) (read, changed in
 			}
 		}
 		if _, ok := findings[rm.Eng][rm.Finding]; !ok {
-			continue // moved to another engagement, or deleted by a push
+			continue // moved to another engagement, or deleted by hand
 		}
 		asked++
 		start := time.Now()

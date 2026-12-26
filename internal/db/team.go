@@ -192,7 +192,7 @@ type EngMeta struct {
 
 // EngMeta returns eng's archive state. A deleted engagement reads as archived
 // when it was deleted, for good: its row in engagement_meta is gone, and a save
-// or a push that waited for the lock would make its folder again.
+// that waited for the lock would make its folder again.
 func (d *DB) EngMeta(eng string) (EngMeta, error) {
 	var m EngMeta
 	err := d.QueryRow(`SELECT at, by FROM (SELECT 0 AS o, deleted_at AS at, deleted_by AS by FROM deleted_engagements WHERE eng = ?1

@@ -33,29 +33,27 @@ func TestThreadOnRemovedSection(t *testing.T) {
 		t.Fatal("the inbox row does not lead to the section")
 	}
 
-	// a push takes the heading out of the file
+	// a commit by hand takes the heading out of the file
 	ed := filepath.Join(st.Repo().Dir, "engagements", "acme")
 	p := filepath.Join(ed, "findings", fdir, "finding.md")
-	st.ReceivePush("acme", wAlice, func() {
-		b, _ := os.ReadFile(p)
-		f, err := finding.Parse(b)
-		if err != nil {
+	raw, _ := os.ReadFile(p)
+	f, err := finding.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, sec := range f.Sections {
+		if sec.Name == "Extra" {
+			f.Sections = append(f.Sections[:i], f.Sections[i+1:]...)
+			break
+		}
+	}
+	os.WriteFile(p, f.Bytes(), 0o644)
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "F-001: drop Extra"}} {
+		if _, err := testgit.TryAs(ed, "alice", args...); err != nil {
 			t.Error(err)
-			return
 		}
-		for i, sec := range f.Sections {
-			if sec.Name == "Extra" {
-				f.Sections = append(f.Sections[:i], f.Sections[i+1:]...)
-				break
-			}
-		}
-		os.WriteFile(p, f.Bytes(), 0o644)
-		for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "F-001: drop Extra"}} {
-			if _, err := testgit.TryAs(ed, "alice", args...); err != nil {
-				t.Error(err)
-			}
-		}
-	})
+	}
+	st.Invalidate("acme")
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
 	if strings.Contains(b, `id="s-extra"`) {
 		t.Fatal("the section is still on the page")

@@ -40,8 +40,8 @@ func filterKey(i int) string {
 var funcs = template.FuncMap{"join": strings.Join, "checkedIn": checkedIn, "retestLabel": workflow.RetestLabel, "withdrawnAs": withdrawnAs, "fpath": findingURL,
 	"static": staticPrefix, "score": scoreText, "cleared": cleared, "byline": bylineOf, "age": age,
 	"actionTag": actionTag, "actionName": actionName, "statusLabel": workflow.StatusLabel, "statusTitle": workflow.StatusTitle, "shown": workflow.Shown, "dateRange": dateRange, "colspan": colspan,
-	// a read panel refetches itself when the finding changed (MCP, a push,
-	// another tab); an open editor has no trigger, so it is never replaced
+	// a read panel refetches itself when the finding changed (MCP, another
+	// tab); an open editor has no trigger, so it is never replaced
 	"liveTrigger": func() string { return "sse:content, sse:resync, sse:poll" },
 	// the Inbox's queues and the top bar's badge refetch themselves on what
 	// can change a queue, a second after the last event of a burst

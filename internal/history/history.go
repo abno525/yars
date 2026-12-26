@@ -152,13 +152,13 @@ func identities(r *gitrepo.Repo, files ...string) ([]*identity, error) {
 	return out, nil
 }
 
-// maxDeletions bounds the deletions one history looks behind: a push can
-// make and delete a finding as often as it likes.
+// maxDeletions bounds the deletions one history looks behind: somebody can
+// make and delete a finding by hand as often as they like.
 const maxDeletions = 20
 
-// lineage is follow for a finding. A push may delete one and add it again in
-// a later commit, under the same folder name or another: that is one
-// finding. It may also make and delete one whose number and folder another
+// lineage is follow for a finding. One can be deleted by hand and added again
+// in a later commit, under the same folder name or another: that is one
+// finding. One can also be made and deleted whose number and folder another
 // finding gets later: that is two.
 func lineage(r *gitrepo.Repo, p string) ([]gitrepo.LogEntry, []gitrepo.Object, error) {
 	es, objs, err := follow(r, p)
@@ -422,7 +422,7 @@ func trim(s string) string { return strings.Trim(s, "\n") }
 // Parts names what changed from before to after, as History says it: the
 // front matter's parts (the title, severity, CVSS, details, assets,
 // classification, retest result), then the sections. Nil when the two can't
-// be compared by section (a push may repair such a file in a later commit):
+// be compared by section (a later commit may repair such a file):
 // sections would be named that nobody changed.
 func Parts(before, after []byte) []string {
 	cs, ok := changed(before, after)

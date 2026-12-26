@@ -218,7 +218,7 @@ func (s *Server) buildFull(ctx context.Context, f *os.File, eng store.Engagement
 	if err != nil {
 		return export.Result{}, err
 	}
-	// one moment of the repository: a save or a push waits, as for a backup. A
+	// one moment of the repository: a save waits, as for a backup. A
 	// purge may hold the lock for hours, so this wait ends with the request or
 	// its time: it keeps an export worker
 	lock := func() (func(), error) {

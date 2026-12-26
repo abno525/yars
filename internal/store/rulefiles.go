@@ -24,7 +24,7 @@ func (e *RuleError) Error() string { return e.Msg }
 // editRules changes rule files with one commit as who (maySet): fn gets the
 // rules as they are on disk and the reader of current files. The change is
 // refused when loading the folder afterwards shows a problem it did not have
-// before (rules.NewProblems, as a git push is).
+// before (rules.NewProblems).
 func (s *Store) editRules(msg string, who Actor, fn func(cur *rules.Set, read func(string) ([]byte, error)) ([]SettingsFile, error)) error {
 	dir := rules.DirFor(s.repo.Dir)
 	var before *rules.Set
@@ -272,7 +272,7 @@ func (s *Store) SetMaxRunning(n int, who Actor) error {
 		return err
 	}
 	name := who.GitAuthor().Name
-	// read again as it is on disk now, in order with a push's; applying it
+	// read again as it is on disk now, in order with other saves; applying it
 	// starts the waiting checks a raised number lets run
 	if _, err := s.ReloadConfig(); err != nil {
 		s.Log().Error("rules: config.yaml is not read again after its save", "user", name, "err", err)

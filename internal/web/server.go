@@ -53,8 +53,7 @@ type Server struct {
 	// "" makes no first account at all: an empty code is never accepted.
 	SetupCode string
 	// Events carries live changes to open pages (GET /events); created by
-	// Handler when nil. Whoever else changes data (the git server after a
-	// push) publishes to the same hub.
+	// Handler when nil. Whoever else changes data publishes to the same hub.
 	Events *events.Hub
 	// Tokens manages API tokens (settings, admin); made from the database
 	// when nil.
@@ -309,7 +308,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	root.Handle("/", s.Auth.Require(signedIn(private, s.mustChangeGate(s.twoFactorGate(s.errorPages(s.teamGate(routed(private))))))))
 	if s.Git != nil {
-		root.Handle("/git/", longLived(s.Git)) // HTTP Basic auth, no cookies; big pushes and clones take time
+		root.Handle("/git/", longLived(s.Git)) // HTTP Basic auth, no cookies; a big clone takes time
 	}
 	if s.MCP != nil {
 		root.Handle("/mcp", s.lintLived(s.MCP)) // Bearer tokens, no cookies; lint and transition run every rule

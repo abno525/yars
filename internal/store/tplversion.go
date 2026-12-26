@@ -114,7 +114,7 @@ func (l TemplateLink) Key() string {
 }
 
 // TemplateLink reads which template ref was made from, and which version. The
-// two keys are what the file has, and a push can write them: a template that
+// two keys are what the file has, also one written by hand: a template that
 // is no template name reads as none, a commit that is no commit id as not
 // recorded. It starts no git process while the main repo's HEAD is unchanged,
 // and none at all for a finding without a template.
@@ -161,7 +161,7 @@ func (s *Store) TemplateSource(slug string) (raw []byte, commit string, err erro
 		return nil, "", err
 	}
 	p := templatePath(slug)
-	// a second time when a save or a push came between the list and the texts
+	// a second time when a save came between the list and the texts
 	for range 2 {
 		if _, err := s.freshHead(""); err != nil {
 			return nil, "", err

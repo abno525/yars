@@ -32,22 +32,6 @@ func checkReportPicture(data []byte) error {
 	return nil
 }
 
-// CheckReportAttachment accepts a file in report/attachments/ as a push
-// brings it: a picture with a plain name that ends as a picture's does (the
-// pages and the exports go by the ending), not executable. It does not go
-// through CheckAttachment, whose refusals are about a finding's evidence.
-func CheckReportAttachment(name string, data []byte, executable bool) error {
-	switch {
-	case !attachmentRe.MatchString("attachments/" + name):
-		return fmt.Errorf("%w: picture names are letters, digits, . _ - directly in report/attachments/ (no folders)", ErrInvalidValue)
-	case !imageName(name):
-		return fmt.Errorf("%w: a report picture's name ends in .png, .jpg, .jpeg, .gif, .webp or .bmp", ErrInvalidValue)
-	case executable:
-		return fmt.Errorf("%w: report pictures cannot be executable (chmod -x)", ErrInvalidValue)
-	}
-	return checkReportPicture(data)
-}
-
 // ReportAttachments lists the report pictures of an engagement, sorted by
 // name. It takes no lock: a Full ZIP makes the report while it holds the
 // engagement's.

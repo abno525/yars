@@ -6,8 +6,8 @@ import "strings"
 // database with what lies beside it, the account and token files from before
 // the database, the key of the stored secrets, and the folders of evidence,
 // issued reports and a backup's working copies. They are written as lines of
-// the main repository's .gitignore, which is made of them; a push and a change
-// of the settings refuse them by ServerFile. What the server keeps there from
+// the main repository's .gitignore, which is made of them; a change of the
+// settings refuses them by ServerFile. What the server keeps there from
 // now on needs its line here, or a commit may take it.
 var ServerFiles = []string{
 	".yars/yars.db*",

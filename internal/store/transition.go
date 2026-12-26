@@ -45,7 +45,7 @@ func (s *Store) SetRetestResultBase(engID, dir, base, result string, a Actor) er
 
 // setRetestResult writes result; read (nil: not checked) reports whether the
 // result there is the one the caller read, compared under the engagement's
-// lock. A clone does not know which findings are copies: the push decides.
+// lock. Without a database nothing says which findings are copies.
 func (s *Store) setRetestResult(engID, dir string, read func(cur string) bool, result string, a Actor) error {
 	if !slices.Contains(workflow.RetestResults, result) {
 		return fmt.Errorf("%w: retest result must be %s", ErrInvalidValue, workflow.RetestResultsText())
@@ -310,7 +310,7 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 		if files != "" && !changed {
 			// read inside the transaction: a file written before it is seen
 			// here; one written after clears a sign-off given here
-			// (dropSignOffs, in verification)
+			// (takeSignOffs, in verification)
 			now, err := s.AttachmentsHash(engID, ref.Dir)
 			if err != nil {
 				return nil, err

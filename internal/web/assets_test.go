@@ -393,7 +393,7 @@ func TestDuplicates(t *testing.T) {
 // picked.
 func TestMergePagePlaceholder(t *testing.T) {
 	e := setup(t)
-	pushSteps(t, e, "acme", wAlice, func(d string) error {
+	addSteps(t, e, "acme", wAlice, func(d string) error {
 		os.MkdirAll(filepath.Join(d, "F-002-xss"), 0o755)
 		return os.WriteFile(filepath.Join(d, "F-002-xss", "finding.md"), []byte("---\nid: F-002\ntitle: XSS\nauthor: alice\ntemplate: xss\n---\n\n## Impact\n\nOn {{host}}.\n"), 0o644)
 	})
