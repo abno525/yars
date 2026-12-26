@@ -8,7 +8,7 @@ Running YARS for a team: one server, one data folder, a proxy for HTTPS.
 - **Go 1.27.2 or later**, to build the binary. Build with the newest patch release: it has the security fixes of Go's own packages, which end up in the binary.
 - **pandoc** (optional), for the PDF, Word and other pandoc downloads and destinations. Without it, those are refused; the ZIP and Data downloads and the Confluence HTML destination still work.
   - Some packaged pandoc builds cannot load their own data files under `--sandbox`. YARS then runs pandoc without the sandbox: what it is given is already sanitised and has no pictures but those of the findings and the report sections. A static release from pandoc's website keeps the sandbox.
-- **xelatex** (optional), for PDF: the report theme is a LaTeX template. It needs the LaTeX packages fontspec, xcolor, geometry, graphicx, longtable, booktabs, array, calc, etoolbox, fancyhdr, fvextra and hyperref and the font zapfding (on Debian and Ubuntu in `texlive-fonts-recommended`), and looks as designed with the IBM Plex fonts installed (else TeX Gyre). Without xelatex, PDFs fail with pandoc's message, and the other formats still work.
+- **xelatex** (optional), for PDF: the report theme is a LaTeX template. It needs the LaTeX packages fontspec, xcolor, geometry, graphicx, longtable, booktabs, array, calc, etoolbox, fancyhdr, fvextra and hyperref and the font zapfding (on Debian and Ubuntu in `texlive-fonts-recommended`), and looks as designed with the IBM Plex fonts installed (else TeX Gyre). The packages soul (struck text) and multirow (table cells over several rows) are used when they are there. Without xelatex, PDFs fail with pandoc's message, and the other formats still work.
 
 ## Install
 
