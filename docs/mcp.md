@@ -14,7 +14,7 @@ The token expires after 90 days. `--days N` or `--expires 2027-06-30` sets anoth
 
 A token's actions are `create`, `edit`, `comment`, `submit`, `sign_off`, `approve`, `status`, `reviewers`, `checks`, `export` and `engagements`. `submit`, `sign_off` and `approve` are those steps of `transition`; in the simple workflow `approve` is `complete`, and there is no `submit`, `sign_off` or `reviewers`. `status` is every other step; `report` needs `export`, as the tool `export` does. A token made with `status` before these three were actions of their own keeps them. `create` makes findings; a new engagement or a retest needs `engagements`. An action never adds a right: a reviewer's token with `approve` approves nothing. Settings › Tokens and Admin › Tokens list each token's actions.
 
-An account whose password was piped to `yars useradd` or `yars passwd` sets a new one on the website first. Until then its tokens are refused.
+An account whose password was piped to `yars useradd` or `yars passwd` sets a new one on the website first. Until then its tokens are refused. An assistant that shall not write under a person's name gets [an MCP account](#an-mcp-account) instead.
 
 Then connect Claude Code:
 
@@ -26,6 +26,24 @@ claude mcp add --transport http yars https://yars.example.com/mcp \
 The endpoint speaks JSON-RPC 2.0 (`initialize`, `ping`, `tools/list`, `tools/call`), protocol versions 2025-06-18 and 2024-11-05. A request body is at most 2 MiB; a call of `add_attachment` may hold the base64 of a 10 MB file. A larger body is answered with HTTP 413. It follows the standard strictly: a message is one JSON object with its member names as written, `jsonrpc` must be `"2.0"`, `method` a string, an `id` a string or a number (never `null`), and request batches are refused (`-32600`). Input the server cannot accept (not JSON, a batch, an invalid notification) is answered with HTTP 400, as is an `MCP-Protocol-Version` header naming a version it does not speak. The `Authorization` scheme word may be in any case (`Bearer`, `bearer`). `initialize` names the build in `serverInfo.version`, as `yars version` prints it (`dev` for a build without one).
 
 Content changes are committed on the server immediately, authored by you; workflow changes and chat go into the server's database. A write names the token it came through. Its commit ends with the trailer `Via: token #12`, its chat message or workflow event keeps the number, and Admin › Activity gets a row `mcp.<tool>` with `token #12`. History and the chat show `#12` after your name. So do the notices it sends: the Notifications page, the Inbox and the mail (`alice via token #12`). Settings › Tokens shows each token's number. Revoke a token in Settings (or `yars token revoke --data … alice`); it stops working at once. Tokens are stored hashed in the server's database (`.yars/yars.db`), which is never committed.
+
+### An MCP account
+
+An assistant can have an account of its own. History, the chat and the sign-offs then name it, not you. In **Admin › Users** an admin ticks **MCP account** under Add user, and makes its token on the page that follows. The same on the server:
+
+```sh
+yars useradd --data /srv/yars --role pentester --mcp claude
+yars token add --data /srv/yars --scopes create,edit,comment claude
+```
+
+- It has no password and never logs in. Its tokens work at once.
+- It has a role and is put on teams as every account, and the same rules hold for it. It cannot be an admin.
+- Only an admin makes its tokens: **New token** in its row, which asks for the admin's own password, or `yars token add`. Admin › Tokens lists and revokes them.
+- The notice that a token ends soon goes to the account itself, so nobody reads it on the website, and no mail goes to its email address. Admin › Tokens shows the day.
+- The Testers line that YARS works out for a report leaves it out ([git.md](git.md#testers)).
+- As Lead of an engagement it can approve, but what waits for a Lead stays in the directors' Inbox too.
+- It cannot be the first account of a server.
+- It stays an MCP account, and a person's account cannot become one.
 
 ## Simple workflow
 

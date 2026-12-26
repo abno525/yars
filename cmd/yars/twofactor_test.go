@@ -71,7 +71,7 @@ func TestTwoFactorOffCommand(t *testing.T) {
 	if _, ok := a.Login("ann", "password-1"); ok {
 		t.Fatal("the password alone logs in while it is on")
 	}
-	if _, out, _ := yars(t, "", "users", "--data", dir); !strings.Contains(out, "\t2fa\nbob\t") {
+	if _, out, _ := yars(t, "", "users", "--data", dir); !strings.Contains(out, "\t2fa\t-\nbob\t") {
 		t.Errorf("yars users: %q", out)
 	}
 	for _, c := range []struct {

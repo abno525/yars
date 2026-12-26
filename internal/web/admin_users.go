@@ -15,11 +15,11 @@ import (
 )
 
 // usersAdmin is Admin › Users: every account with its role, flags and
-// tokens, the Add user form, and a temporary password shown once.
+// tokens, the Add user form, and a secret shown once.
 type usersAdmin struct {
 	Rows  []userRow
 	Roles []string
-	Temp  *tempPassword
+	Once  *shownOnce
 	Error string
 	Form  url.Values
 	// Require two-factor login
@@ -38,11 +38,36 @@ type userRow struct {
 	Locked string
 }
 
-type tempPassword struct{ User, Password string }
+// Under is the line under the account's name.
+func (u userRow) Under() string {
+	switch {
+	case u.MCP && u.Email != "":
+		return "MCP account · " + u.Email
+	case u.MCP:
+		return "MCP account"
+	}
+	return u.Email
+}
+
+// shownOnce is a secret of User, shown on this one page: a temporary password,
+// or the token of an MCP account. ID is the element that Copy copies.
+type shownOnce struct{ Title, ID, User, Secret string }
+
+func tempPassword(user, pw string) *shownOnce {
+	return &shownOnce{Title: "Temporary password", ID: "temp-pw", User: user, Secret: pw}
+}
+
+// notForMCP says db.ErrMCPAccount on the page.
+const notForMCP = "An MCP account has no password and no admin flag"
 
 func (s *Server) routesAdminUsers(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/users", s.adminOnly(func(w http.ResponseWriter, r *http.Request) {
-		s.usersPage(w, r, http.StatusOK, usersAdmin{})
+		var v usersAdmin
+		if user, tok, ok := strings.Cut(s.flash.take(r, "mcptoken"), " "); ok {
+			w.Header().Set("Cache-Control", "no-store")
+			v.Once = &shownOnce{Title: "Token", ID: "new-token", User: user, Secret: tok}
+		}
+		s.usersPage(w, r, http.StatusOK, v)
 	}))
 	mux.HandleFunc("POST /admin/users", s.adminOnly(s.userAdd))
 	mux.HandleFunc("POST /admin/users/two-factor", s.adminOnly(s.factorRuleSave))
@@ -53,6 +78,24 @@ func (s *Server) routesAdminUsers(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/users/{name}/reset", s.adminOnly(s.userReset))
 	mux.HandleFunc("POST /admin/users/{name}/unlock", s.adminOnly(s.userUnlock))
 	mux.HandleFunc("POST /admin/users/{name}/two-factor/reset", s.adminOnly(s.userFactorReset))
+	mux.HandleFunc("GET /admin/users/{name}/tokens/new", s.adminOnly(s.forMCP(s.tokenNewPage)))
+	mux.HandleFunc("POST /admin/users/{name}/tokens/new", s.adminOnly(s.forMCP(s.tokenCreate)))
+}
+
+// forMCP is h for the MCP account in the path. Everybody else makes their own
+// tokens: one an admin made would write under another person's name.
+func (s *Server) forMCP(h tokenHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u, ok := s.target(w, r)
+		if !ok {
+			return
+		}
+		if !u.MCP {
+			http.NotFound(w, r)
+			return
+		}
+		h(w, r, u)
+	}
 }
 
 // userFactorReset turns another account's second factor off (a lost phone):
@@ -141,15 +184,18 @@ func newTempPassword() string {
 }
 
 // userAdd adds an account with a temporary password (typed or generated),
-// shown once. In the simple workflow every account is a director: a posted
-// role is ignored.
+// shown once, or an MCP account, which has none: the form for its token comes
+// next. In the simple workflow every account is a director: a posted role is
+// ignored.
 func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 	actor := auth.UserFrom(r.Context())
 	r.ParseForm()
 	v := usersAdmin{Form: r.PostForm}
 	name := strings.TrimSpace(r.FormValue("username"))
 	email := strings.TrimSpace(r.FormValue("email"))
+	admin, mcp := r.FormValue("admin") == "1", r.FormValue("mcp") == "1"
 	pw := r.FormValue("password")
+	refused := mcp && (admin || pw != "")
 	if pw == "" {
 		pw = newTempPassword()
 	}
@@ -164,6 +210,8 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 		v.Error = "Role: " + strings.Join(config.Roles, ", ")
 	case emailProblem(email) != "":
 		v.Error = emailProblem(email)
+	case refused:
+		v.Error = notForMCP
 	case newPasswordProblem(pw) != "":
 		v.Error = newPasswordProblem(pw)
 	}
@@ -176,15 +224,18 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 		s.usersPage(w, r, http.StatusBadRequest, v)
 		return
 	}
-	hash, err := auth.HashPassword(pw)
-	if err != nil {
-		s.fail(w, err)
-		return
+	u := config.User{Username: name, Email: email, Role: role, IsAdmin: admin, MCP: mcp}
+	if !mcp {
+		hash, err := auth.HashPassword(pw)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		// the password is the admin's, given to the user: they set their own
+		// on first login
+		u.PasswordHash, u.MustChange = hash, true
 	}
-	// the password is the admin's, given to the user: they set their own
-	// on first login
-	u := config.User{Username: name, Email: email, Role: role, PasswordHash: hash, IsAdmin: r.FormValue("admin") == "1", MustChange: true}
-	err = s.Store.AddAccount(u, actor)
+	err := s.Store.AddAccount(u, actor)
 	if errors.Is(err, db.ErrUserExists) || errors.Is(err, db.ErrEmailTaken) {
 		v.Error = err.Error()
 		s.usersPage(w, r, http.StatusBadRequest, v)
@@ -194,8 +245,12 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if mcp {
+		http.Redirect(w, r, "/admin/users/"+name+"/tokens/new", http.StatusSeeOther)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.usersPage(w, r, http.StatusOK, usersAdmin{Temp: &tempPassword{User: name, Password: pw}})
+	s.usersPage(w, r, http.StatusOK, usersAdmin{Once: tempPassword(name, pw)})
 }
 
 // target loads the account named in the path (404 when unknown).
@@ -277,6 +332,10 @@ func (s *Server) flagSaved(w http.ResponseWriter, r *http.Request, err error, la
 		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: lastAdmin})
 		return
 	}
+	if errors.Is(err, db.ErrMCPAccount) {
+		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: notForMCP})
+		return
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -297,10 +356,15 @@ func (s *Server) userReset(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if err := s.Store.ResetAccountPassword(u.Username, hash, auth.UserFrom(r.Context())); err != nil {
+	err = s.Store.ResetAccountPassword(u.Username, hash, auth.UserFrom(r.Context()))
+	if errors.Is(err, db.ErrMCPAccount) {
+		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: notForMCP})
+		return
+	}
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	s.usersPage(w, r, http.StatusOK, usersAdmin{Temp: &tempPassword{User: u.Username, Password: pw}})
+	s.usersPage(w, r, http.StatusOK, usersAdmin{Once: tempPassword(u.Username, pw)})
 }

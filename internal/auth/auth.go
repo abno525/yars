@@ -161,13 +161,15 @@ func (a *Auth) Verify(username, pw string) bool {
 // success clears the count; the failure that reaches the limit starts the
 // lockout (failed). With a second factor a right password never clears the
 // count, only a good code does (Code): else who knows the password could
-// guess codes for ever.
+// guess codes for ever. An MCP account has no password: a try of one takes as
+// long, and ends as, a try of a name without an account.
 func (a *Auth) verify(username, pw string) (config.User, bool) {
 	ok, _, err := a.db.LoginAttempt(username)
 	if err != nil || !ok {
 		return config.User{}, false
 	}
 	u, ok := a.Lookup(username)
+	ok = ok && !u.MCP
 	hash := a.dummy
 	if ok {
 		hash = []byte(u.PasswordHash)

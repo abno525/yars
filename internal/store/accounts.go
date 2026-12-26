@@ -23,8 +23,8 @@ func (s *Store) mayAccounts(actor config.User) error {
 	return nil
 }
 
-// AddAccount adds u. The audit log names its role and the admin flag; the
-// simple workflow has no roles to name.
+// AddAccount adds u. The audit log names its role, the admin flag and an MCP
+// account; the simple workflow has no roles to name.
 func (s *Store) AddAccount(u, actor config.User) error {
 	if err := s.mayAccounts(actor); err != nil {
 		return err
@@ -35,6 +35,9 @@ func (s *Store) AddAccount(u, actor config.User) error {
 	}
 	if u.IsAdmin {
 		detail = append(detail, "admin")
+	}
+	if u.MCP {
+		detail = append(detail, "MCP account")
 	}
 	return s.db.AddUser(u, db.Line{Actor: actor.Username, Action: "user.add", Target: u.Username, Detail: strings.Join(detail, ", ")})
 }

@@ -28,8 +28,8 @@ func lastAdmin(err error, name, stays string) error {
 
 // cmdUsers lists the accounts, one on a line, the fields separated by tabs:
 // the username, the role (not in the simple workflow, which has none),
-// admin or -, enabled or disabled, when it was made, and 2fa (two-factor
-// login is on) or -.
+// admin or -, enabled or disabled, when it was made, 2fa (two-factor login is
+// on) or -, and mcp (an MCP account) or -.
 //
 //	yars users --data <dir>
 //
@@ -77,11 +77,14 @@ func cmdUsers(args []string, out io.Writer) error {
 		if !simple {
 			line += word(u.Role) + "\t"
 		}
-		factor := "-"
+		factor, mcp := "-", "-"
 		if u.TwoFactor {
 			factor = "2fa"
 		}
-		fmt.Fprintln(out, line+admin+"\t"+state+"\tcreated "+word(u.Created)+"\t"+factor)
+		if u.MCP {
+			mcp = "mcp"
+		}
+		fmt.Fprintln(out, line+admin+"\t"+state+"\tcreated "+word(u.Created)+"\t"+factor+"\t"+mcp)
 	}
 	return nil
 }
@@ -211,18 +214,24 @@ func readPassword(in io.Reader, out io.Writer) (hash string, typed bool, err err
 	return hash, typed, err
 }
 
+// cmdUseradd adds an account. With --mcp it is one for an assistant: no
+// password is asked for, and yars token add makes what it works with.
 func cmdUseradd(args []string, in io.Reader, out io.Writer) error {
 	var role, email *string
-	var admin *bool
+	var admin, mcp *bool
 	fs, d, err := accountCmd("useradd", args, 1, func(fs *flag.FlagSet) {
 		role = fs.String("role", "pentester", "pentester|reviewer|director")
 		email = fs.String("email", "", "email for git authorship")
 		admin = fs.Bool("admin", false, "may open the admin pages")
+		mcp = fs.Bool("mcp", false, "an MCP account: tokens only, no password")
 	})
 	if err != nil {
 		return err
 	}
 	defer d.Close()
+	if *mcp && *admin {
+		return db.ErrMCPAccount
+	}
 	name := fs.Arg(0)
 	simple, err := simpleData(d)
 	if err != nil {
@@ -247,37 +256,41 @@ func cmdUseradd(args []string, in io.Reader, out io.Writer) error {
 	} else if ok {
 		return fmt.Errorf("user %s already exists", name)
 	}
-	hash, typed, err := readPassword(in, out)
-	if err != nil {
-		return err
-	}
-	detail := "role " + *role
-	if *admin {
-		detail += ", admin"
-	}
-	if simple { // no roles to name: the admin flag only
-		detail = ""
-		if *admin {
-			detail = "admin"
+	u := config.User{Username: name, Email: *email, Role: *role, IsAdmin: *admin, MCP: *mcp}
+	next := "yars token add makes its token"
+	if !*mcp {
+		hash, typed, err := readPassword(in, out)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out) // ends the prompt's line
+		// a piped password is a temporary one, the first admin's too
+		u.PasswordHash, u.MustChange, next = hash, !typed, ""
+		if !typed {
+			next = "the first login asks for a new password"
 		}
 	}
-	// a piped password is a temporary one, the first admin's too
-	u := config.User{Username: name, Email: *email, Role: *role, PasswordHash: hash, IsAdmin: *admin, MustChange: !typed}
-	if err := d.AddUser(u, cliLine("user.add", name, detail)); err != nil {
+	var detail []string // no role in the simple workflow, which has none
+	added := "added " + name
+	if !simple {
+		detail = append(detail, "role "+*role)
+		added += " as " + *role
+	}
+	for _, f := range []struct {
+		on   bool
+		name string
+	}{{*admin, "admin"}, {*mcp, "MCP account"}} {
+		if f.on {
+			detail = append(detail, f.name)
+			added += " (" + f.name + ")"
+		}
+	}
+	if err := d.AddUser(u, cliLine("user.add", name, strings.Join(detail, ", "))); err != nil {
 		return err
 	}
-	switch {
-	case simple && *admin:
-		fmt.Fprintln(out, "\nadded", name, "(admin)")
-	case simple:
-		fmt.Fprintln(out, "\nadded", name)
-	case *admin:
-		fmt.Fprintln(out, "\nadded", name, "as", *role, "(admin)")
-	default:
-		fmt.Fprintln(out, "\nadded", name, "as", *role)
-	}
-	if !typed {
-		fmt.Fprintln(out, "the first login asks for a new password")
+	fmt.Fprintln(out, added)
+	if next != "" {
+		fmt.Fprintln(out, next)
 	}
 	return nil
 }
@@ -306,10 +319,12 @@ func cmdPasswd(args []string, in io.Reader, out io.Writer) error {
 		return err
 	}
 	defer d.Close()
-	if _, ok, err := d.User(fs.Arg(0)); err != nil {
+	if u, ok, err := d.User(fs.Arg(0)); err != nil {
 		return err
 	} else if !ok {
 		return fmt.Errorf("no user %s", fs.Arg(0))
+	} else if u.MCP { // said before a password is typed for nothing
+		return fmt.Errorf("%s: %w", fs.Arg(0), db.ErrMCPAccount)
 	}
 	hash, typed, err := readPassword(in, out)
 	if err != nil {

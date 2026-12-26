@@ -694,6 +694,7 @@ var migrations = []migration{
 	// the table of 040: a finding gets its number when the server makes it, so
 	// nobody holds one before
 	{name: "058-drop-id-reservations", sql: "DROP TABLE IF EXISTS id_reservations;"},
+	{name: "059-mcp-accounts", fn: addMCPAccount},
 }
 
 // dropScanTables drops the tables of the scan imports. An issue that became a
@@ -920,6 +921,11 @@ func addRulesVersion(tx *sql.Tx) error {
 // addKeysOff adds users.keys_off unless it is there.
 func addKeysOff(tx *sql.Tx) error {
 	return addColumn(tx, "users", "keys_off", "INTEGER NOT NULL DEFAULT 0")
+}
+
+// addMCPAccount adds users.mcp_account unless it is there.
+func addMCPAccount(tx *sql.Tx) error {
+	return addColumn(tx, "users", "mcp_account", "INTEGER NOT NULL DEFAULT 0")
 }
 
 // addColumn adds the column to table unless it is there (the names are

@@ -248,6 +248,8 @@ The authors are those of the engagement's findings that are not withdrawn, also 
 
 Without the key the cover also names everybody in the `found_by` of these findings, whatever their role. In a retest, the finders of the findings copied into it are left out: they tested its source.
 
+Without the key [an MCP account](mcp.md#an-mcp-account) is never named: an assistant is no tester.
+
 ### Pictures of the report sections
 
 The report sections share one folder of pictures, `report/attachments/`. A section shows one with `![text](attachments/x.png)`. Add a picture in a section's editor on the **Report** tab. It is a PNG, JPEG, GIF, WebP or BMP of at most 10 MB. The website stores a BMP or WebP as a PNG.

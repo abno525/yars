@@ -1,11 +1,15 @@
 {{define "content"}}
-{{$f := .Settings.Token}}
+{{$f := .Settings.Token}}{{$mcp := $f.For.MCP}}
 <div class="titlecol">
+  {{- if $mcp}}
+  <nav class="crumbs"><a href="/admin/users">Users</a><span class="sep" aria-hidden="true">/</span><span class="idchip">{{$f.For.Username}}</span></nav>
+  {{- else}}
   <nav class="crumbs"><a href="/settings">Settings</a><span class="sep" aria-hidden="true">/</span><a href="/settings#tokens">Tokens</a></nav>
+  {{- end}}
   <h1>New token</h1>
 </div>
 <div class="sidegrid">
-  <form class="panel" method="post" action="/settings/tokens/new">
+  <form class="panel" method="post" action="{{if $mcp}}/admin/users/{{$f.For.Username}}/tokens/new{{else}}/settings/tokens/new{{end}}">
     <div class="frows flush">
       <label class="frow"><span class="flabel">Name</span><input class="w360" name="name" value="{{$f.Name}}" maxlength="64" required></label>
       <div class="frow"><span class="flabel">Use for</span>
@@ -45,11 +49,11 @@
           <label><input type="radio" name="expires" value="never"{{if eq $f.Expires "never"}} checked{{end}}><span>Never</span></label>
         </div>
       </div>
-      <label class="frow"><span class="flabel">Password</span><input class="w360" type="password" name="password" autocomplete="current-password" required></label>
+      <label class="frow"><span class="flabel">{{if $mcp}}Your password{{else}}Password{{end}}</span><input class="w360" type="password" name="password" autocomplete="current-password" required></label>
     </div>
     <div class="pfoot flush">
       <span class="pstate error" title="{{$f.Error}}">{{$f.Error}}</span>
-      <a class="btn secondary w128" href="/settings#tokens">Cancel</a>
+      <a class="btn secondary w128" href="{{if $mcp}}/admin/users{{else}}/settings#tokens{{end}}">Cancel</a>
       <button class="btn primary w128">Create token</button>
     </div>
   </form>
@@ -58,7 +62,7 @@
       <div class="panelhead"><h2>Use it</h2></div>
       <div class="usage">
         <span class="flabel">MCP</span><code class="block">{{$f.MCPURL}} · Authorization: Bearer yars_…</code>
-        <span class="flabel">Git</span><code class="block">git clone {{$f.GitURL}}&lt;engagement&gt; · {{.User.Username}} · yars_…</code>
+        <span class="flabel">Git</span><code class="block">git clone {{$f.GitURL}}&lt;engagement&gt; · {{$f.For.Username}} · yars_…</code>
       </div>
     </section>
   </aside>

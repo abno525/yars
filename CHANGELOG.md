@@ -4,8 +4,14 @@ What changed for people who run or use YARS. Newest first.
 
 ## 1.3.0 (unreleased)
 
+### Upgrade notes
+
+- The database schema is 59. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v58` when you come from 1.2.0 ([docs/deploy.md](docs/deploy.md#upgrade)).
+- `yars users` has a new last column, `mcp` or `-`: a script that reads the list by its last column has to count from the front.
+
 ### Added
 
+- An assistant can have an account of its own that needs no first login: **MCP account** under Add user in Admin › Users, or `yars useradd --mcp`. It has no password and works with its tokens, which an admin makes: **New token** in its row (key `t`), or `yars token add` ([docs/mcp.md](docs/mcp.md#an-mcp-account)).
 - An assistant fetches the file of its export itself: `get_export` gives its address as `download`, and the MCP token opens it ([docs/mcp.md](docs/mcp.md#the-file-of-an-export)).
 - An assistant writes a whole finding in one call and one commit: `create_finding` takes `severity`, `cvss`, `details`, `sections`, `assets`, `references` and `reviewers` too ([docs/mcp.md](docs/mcp.md#a-finding-in-one-call)).
 

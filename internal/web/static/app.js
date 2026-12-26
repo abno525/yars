@@ -155,7 +155,7 @@ window.addEventListener('pageshow', yarsPickCountAll);
 // The New token form: a Git token only reads, so Access stands on Read only
 // and is off while Git is picked, and so are Actions, with none ticked.
 function yarsTokenKind() {
-  var form = document.querySelector('form[action="/settings/tokens/new"]');
+  var form = document.querySelector('form[action$="/tokens/new"]');
   if (!form) return;
   var git = form.querySelector('[name=kind][value=git]').checked;
   form.querySelectorAll('[name=access], [name=action]').forEach(function (f) {
@@ -166,6 +166,22 @@ function yarsTokenKind() {
 document.addEventListener('change', function (evt) { if (evt.target.name === 'kind') yarsTokenKind(); });
 document.addEventListener('DOMContentLoaded', yarsTokenKind);
 window.addEventListener('pageshow', yarsTokenKind);
+
+// Add user: an MCP account has no admin flag and no password, so both are off
+// and empty while its box is ticked.
+function yarsMCPAccount() {
+  var box = document.querySelector('.vfields [name=mcp]');
+  if (!box) return;
+  box.form.querySelectorAll('[name=admin], [name=password]').forEach(function (f) {
+    f.disabled = box.checked;
+    if (!box.checked) return;
+    if (f.type === 'checkbox') f.checked = false;
+    else f.value = '';
+  });
+}
+document.addEventListener('change', function (evt) { if (evt.target.name === 'mcp') yarsMCPAccount(); });
+document.addEventListener('DOMContentLoaded', yarsMCPAccount);
+window.addEventListener('pageshow', yarsMCPAccount);
 
 // A select marked data-choose acts on an explicit choice only: a click on
 // an option, or Enter. Moving through the options with the keyboard

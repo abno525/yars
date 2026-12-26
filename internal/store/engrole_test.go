@@ -120,6 +120,14 @@ func TestLed(t *testing.T) {
 	if err != nil || len(led) != 1 || len(led[eng]) != 1 || led[eng][0].Username != "lena" || !workflow.AtLeast(led[eng][0], "director") {
 		t.Fatalf("led: %+v %v", led, err)
 	}
+	// an MCP account that leads has no Inbox: what it can approve waits for the
+	// directors too
+	accounts(t, s, []config.User{{Username: "bot", Role: "pentester", MCP: true}})
+	roleOn(t, s, eng, "bot", "lead")
+	roleOn(t, s, "beta", "bot", "lead")
+	if led, err := s.Led(); err != nil || len(led) != 1 || len(led[eng]) != 1 || led[eng][0].Username != "lena" {
+		t.Errorf("an MCP account leads: %+v %v", led, err)
+	}
 	if err := s.db.SetDisabled("lena", true); err != nil {
 		t.Fatal(err)
 	}
