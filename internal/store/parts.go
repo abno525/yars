@@ -5,15 +5,17 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 )
 
 // A Part is what one editor of a finding writes: its title (TitleEdit),
-// Details rows (DetailsEdit), assets (AssetsEdit), CVSS rows (CVSSChange),
-// references (ReferencesEdit) or a section (SectionEdit), over the values the
-// editor read (its bases).
+// Details rows (DetailsEdit), assets (AssetsEdit), CVSS rows (CVSSChange) or
+// the severity alone (SeverityEdit), references (ReferencesEdit) or a section
+// (SectionEdit), over the values the editor read (its bases).
 // Each editor's Save writes its part in a commit of its own; Save all
-// writes several in one (EditParts).
+// writes several in one (EditParts), and a finding that is made with them has
+// them in its first (NewFinding).
 type Part interface {
 	// check refuses an invalid value before the finding is read.
 	check(s *Store) error
@@ -180,6 +182,29 @@ func (ch CVSSChange) apply(s *Store, f *finding.Finding) (string, error) {
 }
 
 func (ch CVSSChange) unchecked() Part { ch.Bases, ch.Table = nil, ""; return ch }
+
+// SeverityEdit is the severity alone, for a caller who does not know whether
+// the finding has a vector: with one it goes over the rating, for the Reason
+// (CVSSChange), and without one it takes no reason.
+type SeverityEdit struct{ Severity, Reason string }
+
+func (e SeverityEdit) change() CVSSChange {
+	return CVSSChange{Severity: &e.Severity, SeverityReason: e.Reason}
+}
+
+func (e SeverityEdit) check(s *Store) error { return e.change().check(s) }
+
+func (e SeverityEdit) apply(s *Store, f *finding.Finding) (string, error) {
+	if _, err := cvss.Parse(f.Meta.CVSS); err == nil {
+		return e.change().apply(s, f)
+	}
+	if CleanSeverityReason(e.Reason) != "" {
+		return "", fmt.Errorf("%w: a reason needs a CVSS vector", ErrInvalidValue)
+	}
+	return plainSeverity(f, e.Severity)
+}
+
+func (e SeverityEdit) unchecked() Part { return e }
 
 // Refused is a part refused before it reached the store, by its editor's
 // form (Err: a conflict, an invalid value). It holds its place in

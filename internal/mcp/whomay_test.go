@@ -38,6 +38,7 @@ list_team team read
 list_findings team read
 read_finding team read
 create_finding team create
+create_finding:reviewers=bob team create reviewers
 update_section team edit
 set_field team edit
 set_field:field=reviewers team reviewers

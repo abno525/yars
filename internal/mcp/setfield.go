@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"maps"
-	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
@@ -170,9 +169,8 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 			// follows the vector: its edit changes them, so the answer
 			// carries every CVSS row's base and the severity's
 			msg := "set cvss"
-			if v, perr := cvss.Parse(value); perr == nil && cvss.Version(value) == "3.0" {
-				// taken as a 3.1 vector and written as one: said, not silent
-				msg += "; the CVSS:3.0 vector is stored as " + v.String()
+			if as := storedAs(value); as != "" {
+				msg += "; " + as
 			}
 			return okBase(msg, rowsToken(cvssBases(nb), "cvss", "severity"))
 		}
@@ -197,8 +195,8 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 		}
 	case strings.HasPrefix(field, "details."):
 		row := strings.TrimPrefix(field, "details.")
-		if rows := s.conf().DetailsRows; !slices.Contains(rows, row) {
-			return "", invalid("unknown details row %q; rows: %s", row, strings.Join(rows, ", "))
+		if err := s.knownRow(row); err != nil {
+			return "", err
 		}
 		// base: this row's field_bases entry, or the whole details_base
 		var nb map[string]string
@@ -229,21 +227,15 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 			return okBase("set retest_result", store.RetestResultHash(value))
 		}
 	case field == "assets":
-		var list []finding.Asset
-		if jerr := json.Unmarshal([]byte(value), &list); jerr != nil {
-			return "", invalid("assets must be a JSON list of {host, url, port, note, result}: %v", jerr)
+		list, jerr := jsonAssets(value)
+		if jerr != nil {
+			return "", jerr
 		}
 		err = st.UpdateAssets(eng, dir, list, base, u)
 	case field == "references":
-		var items []*string
-		if jerr := json.Unmarshal([]byte(value), &items); jerr != nil {
-			return "", invalid("references must be a JSON list of IDs: %v", jerr)
-		} else if items == nil || slices.Contains(items, nil) { // null clears nothing, nor does one in the list
-			return "", invalid("references must be a JSON list of IDs, [] to clear")
-		}
-		list := make([]string, len(items))
-		for i, x := range items {
-			list[i] = *x
+		list, err := jsonIDs(value)
+		if err != nil {
+			return "", err
 		}
 		clean, err := store.CleanReferences(list)
 		if err != nil {

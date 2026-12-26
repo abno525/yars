@@ -48,7 +48,7 @@ A data folder set up with `yars init --simple` runs the simple workflow: draft �
 | `search` | read | Search the findings of every engagement that your account and the token can open, as the Search page does. `q` has the words, at most 200 characters: a finding holds all of them, in any case and order, in its sections, title, ID, details, assets, CWE, OWASP and CVE IDs or CVSS reasons. Words between double quotes stay together. `engagement` and `status` narrow it; a withdrawn finding is listed only with `status: withdrawn`. Each item has `engagement`, `id`, `dir`, `status`, `severity`, `withdraw_type`, `where` (`section`, `details`, `assets`, `references`, `cvss` or `title`), the `section`'s name, and under `untrusted` the text around the word. An item without `where` has a file that cannot be read. Findings with every word in the title come first, then the newest engagement. The copies in a retest are not searched |
 | `read_finding` | read | Workflow state (`state.retest_result` is a copy's result, `state.retest_outcome` has the `engagement`, `finding` and `result` of the finding's latest finished retest that your account and the token can open, `state.withdrawn` has the `type`, if the withdrawal has one, and, for a duplicate, `duplicate_of`), the front matter as fields (`id`, `author`, `co_authors` (usernames; no key without one), `found_by` (the same; no key when the author alone found it), `severity`, `cvss_rating`, `cvss`, and `title`, `details`, `cvss_reasons`, `severity_reason`, `template_fields` (the values its template's placeholders got), `assets`; in a retest's copy an asset can have a `result`), `references` (the CWE, OWASP and CVE IDs, each with `kind`, `id`, `url`, and `name` when YARS knows it) with `references_base`, `template` (the template it was made from: `slug`, the `version` and `commit` it took, `current_version` and `current_commit`; `updated`: a later version changed something the finding took and nobody dismissed it; `dismissed`: the version last dismissed on the website; what is not known is left out), the file's `hash`, `attachments_hash`, each section's body and base hash, the open chat threads (at most 20, each with its last 20 replies; `open_threads_more` and `replies_more` count the rest, which the tool for the whole chat has), rule violations, `tracker` (the Jira issues it was sent to, the latest first: `destination`, `key`, `url`, and once it was read `status`, `category` (`new`, `indeterminate`, `done`, `unknown` or `notfound`) and `read`, the time; [Jira status](exporters.md#jira-status)), and `allowed_actions` (each action of the status: `enabled`, `reason` when not, `needs: "reason"` or `needs: "base"`). `raw: true` adds the file as it is (`finding_md`) |
 | `list_templates` | read | Finding templates (`.yars/templates`) with the number of the newest `version` and how often each was used |
-| `create_finding` | create | New draft in an engagement; `template` starts it from a template, with its sections, severity, CVSS, details and CWE, OWASP and CVE IDs. `host` and `url` (with `template` only) fill its [placeholders](templates.md#placeholders) and are the first affected asset; `found_by` names who found it, when that is not you alone; `idempotency_key` makes a retry safe |
+| `create_finding` | create (with `reviewers`: reviewers too) | New draft in an engagement, [the whole finding in one call](#a-finding-in-one-call); `template` starts it from a template, with its sections, severity, CVSS, details and CWE, OWASP and CVE IDs. `host` and `url` (with `template` only) fill its [placeholders](templates.md#placeholders) and are the first affected asset; `found_by` names who found it, when that is not you alone; `idempotency_key` makes a retry safe |
 | `create_engagement` | engagements | New engagement (a pentest) with `id` and `name`; `client`, `start`, `end` (YYYY-MM-DD) and `team` (comma-separated usernames) are optional. Directors and admins create one, in the simple workflow every account. You are on its team. The answer has `engagement` and `team` |
 | `create_retest` | engagements | Retest of `engagement` as a new one with `id` and `name`: a fresh draft of each of the `findings` (comma-separated, complete or reported ones), linked to its original. A director starts one, in the simple workflow every account. `retester` becomes the only author of every copy; without it each keeps its authors. The team is that of `engagement` and the retester: a retester from outside it gets the copies too. `client`, `start` and `end` are optional; without `client` the retest has none. `copy_targets: true` takes the [targets](git.md#targets) of `engagement` along, `copy_contacts: true` its contacts |
 | `update_section` | edit | Replace one `##` section (pass `base` from `read_finding` to avoid overwriting a colleague) |
@@ -97,6 +97,27 @@ A data folder set up with `yars init --simple` runs the simple workflow: draft �
 `tools/list` gives each tool three annotations. `readOnlyHint` is true for the tools that change nothing: the `list_*` and `read_*` tools, `search`, `whoami`, `get_config`, `get_check_results`, `get_export` and `diff_finding`. `lint_finding` is not one of them: with `all: true` it starts a check run. `destructiveHint` is true for the tools that replace what is there: `update_section`, `update_report_section`, `update_scope`, `update_coverage`, `set_field`, `transition`, `merge_finding`, `move_finding`, `hand_over`, `set_lead_state`, `set_lead_severity`, `edit_lead` and `fix_checks`, and for `export`, which can mark findings reported and write over the page or issue of an earlier send. `openWorldHint` is true for the tools that can send text to the AI provider or to a destination outside YARS: `lint_finding`, `start_check` and `fix_checks`, and `export`.
 
 Findings can be referred to by ID (`F-001`, also `f-1` or `1`) or directory name (`F-001-sql-injection`); an ID that two folders share is refused, and the folder name is needed. A lead is named by its ID (`L-001`) or its number. Anyone on the engagement's team works the team board, as on the website. The role on an engagement's team counts there: where a tool asks for a director, a Lead of that engagement will do, but not for `create_engagement` and `create_retest` ([deploy.md](deploy.md#roles-on-an-engagement)). The token's actions stay as they are. A token restricted to some engagements sees and changes only those, and creates no engagement or retest; a write to an archived engagement is refused (`cancel_check` is not: it only stops work).
+
+## A finding in one call
+
+`create_finding` writes a finding with one commit. Each argument is a string and optional:
+
+| Argument | What it sets |
+|---|---|
+| `severity`, `reason` | One of `get_config`'s severities. With a CVSS vector it follows the vector; another one needs `reason`, why it differs |
+| `cvss`, `cvss_reasons` | The base vector, and the reasons by metric as JSON: `{"AC": "Only on the internal network"}` |
+| `details` | Rows of the details table as JSON: `{"Location": "/login"}` |
+| `sections` | Markdown by section as JSON: `{"Impact": "…", "Remediation": "…"}` |
+| `assets`, `references` | JSON lists, as `set_field` takes them |
+| `reviewers` | Comma-separated usernames. A token needs the action `reviewers` too. Refused in the simple workflow |
+
+- Each value is checked as `set_field` and `update_section` check it. When one is refused, nothing is made, and the message says which.
+- With `template`, what you send goes over what the template has. The rest of the template stays.
+- A placeholder in your own text, such as `{{host}}`, is not filled. With a template the finding stays a draft until you replace it.
+- `assets` replaces the asset that `host` and `url` make.
+- An empty argument counts as left out.
+- Co-authors and attachments come after it: `set_field` and `add_attachment`.
+- The answer has the finding's `id` and `dir`, and a `message` when there is something to know: a CVSS 3.0 vector is stored as 3.1, or a reviewer was disabled in the same moment. The finding is made then, without its reviewers.
 
 ## The file of an export
 
@@ -157,7 +178,7 @@ Text that people wrote is in an answer only under a key named `untrusted`, insid
 | `get_export` | `reason`, why the job failed; the `url` of each finding of `sent`, which can hold a page's title, and its `error`, why it did not arrive or is not marked reported |
 | a finding file that does not parse | `detail`, the parser's words |
 | `merge_finding`, and `create_finding` from a template, refused for a section that the configuration does not name | `detail`, the section's name |
-| `update_section`, refused for a section the finding does not have | `detail`, the names of its sections that the configuration does not name, one on each line; left out without one. The `message` has the configured ones |
+| `update_section`, refused for a section the finding does not have, and `create_finding`, for one that neither the configuration nor the template has | `detail`, the names of its sections (or the template's) that the configuration does not name, one on each line; left out without one. The `message` has the configured ones |
 
 A list item looks like `{"id": "F-001", "dir": "F-001-sql-injection", "status": "draft", …, "untrusted": {"title": "SQL injection"}}`. What you send back stays outside: IDs, folder names, the configured section names, attachment names, `hash`, the bases, `status`, `allowed_actions`.
 
@@ -212,7 +233,7 @@ Some refusals and their messages:
 | `invalid` | `choose the finding this one duplicates` | `transition` withdraw as `duplicate` without `duplicate_of` |
 | `not_allowed` | `not allowed: unknown finding to duplicate` | `transition` withdraw with a `duplicate_of` the engagement does not have. The finding itself and a withdrawn one are refused too |
 | `invalid` | `missing argument "base": call read_finding and pass its hash as base, …` | `transition` clear, sign_off, approve or complete without `base`. A refusal of the role, the status or the archive comes first |
-| `invalid` | `unknown section "Summary"; valid sections: …` | `update_section` with a section the finding doesn't have |
+| `invalid` | `unknown section "Summary"; valid sections: …` | `update_section` with a section the finding doesn't have, `create_finding` with one that neither the configuration nor the template has |
 | `invalid` | `you have no sign-off of another version of this finding` | `diff_finding` with `since`: you never signed it off, you are no longer a reviewer of it, or its text is the one you signed |
 | `invalid` | `use the transition tool to change the status` | `set_field status` |
 | `not_allowed` | `nothing to revert: the finding is draft` | `transition revert` on a finding that is not complete or reported |
