@@ -101,6 +101,75 @@ func TestMCPExportDownloadIsAJob(t *testing.T) {
 	}
 }
 
+// The file of an export is also at the address get_export names: for a token of
+// the account that made it, as the Export page sends it, and for as long.
+func TestMCPExportFile(t *testing.T) {
+	e := setupSerial(t)
+	e.toComplete(t)
+	e.exporters(t, fakePandoc)
+	m := &mcp.Server{Store: e.srv.Store, Index: e.srv.Index, Cfg: e.srv.Cfg, Exports: e.srv.MCPExports()}
+	e.srv.MCP, e.srv.MCPFile = m.HTTPHandler(e.srv.Tokens), m.FileHandler(e.srv.Tokens)
+	e.h = e.srv.Handler()
+	bearer := func(user string) map[string]string {
+		t.Helper()
+		tok, _, err := e.srv.Tokens.Create(user, user, db.TokenSpec{Kind: db.TokenMCP, Scopes: []string{"export"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]string{"Authorization": "Bearer " + tok}
+	}
+	alice, bob := bearer("alice"), bearer("bob")
+	job := e.mcpStart(t, wAlice, "download:pdf", fdir)
+	e.mcpEnded(t, wAlice, job)
+	path := "/mcp/export/acme/" + job
+	page := e.do(t, "alice", "GET", "/e/acme/export/download/"+job, nil, nil)
+	rec := e.do(t, "", "GET", path, nil, alice)
+	if rec.Code != http.StatusOK || rec.Body.Len() == 0 || rec.Body.String() != page.Body.String() {
+		t.Fatalf("the file: %d, %d bytes, the page's has %d", rec.Code, rec.Body.Len(), page.Body.Len())
+	}
+	for _, h := range []string{"Content-Type", "Content-Disposition", "Cache-Control", "X-Content-Type-Options", "Content-Security-Policy"} {
+		if got, want := rec.Header().Get(h), page.Header().Get(h); got == "" || got != want {
+			t.Errorf("%s: %q, the page sends %q", h, got, want)
+		}
+	}
+	if rec.Header().Get("Set-Cookie") != "" {
+		t.Error("the answer sets a cookie")
+	}
+	for what, r := range map[string]struct {
+		user string
+		hdr  map[string]string
+		code int
+	}{
+		"a colleague's token":              {"", bob, http.StatusNotFound},
+		"a session without a token":        {"alice", nil, http.StatusUnauthorized},
+		"a session with a colleague's one": {"alice", bob, http.StatusNotFound},
+	} {
+		if rec := e.do(t, r.user, "GET", path, nil, r.hdr); rec.Code != r.code {
+			t.Errorf("%s: %d, want %d", what, rec.Code, r.code)
+		}
+	}
+	// a mistake in the address or the method is an error, not the login's
+	// redirect, which a download would keep as the report
+	for _, c := range []struct {
+		method, path string
+		code         int
+	}{
+		{"GET", path + "/", http.StatusNotFound},
+		{"GET", "/mcp/export/acme", http.StatusNotFound},
+		{"GET", "/mcp/export/", http.StatusNotFound},
+		{"POST", path, http.StatusMethodNotAllowed},
+		{"DELETE", path, http.StatusMethodNotAllowed},
+	} {
+		if rec := e.do(t, "", c.method, c.path, nil, alice); rec.Code != c.code {
+			t.Errorf("%s %s: %d, want %d", c.method, c.path, rec.Code, c.code)
+		}
+	}
+	e.srv.exports.now = func() time.Time { return time.Now().Add(exportKeep + time.Minute) }
+	if rec := e.do(t, "", "GET", path, nil, alice); rec.Code != http.StatusNotFound {
+		t.Errorf("after its time: %d", rec.Code)
+	}
+}
+
 // What an export can go to: the downloads first, then the destinations; one
 // that takes nothing now says so, and Start refuses it.
 func TestMCPExportDestinations(t *testing.T) {

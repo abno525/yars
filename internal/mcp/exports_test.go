@@ -2,11 +2,16 @@ package mcp
 
 import (
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -40,6 +45,14 @@ func (x *fakeExports) Job(u config.User, eng, job string) (ExportJob, bool) {
 		return ExportJob{}, false
 	}
 	return *x.job, true
+}
+
+func (x *fakeExports) SendFile(w http.ResponseWriter, u config.User, eng, job string) bool {
+	if x.job == nil || job != x.job.ID || x.job.File == "" {
+		return false
+	}
+	fmt.Fprint(w, u.Username, " ", eng, " ", x.job.File)
+	return true
 }
 
 // exportFx is stateFx in the state complete with exports.
@@ -85,7 +98,7 @@ func TestExportTools(t *testing.T) {
 	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"queued","page":"/e/acme/export"}`)
 	wire("get_export", map[string]any{"engagement": "acme", "job": "job-9"}, `{"ok":true,"state":"none"}`)
 	x.job = &ExportJob{ID: "job-1", State: "ready", File: "acme.pdf", Size: 1234}
-	wire("get_export", map[string]any{"engagement": "acme", "job": "job-1"}, `{"ok":true,"job":"job-1","state":"ready","page":"/e/acme/export","file":"acme.pdf","size":1234}`)
+	wire("get_export", map[string]any{"engagement": "acme", "job": "job-1"}, `{"ok":true,"job":"job-1","state":"ready","page":"/e/acme/export","file":"acme.pdf","size":1234,"download":"/mcp/export/acme/job-1"}`)
 	x.job = &ExportJob{ID: "job-1", State: "failed", Reason: planted}
 	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"failed","page":"/e/acme/export","untrusted":{"reason":"`+planted+`"}}`)
 	x.job = &ExportJob{ID: "job-1", State: "ready", Sent: []SentFinding{{ID: "F-001", OK: true, Marked: true, URL: "https://wiki.example/pages/99/" + planted}, {ID: "F-002", Error: planted},
@@ -99,6 +112,88 @@ func TestExportTools(t *testing.T) {
 	f.s.Store.SetConfig(cfg)
 	x.job = &ExportJob{ID: "job-1", State: "running"}
 	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"running","page":"https://yars.example.com/e/acme/export"}`)
+	x.job = &ExportJob{ID: "job-1", State: "ready", File: "acme.pdf", Size: 1234}
+	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"ready","page":"https://yars.example.com/e/acme/export","file":"acme.pdf","size":1234,"download":"https://yars.example.com/mcp/export/acme/job-1"}`)
+	// a token that may not fetch the file gets no address of it
+	if text, isErr := f.callTok(alice, mcpToken("read"), "get_export", acme); isErr || strings.Contains(text, "download") || !strings.Contains(text, `"file":"acme.pdf"`) {
+		t.Errorf("get_export with a read-only token: %s", text)
+	}
+}
+
+// The file of an export is for a token of its account that may export and is
+// valid for the engagement. Everybody else gets no byte of it.
+func TestExportFile(t *testing.T) {
+	f, x := exportFx(t)
+	d := f.s.Store.DB()
+	if err := d.AddUser(config.User{Username: "zed", Role: "pentester"}); err != nil {
+		t.Fatal(err)
+	}
+	tk := auth.NewTokens(d)
+	mux := http.NewServeMux()
+	mux.Handle(ExportFileRoute, f.s.FileHandler(tk))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	token := func(user string, spec db.TokenSpec) string {
+		t.Helper()
+		if spec.Kind == "" {
+			spec.Kind = db.TokenMCP
+		}
+		if spec.Scopes == nil {
+			spec.Scopes = []string{"export"}
+		}
+		tok, _, err := tk.Create("cli", user, spec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	get := func(tok, path string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", srv.URL+path, nil)
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, strings.TrimSpace(string(b))
+	}
+	const file = "/mcp/export/acme/job-1"
+	x.job = &ExportJob{ID: "job-1", State: "ready", File: "acme.pdf", Size: 1234}
+	good := token("alice", db.TokenSpec{})
+	for _, c := range []struct {
+		what, tok, path string
+		code            int
+		says            string
+	}{
+		{"the account's token", good, file, 200, "alice acme acme.pdf"},
+		{"another token of the account", token("alice", db.TokenSpec{Engagements: []string{"acme"}}), file, 200, "alice acme acme.pdf"},
+		{"no token", "", file, 401, "a valid YARS MCP token is required"},
+		{"an unknown token", "yars_nope", file, 401, "a valid YARS MCP token is required"},
+		{"a git token", token("alice", db.TokenSpec{Kind: db.TokenGit, Scopes: []string{db.ScopeRead}}), file, 401, "a valid YARS MCP token is required"},
+		{"a token that may not export", token("alice", db.TokenSpec{Scopes: []string{"edit"}}), file, 403, "not allowed: this token may not export"},
+		{"a token for another engagement", token("alice", db.TokenSpec{Engagements: []string{"beta"}}), file, 403, "not allowed: this token is not valid for engagement acme"},
+		{"off the team", token("zed", db.TokenSpec{}), file, 404, "not found"},
+		{"another job", good, "/mcp/export/acme/job-2", 404, "not found"},
+		{"no such engagement", good, "/mcp/export/nope/job-1", 404, "not found"},
+	} {
+		if code, body := get(c.tok, c.path); code != c.code || body != c.says {
+			t.Errorf("%s: %d %q, want %d %q", c.what, code, body, c.code, c.says)
+		}
+	}
+	x.job.File = ""
+	if code, body := get(good, file); code != 404 || body != "not found" {
+		t.Errorf("a job without a file: %d %q", code, body)
+	}
+	if err := d.SetDisabled("alice", true); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := get(good, file); code != 401 {
+		t.Errorf("a disabled account: %d", code)
+	}
 }
 
 // What export refuses itself, and the refusals of the exports with their codes.

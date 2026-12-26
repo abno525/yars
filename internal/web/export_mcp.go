@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,6 +124,12 @@ func (x mcpExports) Job(u config.User, engID, tok string) (mcp.ExportJob, bool) 
 		}
 	}
 	return j, true
+}
+
+// SendFile sends the file of u's job tok under engID as the Export page's
+// Download does.
+func (x mcpExports) SendFile(w http.ResponseWriter, u config.User, engID, tok string) bool {
+	return x.s.sendKept(w, u, engID, tok)
 }
 
 // jobUser reads u's account again when its job leaves the queue: it must be

@@ -57,9 +57,9 @@ func TestGitAndMCPCarryNosniff(t *testing.T) {
 	deny := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	})
-	e.srv.MCP, e.srv.Git = deny, deny
+	e.srv.MCP, e.srv.MCPFile, e.srv.Git = deny, deny, deny
 	e.h = e.srv.Handler()
-	for _, c := range []struct{ method, path string }{{"POST", "/mcp"}, {"GET", "/git/acme.git/info/refs"}} {
+	for _, c := range []struct{ method, path string }{{"POST", "/mcp"}, {"GET", "/mcp/export/acme/x"}, {"GET", "/git/acme.git/info/refs"}} {
 		rec := e.do(t, "", c.method, c.path, nil, nil)
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s: %d", c.method, c.path, rec.Code)

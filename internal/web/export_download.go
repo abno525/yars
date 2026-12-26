@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/store"
 )
@@ -34,13 +35,20 @@ func (s *Server) downloadOff(d builtin) bool {
 }
 
 func (s *Server) exportDownload(w http.ResponseWriter, r *http.Request) {
-	eng := r.PathValue("eng")
-	res, ok := s.exports.get(auth.UserFrom(r.Context()).Username, eng, r.PathValue("tok"))
-	if !ok || s.noEngagement(eng) {
+	if !s.sendKept(w, auth.UserFrom(r.Context()), r.PathValue("eng"), r.PathValue("tok")) {
 		http.NotFound(w, r)
-		return
+	}
+}
+
+// sendKept sends the file of u's export tok under eng, which waits in memory.
+// It is false, with nothing written, when there is none.
+func (s *Server) sendKept(w http.ResponseWriter, u config.User, eng, tok string) bool {
+	res, ok := s.exports.get(u.Username, eng, tok)
+	if !ok || s.noEngagement(eng) {
+		return false
 	}
 	sendFile(w, res)
+	return true
 }
 
 // sendFile sends an export kept in memory.

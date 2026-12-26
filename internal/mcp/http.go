@@ -81,6 +81,58 @@ func bearer(h string) (string, bool) {
 	return strings.TrimLeft(rest, " "), true
 }
 
+// caller is the active account and the MCP token r comes with. ok is false once
+// w has the refusal of a request without one.
+func caller(w http.ResponseWriter, r *http.Request, tokens *auth.Tokens) (u config.User, info db.TokenInfo, ok bool) {
+	err := auth.ErrRefused
+	if tok, has := bearer(r.Header.Get("Authorization")); has {
+		u, info, err = tokens.Lookup(strings.TrimSpace(tok), db.TokenMCP)
+	}
+	if errors.Is(err, auth.ErrMustChange) {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return u, info, false
+	}
+	if err != nil {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="yars"`)
+		http.Error(w, "a valid YARS MCP token is required", http.StatusUnauthorized)
+		return u, info, false
+	}
+	// who asks, on the request's log line: the account and the token's ID
+	if rq := logs.RequestFrom(r.Context()); rq != nil {
+		rq.SetUser(u.Username)
+		rq.SetToken(info.ID)
+	}
+	return u, info, true
+}
+
+// ExportFileRoute is the pattern FileHandler is mounted at.
+const ExportFileRoute = "GET " + exportFiles + "{eng}/{job}"
+
+const exportFiles = "/mcp/export/"
+
+// FileHandler sends the file of an export: MCP answers are JSON, and a report
+// is not. It takes the tokens the endpoint takes, and asks of one what the tool
+// export asks. Only the account that made the export gets its file.
+func (s *Server) FileHandler(tokens *auth.Tokens) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, info, ok := caller(w, r, tokens)
+		if !ok {
+			return
+		}
+		eng := r.PathValue("eng")
+		err := s.gate(WithToken(r.Context(), info), u, toolByName["export"], args{"engagement": eng})
+		switch code := codeOf(err); {
+		case err != nil && code == "not_allowed":
+			http.Error(w, err.Error(), http.StatusForbidden)
+		case err != nil && code != "not_found":
+			s.log().Error("mcp: the file of an export is not sent", "req", logs.ReqID(r.Context()), "user", u.Username, "err", err)
+			http.Error(w, internalError, http.StatusInternalServerError)
+		case err != nil || !s.Exports.SendFile(w, u, eng, r.PathValue("job")):
+			http.Error(w, "not found", http.StatusNotFound)
+		}
+	})
+}
+
 // HTTPHandler serves MCP over HTTP (POST, JSON responses) for holders of a
 // YARS MCP token of an active account. No cookies are accepted, so it is not
 // exposed to CSRF.
@@ -91,26 +143,9 @@ func (s *Server) HTTPHandler(tokens *auth.Tokens) http.Handler {
 			http.Error(w, "use POST", http.StatusMethodNotAllowed)
 			return
 		}
-		tok, ok := bearer(r.Header.Get("Authorization"))
-		var user config.User
-		var info db.TokenInfo
-		err := auth.ErrRefused
-		if ok {
-			user, info, err = tokens.Lookup(strings.TrimSpace(tok), db.TokenMCP)
-		}
-		if errors.Is(err, auth.ErrMustChange) {
-			http.Error(w, err.Error(), http.StatusForbidden)
+		user, info, ok := caller(w, r, tokens)
+		if !ok {
 			return
-		}
-		if err != nil {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="yars"`)
-			http.Error(w, "a valid YARS MCP token is required", http.StatusUnauthorized)
-			return
-		}
-		// who asks, on the request's log line: the account and the token's ID
-		if rq := logs.RequestFrom(r.Context()); rq != nil {
-			rq.SetUser(user.Username)
-			rq.SetToken(info.ID)
 		}
 		// MCP 2025-06-18: a version the server does not speak is refused
 		if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !slices.Contains(protocols, v) {

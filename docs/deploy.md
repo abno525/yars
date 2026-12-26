@@ -173,7 +173,7 @@ What pandoc makes is made in the background: the PDF report and Word report butt
 | A Word report, another format | 120 seconds |
 | PDFs made at once | 2 · the other formats do not wait for them |
 | Queued or being made | 1 per account, 8 on the server |
-| The file waits | 10 minutes, for the account that pressed · over 256 MB per account the oldest go first |
+| The file waits | 10 minutes, for the account that pressed and its [MCP tokens](mcp.md#the-file-of-an-export) · over 256 MB per account the oldest go first |
 
 A press past these limits is refused with words. When a report leaves the queue its findings are read again: one that is no longer complete or reported fails it. Your account is read again too: without the team or the account it fails, a send also without the role. A send uses its destination as it is then, and fails when that was deleted. The history row is written when the report is made. A Retry takes the failed findings when its report leaves the queue: if it is refused there or a stop cuts it off, the failed send keeps its Retry. The reports are kept in memory: a restart loses those queued, being made or waiting for their download.
 
