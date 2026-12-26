@@ -18,6 +18,16 @@ What changed for people who run or use YARS. Newest first.
 ### Changed
 
 - `create_finding` refuses a wrong list in `found_by`, such as a name twice, with `invalid`, as `set_field` does. It was `not_allowed`.
+- A button's colour says what it does on every page: orange is the page's main step, navy saves, red deletes or drops something. A question is red only when something is lost by it.
+- Cancel stands left of the button it belongs to. New finding, New token and Save as template have both at the top right, as New engagement and New retest do.
+- A column that has nothing for the reader is not shown: Action in the team of an engagement and Merge in Possible duplicates for who may not use them, Action in the order of findings of an archived engagement, Change and Action after an export to a file.
+- A finding of an archived engagement keeps its buttons in their places, switched off, and its chat the message box. They were gaps.
+- Checkboxes, table heads, menus and dialogs have one look.
+
+### Fixed
+
+- A withdrawn finding of an archived engagement had a Check button that could be pressed. It was refused.
+- Save on an edited chat message, and the steps of the findings list's bar, could be pressed again while they were sent.
 
 ## 1.2.0 (2026-12-26)
 
