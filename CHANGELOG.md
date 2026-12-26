@@ -30,6 +30,7 @@ What changed for people who run or use YARS. Newest first.
 
 - A withdrawn finding of an archived engagement had a Check button that could be pressed. It was refused.
 - Save on an edited chat message, and the steps of the findings list's bar, could be pressed again while they were sent.
+- Delete on a chat message did nothing when another message came while it asked. The chat now waits for the answer.
 
 ## 1.2.0 (2026-12-26)
 
