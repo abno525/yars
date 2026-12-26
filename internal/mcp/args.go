@@ -108,10 +108,6 @@ type tool struct {
 	// action is what a scoped token needs to call the tool ("" = read);
 	// also is a second action it needs too (fix_checks rewrites text: edit)
 	action, also string
-	// serverOnly: the tool needs the server's database (workflow, chat,
-	// checks, notifications); on a local clone the gate answers ErrNoDB, so
-	// run always has one
-	serverOnly bool
 	// untrusted: the tool's answers carry other people's text, under keys
 	// named "untrusted"; its descriptions end with theirNote
 	untrusted bool
@@ -255,7 +251,6 @@ type ParamDoc struct {
 type ToolDoc struct {
 	Name, Desc, Action string
 	Also               string // a second action a token needs ("" = none)
-	ServerOnly         bool
 	Params             []ParamDoc
 }
 
@@ -268,7 +263,7 @@ func CatalogFor(f workflow.Flow) []ToolDoc {
 	var out []ToolDoc
 	for _, t := range tools {
 		t = t.in(f)
-		d := ToolDoc{Name: t.name, Desc: t.desc, Action: actionOf(t, args{}), Also: t.also, ServerOnly: t.serverOnly}
+		d := ToolDoc{Name: t.name, Desc: t.desc, Action: actionOf(t, args{}), Also: t.also}
 		for _, p := range t.required {
 			d.Params = append(d.Params, ParamDoc{p.name, p.jsonType(), p.desc, true})
 		}
@@ -289,5 +284,5 @@ func ProtocolVersions() []string { return slices.Clone(protocols) }
 var (
 	pEng     = param{"engagement", "engagement ID, e.g. 2026-11-acme-webapp"}
 	pFinding = param{"finding", "finding ID (F-001) or directory name (F-001-sql-injection)"}
-	pKey     = param{"idempotency_key", "a name of your own for this call (1 to 128 printable ASCII characters, no spaces): a retry with the same key and arguments gets the first answer and writes nothing more; kept per token for 24 hours, on the server only"}
+	pKey     = param{"idempotency_key", "a name of your own for this call (1 to 128 printable ASCII characters, no spaces): a retry with the same key and arguments gets the first answer and writes nothing more; kept per token for 24 hours"}
 )

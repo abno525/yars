@@ -13,7 +13,7 @@ import (
 // base, the hash read_finding gave: without it (or with a blank one) the call
 // is refused as a missing argument that names base and read_finding, and
 // nothing is signed. The actions that sign nothing need none. What refuses
-// the action anyway comes first: a clone, the archive, the role, an action
+// the action anyway comes first: the archive, the role, an action
 // the workflow lacks.
 func TestTransitionNeedsBase(t *testing.T) {
 	fd := func(act string, kv ...string) map[string]any {
@@ -81,7 +81,6 @@ func TestTransitionNeedsBase(t *testing.T) {
 	}
 
 	// what refuses the action anyway is said first, and names no base
-	refused(cloneOf(t, stateFx(t, "verification")), bob, fd("clear"), "no_database", "")
 	arch := stateFx(t, "verification")
 	if err := arch.s.Store.Archive("acme", dora); err != nil {
 		t.Fatal(err)

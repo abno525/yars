@@ -165,28 +165,6 @@ func (c *Checker) hadFolder(old, eng string, same func(dir string) bool) bool {
 	return err == nil && slices.ContainsFunc(before, same)
 }
 
-// reservedFor is who has the number of the new finding n reserved, when that
-// is neither u, who pushes it, nor its author ("" for nobody). Numbers are
-// compared, as the next free one is counted, not texts: F-12 is F-012. A
-// folder renamed within the push is fine, as in reusesDeletedID.
-func (c *Checker) reservedFor(u config.User, old, eng string, n finding.Meta) (string, error) {
-	num, ok := store.FolderNum(n.ID)
-	if c.DB == nil || !ok {
-		return "", nil
-	}
-	if c.hadFolder(old, eng, func(o string) bool { had, ok := store.FolderNum(o); return ok && had == num }) {
-		return "", nil
-	}
-	reserved, err := c.DB.Reserved(eng)
-	if err != nil {
-		return "", err
-	}
-	if who := reserved[num]; who != u.Username && who != n.Author {
-		return who, nil
-	}
-	return "", nil
-}
-
 // holds reports whether rev has the file. When git does not say, it has: the
 // question is whether a lock is passed by.
 func (c *Checker) holds(rev, path string) bool {
@@ -270,12 +248,6 @@ func (c *Checker) findingFile(u config.User, old, new string, ch gitrepo.Change,
 		}
 		if c.reusesDeletedID(old, eng, n.ID) {
 			ps = append(ps, fixable("id "+n.ID+" belonged to a deleted finding; use a new number")...)
-		}
-		switch who, err := c.reservedFor(u, old, eng, n); {
-		case err != nil:
-			ps = append(ps, lasting("server: "+err.Error())...)
-		case who != "":
-			ps = append(ps, fixable(n.ID+" is reserved by "+who+"; yars new gives a free one")...)
 		}
 		return ps
 	}

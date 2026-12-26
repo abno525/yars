@@ -178,19 +178,14 @@ func TestUpdateReportSectionToken(t *testing.T) {
 	}
 }
 
-// Both work on a clone, and in the simple workflow.
-func TestReportOnCloneAndSimple(t *testing.T) {
-	for name, f := range map[string]*fx{"clone": cloneOf(t, newFx(t)), "simple": newSimpleFx(t)} {
-		u := alice
-		if name == "simple" {
-			u = ben
-		}
-		f.ok(u, "update_report_section", scope())
-		if got := f.lastCommit(); got != u.Username+"|report: edit Scope" {
-			t.Errorf("%s: commit %q", name, got)
-		}
-		if s, _ := f.report("acme"); s["Scope"].Untrusted.Body != "The shop.\n" {
-			t.Errorf("%s: %+v", name, s["Scope"])
-		}
+// Both work in the simple workflow.
+func TestReportSimple(t *testing.T) {
+	f := newSimpleFx(t)
+	f.ok(ben, "update_report_section", scope())
+	if got := f.lastCommit(); got != "ben|report: edit Scope" {
+		t.Errorf("commit %q", got)
+	}
+	if s, _ := f.report("acme"); s["Scope"].Untrusted.Body != "The shop.\n" {
+		t.Errorf("%+v", s["Scope"])
 	}
 }

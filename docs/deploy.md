@@ -20,7 +20,7 @@ sudo install -m 0755 yars-v1.1.1-linux-amd64 /usr/local/bin/yars
 yars version
 ```
 
-On macOS the check is `shasum -a 256 -c SHA256SUMS --ignore-missing`. The server runs on Linux. The macOS and Windows binaries are for a pentester's machine: `yars new`, `yars lint`, the pre-commit hook and `yars mcp`. To run YARS in a container, see [Docker](#docker).
+On macOS the check is `shasum -a 256 -c SHA256SUMS --ignore-missing`. The server runs on Linux. The macOS and Windows binaries are for a pentester's machine: `yars lint` and `yars export` on a clone. To run YARS in a container, see [Docker](#docker).
 
 To build it yourself:
 
@@ -717,10 +717,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `git: the version does not read; the start goes on (YARS needs git 2.30 or later)` | `git version` printed no version YARS reads, so the start could not check it (`warn`) |
 | `git: a request body stalled and was cut off` | a push or a fetch sent nothing for two minutes and got `408`: the engagement (none for the main repository), the user and the bytes read (`warn`) |
 | `git: the clone view could not be prepared` | a pentester or reviewer got `500` for the main repository: the user, and the reason with the folder in `.yars/views` (`error`). When that repository is damaged, delete the folder. The next fetch makes it again, and the account runs the two commands of [git.md](git.md#when-a-pull-stops-after-a-change) once |
-| `git: the finding numbers are not reserved` | a request for finding numbers got `500`: the engagement, the user and the reason (`error`) |
-| `reserve: the numbers are not in the audit log` | finding numbers are reserved, but Admin › Activity does not have it: the engagement, the user, the numbers and the reason (`error`) |
 | `push: the AI switch is not in the audit log` | a push landed and may have turned AI on or off for the engagement, but Admin › Activity has no row of it: the engagement, the user and the reason (`error`). Its history has the commit |
-| `push: the reserved numbers are not dropped` | a push landed, but its finding numbers still count as reserved: the engagement and the reason (`error`). The next request for numbers there puts it right |
 | `a clone view is not cleaned up` | `git gc` failed in a folder of `.yars/views`: the folder and the reason (`warn`). The fetch went on |
 | `start: the clone views of deleted accounts are not removed` | a folder in `.yars/views` could not be removed: the reason (`warn`). Nobody reads it |
 | `yars stopping`, `yars stopped` | the stop |

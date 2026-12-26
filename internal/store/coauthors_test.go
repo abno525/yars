@@ -170,8 +170,8 @@ func TestSetCoAuthors(t *testing.T) {
 	}
 }
 
-// yars mcp on a clone has no accounts, no team and no reviewers: the names are
-// written, and the push is asked.
+// Without a database there are no accounts, no team and no reviewers to ask:
+// the names are written.
 func TestSetCoAuthorsClone(t *testing.T) {
 	s, _, fd := newFinding(t)
 	clone := New(s.repo, s.Config(), nil)

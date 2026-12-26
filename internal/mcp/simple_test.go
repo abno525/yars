@@ -499,29 +499,14 @@ func simpleStateFx(t *testing.T, state string) *fx {
 	return f
 }
 
-// simpleCloneOf is a server on f's folder without the database (yars mcp
-// on a clone), with f's simple config.yaml.
-func simpleCloneOf(t *testing.T, f *fx) *fx {
-	t.Helper()
-	r, err := gitrepo.Open(f.dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st := store.New(r, f.s.Cfg, nil)
-	return &fx{t: t, dir: f.dir, s: &Server{Store: st, Index: index.New(st, r), Cfg: f.s.Cfg}}
-}
-
 // Each action read_finding lists in the simple workflow goes through
 // transition when it is enabled, and is refused with its reason when not:
-// as it is, with style rules, archived, through a token, on a clone. The
-// actions listed are the simple workflow's of the status.
+// as it is, with style rules, archived, through a token. The actions listed
+// are the simple workflow's of the status.
 func TestSimpleAllowedActions(t *testing.T) {
 	want := map[string]string{"draft": "complete withdraw", "ready": "complete withdraw", "complete": "reopen report withdraw",
 		"reported": "unreport withdraw", "withdrawn": "revise"}
 	for _, mode := range matchModes {
-		if mode.name == "clone" {
-			mode.prep = simpleCloneOf
-		}
 		states := []string{"draft", "ready", "complete", "reported", "withdrawn"}
 		if mode.name != "plain" {
 			states = []string{"ready", "complete"}
@@ -547,11 +532,7 @@ func TestSimpleAllowedActions(t *testing.T) {
 				for _, al := range rd.Allowed {
 					names = append(names, al.Action)
 				}
-				listed := want[state]
-				if mode.name == "clone" {
-					listed = want["draft"] // a clone holds no workflow state: every finding reads as a draft
-				}
-				if got := strings.Join(names, " "); got != listed {
+				if got := strings.Join(names, " "); got != want[state] {
 					t.Errorf("%s: actions %s", where, got)
 				}
 				if mode.name == "plain" && state == "draft" && (rd.Allowed[0].Enabled || !strings.Contains(rd.Allowed[0].Reason, "cannot complete: set a CVSS vector or a severity")) {

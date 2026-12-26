@@ -20,7 +20,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | YARS 1.0 cannot restore an encrypted backup | Decrypt it first, then restore it with 1.0 ([deploy.md](deploy.md#upgrade)). A folder that 1.1 restored opens with 1.1 only. |
 | The Restore panel sends the secret key to the server | It is in memory only, until the restore ends. To keep it off the server, use `yars restore --backup-key` on another machine ([deploy.md](deploy.md#backup-keys)). |
 | The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.1.1-darwin-arm64` ([deploy.md](deploy.md#install)). |
-| The Windows binary is built, not tested | It is for a pentester's machine. The pre-commit hook is an `sh` script that names the binary's path; under Git for Windows that path is untested. |
+| The Windows binary is built, not tested | It is for a pentester's machine, not for the server ([deploy.md](deploy.md#install)). |
 | The Docker image has no pandoc and no xelatex | The PDF and Word downloads are off, and pandoc destinations fail. Rule and exporter scripts have `sh` only. An image of your own adds them ([deploy.md](deploy.md#docker)). |
 | MCP and Git tokens are not asked for a code when their account has two-factor login | They work without a person there, also while an account still has to set it up. Revoke them when somebody leaves or a laptop is lost (Settings › Tokens, Admin › Tokens). |
 | **Admins see every engagement** on Off is no wall | An admin can still reach every text: with a backup, a webhook with the full payload, a rule script, a new password for somebody else, or the director role for themselves. Only the last one is told to the directors; all but what a script reads are in Admin › Activity ([deploy.md](deploy.md#what-admins-see)). |
@@ -36,7 +36,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | With Require Check on, Sign off and Approve ask for a Check also where no rule runs for the engagement (AI is off and every rule is an AI rule, or every rule is limited to other engagements) | That Check has no steps and ends at once. |
 | When the last rule is turned off, what it found in the finding's latest Check still holds Sign off and Approve, named by its message only | With no rule on, Require Check no longer asks for a run, and the latest run's results stay open, as with Require Check off. A Check clears them; so does dismissing them. |
 | Stored rule results have no engagement, so neither a purge nor the deletion of an engagement clears them | They age out with the check-run retention. With Check runs at 0 days they stay until 50,000 newer ones push them out. |
-| A git push and `yars lint --all` run every script each time, and `yars lint --all` sends the text to the AI provider each time | Stored results serve Check, MCP, `yars lint --staged --all` and the Test bench only ([rules.md](rules.md)). A push runs no AI rule; the plain `yars lint` runs neither scripts nor AI rules. |
+| A git push and `yars lint --all` run every script each time, and `yars lint --all` sends the text to the AI provider each time | Stored results serve Check, MCP and the Test bench only ([rules.md](rules.md)). A push runs no AI rule; the plain `yars lint` runs neither scripts nor AI rules. |
 | Two OpenAI-compatible endpoints serving the same model name share stored AI results | The base URL is not part of the key. |
 | A Check has no time limit of its own | Each script has 10 s and each AI rule 90 s, so a Check with ten slow AI rules can take 15 minutes. It holds one of the `checks.max_running` places for that time. Cancel on the Checks strip stops it ([rules.md](rules.md)). An AI rule with more parts than fit in 90 s fails; give it a narrower `target`. |
 | The AI spend limit can be passed by what is under way | A call that runs when the limit is reached ends and is counted, and so does one of each Check running at that time. |
@@ -48,7 +48,6 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A rules file restored with its old size and time (`cp -p`, `rsync -t`) more than 2 s after an earlier change is not seen as a change | The engine's reload, the stored script results and a check run's "+changed" go by size and time (and by content within 2 s of a write). A plain copy or a git checkout sets a new time. |
 | A run that started right after a rules save may be marked "+changed" once when nothing changed | Only when a file was written within 2 s of its start and changed again during it. Check again clears it. |
 | A built-in check's configured message near the 4,000-character cut loses its detail | None of the built-in messages is that long; the whole message shows on hover. |
-| The pre-commit hook lets a commit through, "nothing checked", when it cannot reach the server | The hook never blocks a commit; the server checks the push anyway. `yars lint --staged` by hand, without `--warn-only`, exits 3 then. |
 
 ## Review
 
@@ -86,7 +85,6 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A section, Details row or severity renamed in Admin › Structure is a new version of each template that has it | A finding made before shows `v1 → v2`, and the page it opens shows a dash: nothing but the name changed. The version does not turn yellow for it. |
 | A template's placeholders are filled once, when the finding is made | A host, title or client changed later does not change the finding's text. A finding that has its template's `{{host}}` written as text on purpose cannot be submitted: write `{{ host }}` ([templates.md](templates.md#placeholders)). |
 | An open finding page does not follow a save of its template at once | The new version and its colour show at the next change of a finding in the engagement, or after a reload. |
-| A finding number that was reserved and never used stays a gap | Once a higher number is taken, no new finding goes back to it. A reservation ends after 30 days and cannot be given back; `yars new --id` uses its number ([git.md](git.md#a-new-finding)). |
 | The number of a finding deleted before the upgrade to 1.1 can come back | Only when nothing in the database names it: a draft without chat, reviewers, a check or a lead. A number deleted since is kept. |
 | A lead whose deleted finding's number went to another finding before the upgrade to 1.1 is linked to that one, and stays read-only | Nothing in the database tells the two findings apart. Write a new lead. |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |

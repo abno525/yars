@@ -15,11 +15,10 @@ import (
 )
 
 // A password of an account that has to set two-factor login up first is
-// refused with that, for a clone, lint and reserve. The answer is asked for
-// each request: a login git has already ends when an admin switches it on. A
-// Git token goes on working.
+// refused with that. The answer is asked for each request: a login git has
+// already ends when an admin switches it on. A Git token goes on working.
 func TestGitPasswordTwoFactorRequired(t *testing.T) {
-	e := setupReserve(t)
+	e := setupEnv(t)
 	e.gs.NeedsTwoFactor = func(u config.User) bool {
 		need, err := e.st.NeedsTwoFactor(u)
 		return need || err != nil
@@ -41,13 +40,6 @@ func TestGitPasswordTwoFactorRequired(t *testing.T) {
 			t.Errorf("%s with the password: %d %q", u, c, body)
 		}
 	}
-	n := e.rows(t)
-	if resp, body, _ := e.reserve(t, "POST", "acme", "", "alice", "pw", ""); resp.StatusCode != 403 || !strings.Contains(body, want) || e.rows(t) != n {
-		t.Errorf("reserve: %d %q, %d numbers taken", resp.StatusCode, body, e.rows(t)-n)
-	}
-	if resp, body := e.post(t, "POST", "acme", "alice", "pw", e.raw); resp.StatusCode != 403 || !strings.Contains(body, want) {
-		t.Errorf("lint: %d %q", resp.StatusCode, body)
-	}
 	if c, body := statusBody(t, fetch, "alice", "wrong"); c != 401 || strings.Contains(body, "two-factor") {
 		t.Errorf("a wrong password: %d %q", c, body)
 	}
@@ -65,7 +57,7 @@ func TestGitPasswordTwoFactorRequired(t *testing.T) {
 // as the password, and its own password is answered with that. A login git
 // had before the second factor was on ends with it.
 func TestGitPasswordWithTwoFactor(t *testing.T) {
-	e := setupReserve(t)
+	e := setupEnv(t)
 	box, err := secret.New([]byte(strings.Repeat("k", 32)))
 	if err != nil {
 		t.Fatal(err)
@@ -102,10 +94,6 @@ func TestGitPasswordWithTwoFactor(t *testing.T) {
 	}
 	if out, err := clone(e.tokR); err != nil {
 		t.Errorf("a clone with a Git token: %v %s", err, out)
-	}
-	n := e.rows(t)
-	if resp, body, _ := e.reserve(t, "POST", "acme", "", "alice", "pw", ""); resp.StatusCode != 403 || !strings.Contains(body, want) || e.rows(t) != n {
-		t.Errorf("reserve with the password: %d %q, %d numbers taken", resp.StatusCode, body, e.rows(t)-n)
 	}
 	if c, body := statusBody(t, fetch, "alice", "wrong"); c != 401 || strings.Contains(body, "two-factor") {
 		t.Errorf("a wrong password: %d %q", c, body)

@@ -14,28 +14,28 @@ import (
 
 // findingActs are the tools for one action on a finding.
 var findingActs = []tool{
-	{name: "add_reviewer", action: "reviewers", serverOnly: true, desc: "Add one reviewer to a finding in draft or verification and keep the others: unlike set_field reviewers it needs neither the current list nor a base. The author, a reviewer, a director or a lead adds one; a reviewer who is neither a director nor a lead cannot add themselves. The answer has reviewers, the list as it is then. A name that is on the list already changes nothing.",
+	{name: "add_reviewer", action: "reviewers", desc: "Add one reviewer to a finding in draft or verification and keep the others: unlike set_field reviewers it needs neither the current list nor a base. The author, a reviewer, a director or a lead adds one; a reviewer who is neither a director nor a lead cannot add themselves. The answer has reviewers, the list as it is then. A name that is on the list already changes nothing.",
 		required: []param{pEng, pFinding, {"reviewer", "one username: a reviewer or a director on the engagement's team, not an author of the finding"}},
 		simple: &toolText{desc: "Not part of the simple workflow: every call is refused (not_allowed).",
 			params: map[string]string{"reviewer": "a username"}},
 		run: addReviewer},
-	{name: "merge_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: mergeWhat + " An author who reviews the target stays its reviewer. Only a director or a lead of the engagement merges." + confirmNote,
+	{name: "merge_finding", action: "status", also: "edit", destructive: true, desc: mergeWhat + " An author who reviews the target stays its reviewer. Only a director or a lead of the engagement merges." + confirmNote,
 		required: []param{pEng, {"finding", "the finding merged away: its ID (F-002) or directory name"}, {"into", "the finding it goes into: its ID (F-001) or directory name"}},
 		simple:   &toolText{desc: mergeWhat + confirmNote},
 		run:      mergeFinding},
-	{name: "hand_over", action: "edit", destructive: true, serverOnly: true, desc: handOverWhat + " The new author is an enabled account on the engagement's team and no reviewer of the finding; the reviewers stay, their sign-offs are void. The author, a director or a lead of the engagement hands over, in draft or verification.",
+	{name: "hand_over", action: "edit", destructive: true, desc: handOverWhat + " The new author is an enabled account on the engagement's team and no reviewer of the finding; the reviewers stay, their sign-offs are void. The author, a director or a lead of the engagement hands over, in draft or verification.",
 		required: []param{pEng, pFinding, {"to", "username of the new author"}},
 		optional: []param{{"from", "the author as you read it: refused with conflict when it is another one now"}},
 		boolArgs: []param{{"stay", "the old author stays as a co-author"}},
 		simple:   &toolText{desc: handOverWhat + " The new author is an enabled account. Only a draft is handed over."},
 		run:      handOver},
-	{name: "move_finding", action: "status", also: "edit", destructive: true, serverOnly: true, desc: moveWhat + " The authors who are not on the other engagement's team are named and the move is refused, unless add_team is true. A draft or a finding in verification moves; reviewers and sign-offs stay behind. Only a director or a lead of both engagements moves one, and a token must be valid for both." + confirmNote,
+	{name: "move_finding", action: "status", also: "edit", destructive: true, desc: moveWhat + " The authors who are not on the other engagement's team are named and the move is refused, unless add_team is true. A draft or a finding in verification moves; reviewers and sign-offs stay behind. Only a director or a lead of both engagements moves one, and a token must be valid for both." + confirmNote,
 		required: []param{pEng, pFinding, {"to", "the ID of the engagement it goes to"}},
 		boolArgs: []param{{"add_team", "put its authors on the other engagement's team when they are not"}},
 		simple: &toolText{desc: moveWhat + " Only a draft moves, and a token must be valid for both engagements." + confirmNote,
 			params: map[string]string{"add_team": "no use in the simple workflow: every account sees every engagement"}},
 		run: moveFinding},
-	{name: "reopen_thread", action: "comment", serverOnly: true, desc: "Open a resolved chat thread again without a message. A reply with add_chat_message opens it too. A thread that is not resolved is refused.",
+	{name: "reopen_thread", action: "comment", desc: "Open a resolved chat thread again without a message. A reply with add_chat_message opens it too. A thread that is not resolved is refused.",
 		required: []param{pEng, pFinding, {"thread", "thread ID"}},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
@@ -50,7 +50,7 @@ var findingActs = []tool{
 			}
 			return okMsg("reopened")
 		}},
-	{name: "dismiss_check", action: "checks", also: "edit", serverOnly: true, desc: dismissWhat + " A warning is dismissed by who may edit the finding, an error by a reviewer, a director or a lead, and not on their own finding." + dismissPlace,
+	{name: "dismiss_check", action: "checks", also: "edit", desc: dismissWhat + " A warning is dismissed by who may edit the finding, an error by a reviewer, a director or a lead, and not on their own finding." + dismissPlace,
 		required: []param{pEng, pFinding, pRule, {"reason", "why the result does not count; it is posted in the result's chat thread"}},
 		optional: []param{pTarget, pQuote},
 		simple:   &toolText{desc: dismissWhat + " A warning and an error are dismissed by who may edit the finding." + dismissPlace},
@@ -67,7 +67,7 @@ var findingActs = []tool{
 			}
 			return okMsg("dismissed")
 		}},
-	{name: "restore_check", action: "checks", also: "edit", serverOnly: true, desc: restoreWhat + " Who may dismiss the result may restore it." + dismissPlace,
+	{name: "restore_check", action: "checks", also: "edit", desc: restoreWhat + " Who may dismiss the result may restore it." + dismissPlace,
 		required: []param{pEng, pFinding, pRule},
 		optional: []param{pTarget, pQuote},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
@@ -83,7 +83,7 @@ var findingActs = []tool{
 			}
 			return okMsg("the result counts") // restored now, or never dismissed
 		}},
-	{name: "cancel_check", action: "checks", serverOnly: true, desc: "Stop the check that runs or waits on a finding, or its AI fix. A cancelled check leaves no result and no chat thread, and the check before it is the latest again. A cancelled fix keeps the fixes it made; only who may edit the finding cancels one, and a token needs edit for it. With neither running it is refused.",
+	{name: "cancel_check", action: "checks", desc: "Stop the check that runs or waits on a finding, or its AI fix. A cancelled check leaves no result and no chat thread, and the check before it is the latest again. A cancelled fix keeps the fixes it made; only who may edit the finding cancels one, and a token needs edit for it. With neither running it is refused.",
 		required: []param{pEng, pFinding},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)

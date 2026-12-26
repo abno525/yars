@@ -239,8 +239,8 @@ func changelogProblems(c string, schema int) []string {
 	return bad
 }
 
-// The README says the three ways to get yars, the deploy guide has the
-// details, and the pages that need a local yars say where to get one.
+// The README says the three ways to get yars, and the deploy guide has the
+// details.
 func TestInstallDocs(t *testing.T) {
 	const releases = "https://github.com/abno525/yars/releases"
 	r := readRoot(t, "../README.md")
@@ -261,11 +261,6 @@ func TestInstallDocs(t *testing.T) {
 		"--stop-timeout 75", "docker logs yars", "no pandoc and no xelatex", "uid 10001", "dubious ownership"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("the deploy guide lacks %q", want)
-		}
-	}
-	for _, page := range []string{"git.md", "mcp.md"} {
-		if !strings.Contains(readRoot(t, page), "](deploy.md#install)") {
-			t.Errorf("%s does not say where to get yars", page)
 		}
 	}
 }

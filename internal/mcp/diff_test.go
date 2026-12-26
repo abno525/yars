@@ -70,7 +70,7 @@ func (f *fx) commitsOf() []string {
 	return out
 }
 
-// byHand runs git in acme's repository, as someone does in a clone.
+// byHand runs git in acme's repository, as someone does in the data folder.
 func (f *fx) byHand(args ...string) {
 	f.t.Helper()
 	testgit.As(f.t, filepath.Join(f.dir, "engagements", "acme"), "alice", args...)
@@ -146,12 +146,11 @@ func TestDiffFindingByCommit(t *testing.T) {
 	}
 }
 
-// After a pushed merge each version shows its own change, not the other
-// side's.
+// After a merge each version shows its own change, not the other side's.
 func TestDiffFindingAfterAMerge(t *testing.T) {
 	c := mergedFx(t)
 	cs := c.commitsOf()
-	for i, want := range []string{"Description: +From the clone.", "Impact: +From the website."} {
+	for i, want := range []string{"Description: +By hand.", "Impact: +From the website."} {
 		if d := c.diff(alice, f001("commit", cs[i])); d.parts() != want {
 			t.Errorf("version %d: %q, want %q", i, d.parts(), want)
 		}
@@ -165,7 +164,7 @@ func TestDiffFindingPutBack(t *testing.T) {
 	f.byHand("rm", "-q", "-r", "findings/F-001-sql-injection")
 	f.byHand("commit", "-qm", "delete")
 	f.byHand("revert", "--no-edit", "HEAD")
-	c := cloneOf(t, f)
+	c := restarted(t, f)
 	cs := c.commitsOf()
 	if len(cs) != 3 {
 		t.Fatalf("commits %q", cs)
@@ -195,7 +194,7 @@ func TestDiffFindingUnread(t *testing.T) {
 	old := history.MaxLoad
 	history.MaxLoad = 25_000
 	t.Cleanup(func() { history.MaxLoad = old })
-	c := cloneOf(t, f)
+	c := restarted(t, f)
 	cs := c.commitsOf()
 	text, isErr := c.wire(alice, "diff_finding", f001("commit", cs[2]))
 	if want := `{"ok":true,"commit":"` + cs[2] + `","unread":true}`; isErr || text != want {
@@ -227,8 +226,6 @@ func TestDiffSinceSignoff(t *testing.T) {
 	refused(t, "another since", text, isErr, "invalid", "since takes signoff only")
 	text, isErr = f.call(bob, "diff_finding", f001("since", "signoff", "commit", f.commitsOf()[0]))
 	refused(t, "both", text, isErr, "invalid", "give commit or since, not both")
-	text, isErr = cloneOf(t, f).call(bob, "diff_finding", since)
-	refused(t, "on a clone", text, isErr, "no_database", "")
 
 	// the signed text is in no version (a purge)
 	if err := f.s.Store.DB().TxFor("acme", func(tx *db.Tx) error {
@@ -268,7 +265,7 @@ func TestDiffFindingAccess(t *testing.T) {
 	}
 }
 
-// A finding on a clone that is in no commit yet has no version to show.
+// A finding that is in no commit yet has no version to show.
 func TestDiffFindingNotCommitted(t *testing.T) {
 	f := newFx(t)
 	b, err := os.ReadFile(f.file())
@@ -282,7 +279,7 @@ func TestDiffFindingNotCommitted(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "finding.md"), []byte(strings.Replace(string(b), "id: F-001", "id: F-002", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	text, isErr := cloneOf(t, f).call(alice, "diff_finding", f001("finding", "F-002"))
+	text, isErr := restarted(t, f).call(alice, "diff_finding", f001("finding", "F-002"))
 	refused(t, "no commit", text, isErr, "not_found", "no version")
 }
 
@@ -363,9 +360,9 @@ func TestDiffFindingVeryLongText(t *testing.T) {
 	}
 }
 
-// A section that a pushed file has and the configuration does not name has
-// its name under untrusted, as its lines are.
-func TestDiffFindingPushedNames(t *testing.T) {
+// A section that a file has and the configuration does not name has its name
+// under untrusted, as its lines are.
+func TestDiffFindingOtherNames(t *testing.T) {
 	f := newFx(t)
 	b, err := os.ReadFile(f.file())
 	if err != nil {
@@ -375,7 +372,7 @@ func TestDiffFindingPushedNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.byHand("commit", "-qam", "by hand")
-	c := cloneOf(t, f)
+	c := restarted(t, f)
 	d := c.diff(alice, f001())
 	if len(d.Changes) != 1 || d.Changes[0].Part != "" || d.Changes[0].Untrusted.Part != planted || d.Changes[0].Base == "" || d.Added != 1 {
 		t.Errorf("%+v", d)

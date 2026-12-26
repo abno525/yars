@@ -497,8 +497,8 @@ var migrations = []migration{
 		filename  TEXT NOT NULL,
 		UNIQUE (eng, version)
 	);`},
-	// finding numbers a person asked for and has not pushed yet: the website
-	// and others skip them (Reserve). IF NOT EXISTS, as v21
+	// finding numbers a person asked for and has not pushed yet (058 drops it).
+	// IF NOT EXISTS, as v21
 	{name: "040-id-reservations", sql: `CREATE TABLE IF NOT EXISTS id_reservations (
 		eng      TEXT NOT NULL,
 		num      INTEGER NOT NULL,
@@ -691,6 +691,9 @@ var migrations = []migration{
 	// the tables of 044 and 049: findings are not made of scanners' files any
 	// more, and no deletion of an engagement would clear them
 	{name: "057-drop-scans", fn: dropScanTables, scrub: true},
+	// the table of 040: a finding gets its number when the server makes it, so
+	// nobody holds one before
+	{name: "058-drop-id-reservations", sql: "DROP TABLE IF EXISTS id_reservations;"},
 }
 
 // dropScanTables drops the tables of the scan imports. An issue that became a

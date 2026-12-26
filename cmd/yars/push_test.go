@@ -571,28 +571,6 @@ func TestPushLockedByDatabaseState(t *testing.T) {
 	}
 }
 
-// An AI editing the local clone through MCP stdio commits as the user; the
-// push of that commit passes the server policy.
-func TestMCPStdioThenPush(t *testing.T) {
-	p := newPushEnv(t)
-	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n" +
-		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"update_section","arguments":{"engagement":"acme","finding":"F-001","section":"Impact","body":"Written by the assistant."}}}` + "\n")
-	var out bytes.Buffer
-	if err := runMCP([]string{"--data", p.clone, "--user", "alice"}, in, &out); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out.String(), "isError") {
-		t.Fatalf("mcp error: %s", out.String())
-	}
-	if o, err := p.git("push", "-q", "origin", "HEAD"); err != nil {
-		t.Fatalf("push rejected: %v\n%s", err, o)
-	}
-	ref, _ := p.st.Finding("acme", "F-001-sqli")
-	if b, _ := ref.F.Section("Impact"); !strings.Contains(b, "Written by the assistant.") {
-		t.Fatalf("server not updated: %q", b)
-	}
-}
-
 // A push is as good as an edit on the site: a section edit and a new
 // finding pushed over git queue the webhook deliveries the same changes
 // through YARS would, as the pusher; a rejected push queues nothing.
@@ -650,53 +628,6 @@ func TestPushEmitsEvents(t *testing.T) {
 	}
 	if m := len(payloads()[store.EventUpdated]) + len(payloads()[store.EventCreated]); m != n {
 		t.Fatal("a rejected push queued deliveries")
-	}
-}
-
-// Through the real hook: a number reserved for a colleague is refused by the
-// name of who has it; under a number of one's own the same finding goes in,
-// and the number is no longer reserved.
-func TestPushReserved(t *testing.T) {
-	p := newPushEnv(t)
-	d := p.st.DB()
-	if err := d.Reserve("acme", "dora", []int{2}); err != nil {
-		t.Fatal(err)
-	}
-	ids, err := p.st.ReserveIDs("acme", 1, config.User{Username: "alice", Role: "pentester"})
-	if err != nil || !slices.Equal(ids, []string{"F-003"}) {
-		t.Fatalf("reserved %v %v", ids, err)
-	}
-	findings := filepath.Join(p.clone, "engagements", "acme", "findings")
-	commit := func(id string) {
-		t.Helper()
-		dir := filepath.Join(findings, id+"-xss")
-		err := os.MkdirAll(dir, 0o755)
-		if err == nil {
-			err = os.WriteFile(filepath.Join(dir, "finding.md"), finding.New(id, "XSS", "alice", config.Default().Sections).Bytes(), 0o644)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if out, err := p.git("add", "-A"); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-		if out, err := p.git("commit", "-qm", id+": create"); err != nil {
-			t.Fatalf("%v %s", err, out)
-		}
-	}
-	commit("F-002")
-	if out, err := p.git("push", "origin", "HEAD"); err == nil || !strings.Contains(out, "findings/F-002-xss/finding.md: F-002 is reserved by dora; yars new gives a free one") {
-		t.Fatalf("a colleague's number: %v\n%s", err, out)
-	}
-	if err := os.RemoveAll(filepath.Join(findings, "F-002-xss")); err != nil {
-		t.Fatal(err)
-	}
-	commit("F-003")
-	if out, err := p.git("push", "-q", "origin", "HEAD"); err != nil {
-		t.Fatalf("one's own number: %v\n%s", err, out)
-	}
-	if got, err := d.Reserved("acme"); err != nil || len(got) != 1 || got[2] != "dora" {
-		t.Fatalf("reserved after the push: %v %v", got, err)
 	}
 }
 

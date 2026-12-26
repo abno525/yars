@@ -70,15 +70,15 @@ const (
 
 // exportTools make and send reports, as the Export page does.
 var exportTools = []tool{
-	{name: "list_destinations", readOnly: true, untrusted: true, serverOnly: true, desc: "List what an export of the engagement can go to: id (for export), kind (download: a file for your user; send: a destination the team set up), statuses (those a finding must have), marks_reported (a finding that arrived is marked reported) and off (it takes nothing now)." + theirNote,
+	{name: "list_destinations", readOnly: true, untrusted: true, desc: "List what an export of the engagement can go to: id (for export), kind (download: a file for your user; send: a destination the team set up), statuses (those a finding must have), marks_reported (a finding that arrived is marked reported) and off (it takes nothing now)." + theirNote,
 		required: []param{pEng}, optional: []param{pLimit, pCursor},
 		run: listDestinations},
-	{name: "export", action: "export", destructive: true, openWorld: true, serverOnly: true, keyed: true, desc: exportWhat + " Only a finding's author, a director or a lead of the engagement sends it; anyone on the team downloads." + exportOnce + confirmNote,
+	{name: "export", action: "export", destructive: true, openWorld: true, keyed: true, desc: exportWhat + " Only a finding's author, a director or a lead of the engagement sends it; anyone on the team downloads." + exportOnce + confirmNote,
 		required: []param{pEng, {"destination", "a destination's id from list_destinations"}, {"findings", "comma-separated findings: IDs (F-001) or directory names"}},
 		optional: []param{pKey},
 		simple:   &toolText{desc: exportWhat + exportOnce + confirmNote},
 		run:      startExport},
-	{name: "get_export", readOnly: true, untrusted: true, serverOnly: true, desc: "Look at an export of yours: its job, state (queued, running, ready, failed, or none), page (where your user finds it on the website), file and size when it made a file, and for a send sent: each finding with ok (it arrived), marked (it is now reported) and url, its page or issue. A failed job has its reason. A finding's error says why it did not arrive or, with ok true, why it arrived but is not marked reported, for example because it changed while it was sent. A job is kept for 10 minutes after it ended, then its state is none. A restart of the server loses jobs too, and one that was still queued then did nothing: export with its idempotency_key keeps answering the lost job, so start again with a new key, after your user looked at the History on the Export page." + theirNote,
+	{name: "get_export", readOnly: true, untrusted: true, desc: "Look at an export of yours: its job, state (queued, running, ready, failed, or none), page (where your user finds it on the website), file and size when it made a file, and for a send sent: each finding with ok (it arrived), marked (it is now reported) and url, its page or issue. A failed job has its reason. A finding's error says why it did not arrive or, with ok true, why it arrived but is not marked reported, for example because it changed while it was sent. A job is kept for 10 minutes after it ended, then its state is none. A restart of the server loses jobs too, and one that was still queued then did nothing: export with its idempotency_key keeps answering the lost job, so start again with a new key, after your user looked at the History on the Export page." + theirNote,
 		required: []param{pEng}, optional: []param{{"job", "the job from export; left out, your newest one of the engagement"}},
 		run: getExport},
 }
@@ -89,9 +89,6 @@ type theirName struct {
 }
 
 func listDestinations(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Exports == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement"); err != nil {
 		return "", err
 	}
@@ -119,9 +116,6 @@ func listDestinations(s *Server, ctx context.Context, u config.User, a args) (st
 }
 
 func startExport(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Exports == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement", "destination", "findings"); err != nil {
 		return "", err
 	}
@@ -141,9 +135,6 @@ func startExport(s *Server, ctx context.Context, u config.User, a args) (string,
 }
 
 func getExport(s *Server, ctx context.Context, u config.User, a args) (string, error) {
-	if s.Exports == nil {
-		return "", store.ErrNoDB
-	}
 	if err := a.need("engagement"); err != nil {
 		return "", err
 	}

@@ -18,7 +18,7 @@ const maxSearch = 200
 
 // searchTools are the tools over every engagement's findings.
 var searchTools = []tool{
-	{name: "search", readOnly: true, untrusted: true, desc: "Search the findings of every engagement you can open, a page at a time: those that hold every word of q in their sections, title, ID, details, assets, CWE, OWASP and CVE IDs or CVSS reasons. Those with every word in the title come first, then the newest engagement. Each has its engagement, id, dir, status, severity, where the word is (section with the section's name, details, assets, references, cvss or title) and, under untrusted, its title, the engagement's name and the text around the word. where is left out when the finding's file cannot be read. On the server the copies in a retest are not searched." + onClone + " The status filter is refused there, and withdrawn findings and the copies in a retest are in the list." + theirNote,
+	{name: "search", readOnly: true, untrusted: true, desc: "Search the findings of every engagement you can open, a page at a time: those that hold every word of q in their sections, title, ID, details, assets, CWE, OWASP and CVE IDs or CVSS reasons. Those with every word in the title come first, then the newest engagement. Each has its engagement, id, dir, status, severity, where the word is (section with the section's name, details, assets, references, cvss or title) and, under untrusted, its title, the engagement's name and the text around the word. where is left out when the finding's file cannot be read. The copies in a retest are not searched." + theirNote,
 		required: []param{{"q", "the words, in any case and order, at most 200 characters; words between double quotes stay together"}},
 		optional: []param{{"engagement", "search this engagement only"}, {"status", "one of draft, verification, complete, reported, withdrawn (withdrawn findings are listed only with this filter)"}, pLimit, pCursor},
 		simple:   &toolText{params: map[string]string{"status": "one of draft, complete, reported, withdrawn (withdrawn findings are listed only with this filter)"}},
@@ -79,10 +79,6 @@ func search(s *Server, ctx context.Context, u config.User, a args) (string, erro
 			return "", err
 		}
 	}
-	clone := s.Store.DB() == nil // it knows no status, as in list_findings
-	if clone && status != "" {
-		return "", store.ErrNoDB
-	}
 	vis, err := s.visible(ctx, u)
 	if err != nil {
 		return "", err
@@ -113,9 +109,6 @@ func search(s *Server, ctx context.Context, u config.User, a args) (string, erro
 	for _, r := range rows {
 		x := s.searchRowOf(r, words)
 		x.Theirs.Name = names[r.EngID]
-		if clone {
-			x.Status = statusUnknown
-		}
 		out = append(out, x)
 	}
 	return list(out, next)

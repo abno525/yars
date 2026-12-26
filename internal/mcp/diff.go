@@ -13,7 +13,7 @@ import (
 
 // diffTools show what changed in a finding, as its History page does.
 var diffTools = []tool{
-	{name: "diff_finding", readOnly: true, untrusted: true, desc: diffWhat + " since=signoff compares the text of your own last sign-off with the finding as it is now instead (on the server only)." + diffRest,
+	{name: "diff_finding", readOnly: true, untrusted: true, desc: diffWhat + " since=signoff compares the text of your own last sign-off with the finding as it is now instead." + diffRest,
 		required: []param{pEng, pFinding},
 		optional: []param{{"commit", "a version's commit from list_history (default: the newest version)"}, {"since", "signoff: everything since your own last sign-off; not together with commit"}},
 		boolArgs: []param{{"full", "the whole new text of each changed part instead of its changed lines"}},
@@ -50,8 +50,6 @@ func diffFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 		return "", invalid("since takes signoff only")
 	case commit != "":
 		return "", invalid("give commit or since, not both")
-	case s.Store.DB() == nil:
-		return "", store.ErrNoDB // sign-offs are the server's
 	}
 	signed := ""
 	if since != "" {
@@ -67,7 +65,7 @@ func diffFinding(s *Server, ctx context.Context, u config.User, a args) (string,
 	if err != nil {
 		return "", err
 	}
-	if len(vs) == 0 { // on a clone: a new folder
+	if len(vs) == 0 { // a folder copied into the data folder by hand
 		return "", refuse("not_found", "no version of this finding is committed yet")
 	}
 	var before, after []byte

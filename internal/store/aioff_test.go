@@ -124,10 +124,6 @@ func TestEngagementAIOff(t *testing.T) {
 	s.WaitChecks()
 	none("a check of many")
 	ref := load(t, s, fd)
-	if vs, err := s.LintContent(context.Background(), eng, ref.F.Bytes(), rules.All); err != nil || len(vs) != 0 {
-		t.Fatalf("lint of posted content: %+v %v", vs, err)
-	}
-	none("a lint of posted content")
 	if vs := s.Linter.Lint(context.Background(), ref.F, rules.All); len(vs) != 0 {
 		t.Fatalf("lint of the finding as read: %+v", vs)
 	}

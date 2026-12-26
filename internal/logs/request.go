@@ -12,8 +12,8 @@ import (
 // passes (the mux, the login check, the git and MCP endpoints) fill in what
 // only they know, and the line is written from it when the request ends.
 // One request is one goroutine, so it has no lock. Every method works on a
-// nil *Request (a handler mounted without the logging one, stdio MCP) and
-// does nothing there.
+// nil *Request (a handler mounted without the logging one) and does nothing
+// there.
 type Request struct {
 	// ID names the request in every line it causes (req) and in the
 	// response's X-Request-ID header: 8 hex digits the server made.

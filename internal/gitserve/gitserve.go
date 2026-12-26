@@ -6,10 +6,8 @@
 package gitserve
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +29,6 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/policy"
-	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -40,13 +37,6 @@ const RepoName = "yars"
 
 // DefaultMaxBody is the largest request body (a push) accepted.
 const DefaultMaxBody = 2 << 30
-
-// LintMaxBody caps a posted finding (POST /git/e/<id>/lint).
-const LintMaxBody = 1 << 20
-
-// lintReadTimeout bounds reading a posted finding: /git/ has no read
-// deadline (pushes take long), but a finding is at most LintMaxBody.
-var lintReadTimeout = 60 * time.Second
 
 type Server struct {
 	Repo *gitrepo.Repo
@@ -88,18 +78,6 @@ type Server struct {
 	// cut (408 for a body). A body or an answer that keeps moving is never
 	// cut. 0 = DefaultIdleTimeout.
 	IdleTimeout time.Duration
-	// Lint, when set, answers POST /git/e/<id>/lint: it checks a posted
-	// finding.md with the rules of kinds and stores no commit and no check
-	// run (yars lint --staged). kinds is rules.All for a password login and
-	// for a token with the Run checks action, rules.Fast for any other
-	// token: scripts and AI do not run on a body such a token picks.
-	Lint func(ctx context.Context, eng string, raw []byte, kinds rules.Kind) ([]rules.Violation, error)
-	// Reserve, when set, answers POST /git/e/<id>/reserve: the next count
-	// finding IDs, reserved for u.
-	Reserve func(eng string, count int, u config.User) ([]string, error)
-	// Sections, when set, are the section names of a new finding, which that
-	// answer has too.
-	Sections func() []string
 	// Logger takes what git http-backend and its CGI wrapper write to
 	// stderr, a line each; nil writes none.
 	Logger *slog.Logger
@@ -443,14 +421,10 @@ func (s *Server) route(p string) (*gitrepo.Repo, string, string, bool) {
 	return r, "/git/e/" + id, id, true
 }
 
-// NoEngagement is the text of noEngagement's answer. yars new tells it from
-// the 404 of a server that has no such address.
-const NoEngagement = "no such engagement, or you are not on its team"
-
 // noEngagement answers for an engagement that does not exist and for one the
 // account is not on alike: a login tells nobody which engagements there are.
 func noEngagement(w http.ResponseWriter) {
-	http.Error(w, NoEngagement, http.StatusNotFound)
+	http.Error(w, "no such engagement, or you are not on its team", http.StatusNotFound)
 }
 
 // routeWord is the route of a git request as its log line names it: one of
@@ -464,10 +438,6 @@ func routeWord(p string) string {
 		return "git upload-pack"
 	case strings.HasSuffix(p, "/git-receive-pack"):
 		return "git receive-pack"
-	case strings.HasSuffix(p, "/lint"):
-		return "git lint"
-	case strings.HasSuffix(p, "/reserve"):
-		return "git reserve"
 	case strings.HasSuffix(p, "/HEAD"):
 		return "git HEAD"
 	case strings.Contains(p, "/objects/"):
@@ -543,29 +513,6 @@ func (s *Server) Handler() http.Handler {
 				http.Error(w, "this token can fetch but not push", http.StatusForbidden)
 				return
 			}
-		}
-		if eng != "" && r.URL.Path == root+"/lint" {
-			// answered here, after the login, the team and the token's
-			// engagements. Any token may lint, a read-only one too (the
-			// pre-commit hook works with it). The pattern and built-in
-			// rules run: a commit does not wait for scripts and AI calls.
-			// Those run on the posted body only when the request asks for
-			// every rule (?all=1, yars lint --staged --all) and the login
-			// may: a token with the Run checks action, as over MCP, or a
-			// password, which is the account itself. The parameter can only
-			// ask; it never gives a token more than its actions.
-			kinds := rules.Fast
-			if r.URL.Query().Get("all") == "1" && (tok == nil || tok.Allows("checks")) {
-				kinds = rules.All
-			}
-			s.lint(w, r, u, eng, kinds)
-			return
-		}
-		if eng != "" && r.URL.Path == root+"/reserve" {
-			// answered here too, for the same logins; a token has to be one that
-			// may create findings
-			s.reserve(w, r, u, tok, eng)
-			return
 		}
 		if gitErr != nil {
 			http.Error(w, "git not available", http.StatusInternalServerError)
@@ -743,82 +690,6 @@ func spool(body io.Reader) (*os.File, error) {
 		return nil, err
 	}
 	return f, nil
-}
-
-// lintViolation is one violation in the lint answer.
-type lintViolation struct {
-	Rule    string `json:"rule"`
-	Level   string `json:"level"`
-	Message string `json:"message"`
-	Target  string `json:"target"`
-	Quote   string `json:"quote"`
-}
-
-// lint answers POST /git/e/<eng>/lint: the body is a finding.md as it would
-// be committed; the answer is {"violations":[…]} (an empty list when clean),
-// 422 {"error":…} for a file that does not parse. Nothing is stored. kinds
-// are the rules that run (Server.Lint). The rules' AI calls are recorded under
-// u.
-func (s *Server) lint(w http.ResponseWriter, r *http.Request, u config.User, eng string, kinds rules.Kind) {
-	if s.Lint == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	tooBigMsg := fmt.Sprintf("a finding over %d KiB", LintMaxBody>>10)
-	if r.ContentLength > LintMaxBody {
-		http.Error(w, tooBigMsg, http.StatusRequestEntityTooLarge)
-		return
-	}
-	// a client that stalls part way does not hold the handler. After a
-	// whole body the deadline is lifted before the rules run (an expired
-	// one would cancel the request's context, the AI rules); after a failed
-	// read it stays, and the body is closed, so net/http answers and drops
-	// the connection instead of waiting for the rest
-	rc := http.NewResponseController(w)
-	rc.SetReadDeadline(time.Now().Add(lintReadTimeout))
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, LintMaxBody))
-	if err == nil {
-		rc.SetReadDeadline(time.Time{})
-	} else {
-		r.Body.Close()
-	}
-	if err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			http.Error(w, tooBigMsg, http.StatusRequestEntityTooLarge)
-			return
-		}
-		http.Error(w, "could not read the request body", http.StatusBadRequest)
-		return
-	}
-	ctx := rules.WithCaller(r.Context(), rules.Caller{User: u.Username, Eng: eng})
-	vs, err := s.Lint(ctx, eng, raw, kinds)
-	answer := func(code int, v any) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(code)
-		json.NewEncoder(w).Encode(v)
-	}
-	switch {
-	case errors.Is(err, store.ErrInvalidValue):
-		answer(http.StatusUnprocessableEntity, map[string]string{"error": store.Refusal(err)})
-		return
-	case errors.Is(err, store.ErrNotFound):
-		http.NotFound(w, r)
-		return
-	case err != nil:
-		http.Error(w, "could not check the finding", http.StatusInternalServerError)
-		return
-	}
-	out := make([]lintViolation, 0, len(vs))
-	for _, v := range vs {
-		out = append(out, lintViolation{Rule: v.Rule, Level: v.Level, Message: v.Message, Target: v.Target, Quote: v.Quote})
-	}
-	answer(http.StatusOK, map[string][]lintViolation{"violations": out})
 }
 
 // isPush reports whether r is part of a push (receive-pack).

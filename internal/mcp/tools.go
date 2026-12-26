@@ -51,18 +51,10 @@ func missingBase(f workflow.Flow) string {
 	return `missing argument "base": call read_finding and pass its hash as base, so that you sign off or approve the version you read`
 }
 
-// statusUnknown is the status a finding has in the answers of yars mcp on a
-// clone, which holds no workflow state. It is no status of a workflow: no
-// filter takes it and get_config does not list it.
-const statusUnknown = "unknown"
-
-// onClone ends the description of the tools that give a status.
-const onClone = " On a local clone (yars mcp) the status is unknown: workflow state is kept on the server."
-
 // readFindingRest is what read_finding gives besides the workflow state, as
 // both workflows word it. The numbers are maxOpenThreads and
 // maxThreadReplies.
-const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), found_by (who found it, when that is not the author alone: credit, no rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, tracker (the Jira issues it was sent to, the latest first: destination, key, url, category (new, indeterminate, done, unknown, or notfound: the issue is gone or not visible to the server), read (when the server read it) and, under untrusted, status; it says nothing about the finding's own status), and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + onClone + " There the rest of the state, the open threads, can_edit and allowed_actions are not known either: they read as for a new draft. Only state.retest_result is there: it is in the file. Which finding a retest's copy came from is known on the server only. So is template.dismissed, and template.updated counts no dismissal there. tracker is empty there." + theirNote
+const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), found_by (who found it, when that is not the author alone: credit, no rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, tracker (the Jira issues it was sent to, the latest first: destination, key, url, category (new, indeterminate, done, unknown, or notfound: the issue is gone or not visible to the server), read (when the server read it) and, under untrusted, status; it says nothing about the finding's own status), and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + theirNote
 
 // retestOutcome is how a finished retest of a finding ended: the copy and its
 // result.
@@ -73,12 +65,8 @@ type retestOutcome struct {
 }
 
 // outcomeOf is the outcome of ref's latest finished retest among those that u
-// can see with the call's token; nil without one, and on a clone, which does
-// not know which findings are copies.
+// can see with the call's token; nil without one.
 func (s *Server) outcomeOf(ctx context.Context, u config.User, ref store.FindingRef) (*retestOutcome, error) {
-	if s.Store.DB() == nil {
-		return nil, nil
-	}
 	vis, err := s.visible(ctx, u)
 	if err != nil {
 		return nil, err
@@ -110,15 +98,10 @@ type trackerStatus struct {
 	Status string `json:"status"`
 }
 
-// trackersOf are ref's Jira issues, the one sent to last first; none on a
-// clone, which does not know them.
+// trackersOf are ref's Jira issues, the one sent to last first.
 func (s *Server) trackersOf(ref store.FindingRef) ([]trackerIssue, error) {
 	out := []trackerIssue{}
-	d := s.Store.DB()
-	if d == nil {
-		return out, nil
-	}
-	l, err := d.Trackers(ref.EngID, ref.F.Meta.ID)
+	l, err := s.Store.DB().Trackers(ref.EngID, ref.F.Meta.ID)
 	for _, rm := range l {
 		if !export.IsIssueKey(rm.RemoteID) {
 			continue // a Confluence page
@@ -169,7 +152,7 @@ var coreTools = []tool{
 			}
 			return listPage(a, out)
 		}},
-	{name: "list_findings", readOnly: true, untrusted: true, desc: "List the findings of an engagement, optionally filtered by status, severity or finder or searched (q), most severe first, a page at a time." + onClone + " The status filter is refused there, and withdrawn findings are in the list." + theirNote,
+	{name: "list_findings", readOnly: true, untrusted: true, desc: "List the findings of an engagement, optionally filtered by status, severity or finder or searched (q), most severe first, a page at a time." + theirNote,
 		required: []param{pEng}, optional: []param{{"status", "one of draft, verification, complete, reported, withdrawn (withdrawn findings are listed only with this filter)"}, {"severity", "one of the configured severities (by default critical, high, medium, low, info)"},
 			{"q", "search: the findings whose ID (as written: F-002), title, an asset's host or URL, or CWE, OWASP or CVE ID holds this text, in any case"},
 			{"found_by", "a username: the findings this person found; one without found_by was found by its author"}, pLimit, pCursor},
@@ -188,13 +171,6 @@ var coreTools = []tool{
 			}
 			if _, err := s.Store.Engagement(a.str("engagement")); err != nil {
 				return "", err
-			}
-			// a clone holds no workflow state: no status to filter by (the
-			// store reads every finding there as a draft, so that it can be
-			// edited; that is not the finding's status)
-			clone := s.Store.DB() == nil
-			if clone && a.str("status") != "" {
-				return "", store.ErrNoDB
 			}
 			rows, err := s.Index.Rows(index.Query{EngID: a.str("engagement"), Status: a.str("status"), Severity: a.str("severity"), Finder: strings.TrimSpace(a.str("found_by")), Text: strings.TrimSpace(a.str("q")), Sort: "severity"})
 			if err != nil {
@@ -224,9 +200,6 @@ var coreTools = []tool{
 				x.Theirs.Title = r.Title
 				if r.Meta.Withdrawn != nil {
 					x.WithdrawType = r.Meta.Withdrawn.Type
-				}
-				if clone {
-					x.Status = statusUnknown
 				}
 				out = append(out, x)
 			}
@@ -295,13 +268,8 @@ var coreTools = []tool{
 			rating, over := store.Override(m)
 			st := state{Status: m.Status, Reviewers: append([]string{}, m.Reviewers...), ClearedBy: append([]string{}, m.ClearedBy...),
 				Returned: reasonOf(m.Returned), Withdrawn: withdrawalOf(m.Withdrawn)}
-			clone := s.Store.DB() == nil
 			if m.Retest != nil {
-				st.RetestSource = m.Retest.Source
-			}
-			copied := m.Retest != nil || clone // a clone does not know which are copies
-			if copied {
-				st.RetestResult = m.Result()
+				st.RetestSource, st.RetestResult = m.Retest.Source, m.Result()
 			}
 			if st.Outcome, err = s.outcomeOf(ctx, u, ref); err != nil {
 				// left out: the finding is read all the same
@@ -311,17 +279,12 @@ var coreTools = []tool{
 			assets := append([]finding.Asset{}, m.Assets...)
 			for i := range assets {
 				r := assets[i].Outcome()
-				if !copied {
+				if m.Retest == nil {
 					r = ""
 				}
 				assets[i].Result = r
 			}
 			known, other := store.ReferencesOf(m)
-			if clone {
-				// a clone: the status is the server's to say. The answer only:
-				// the workflow's checks and the store never see this word
-				st.Status = statusUnknown
-			}
 			out := struct {
 				Engagement  string             `json:"engagement"`
 				Dir         string             `json:"dir"`
@@ -395,7 +358,7 @@ var coreTools = []tool{
 			}
 			out.Allowed = s.allowedActions(ctx, u, ref)
 			// a chat that cannot be read fails the call: an empty list would
-			// say that nobody objects (nil on a clone: the chat is the server's)
+			// say that nobody objects
 			msgs, err := s.Store.ChatOf(ref, u)
 			if err != nil {
 				return "", err
@@ -464,7 +427,7 @@ var coreTools = []tool{
 			}
 			return listPage(a, out)
 		}},
-	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS, details and references). The template's placeholders are filled once: {{host}} and {{url}} from host and url, which are the finding's first affected asset too, {{client}}, {{engagement}} and {{title}} from the engagement and the title. One without a value stays in the text and must be replaced there before the finding can go on from draft (allowed_actions of read_finding names it). On a local clone (yars mcp) the template is taken as last committed there, without edits that are not committed. Pass idempotency_key so that a retry after a lost answer makes no second finding.",
+	{name: "create_finding", action: "create", keyed: true, desc: "Create a new draft finding in an engagement, empty or from a template (its sections, severity, CVSS, details and references). The template's placeholders are filled once: {{host}} and {{url}} from host and url, which are the finding's first affected asset too, {{client}}, {{engagement}} and {{title}} from the engagement and the title. One without a value stays in the text and must be replaced there before the finding can go on from draft (allowed_actions of read_finding names it). Pass idempotency_key so that a retry after a lost answer makes no second finding.",
 		required: []param{pEng, {"title", "finding title"}}, optional: []param{{"template", "template slug from list_templates"}, {"host", "affected host, for {{host}} (with template only)"}, {"url", "affected URL with its scheme, for {{url}} (with template only)"}, {"found_by", "comma-separated usernames of who found it, when that is not you alone"}, pKey},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			if err := a.need("engagement", "title"); err != nil {
@@ -492,15 +455,10 @@ var coreTools = []tool{
 			if err != nil {
 				return "", err
 			}
-			note := ""
-			if ref.LocalNumber {
-				note = "the server gave no number: another person may take this one; the push tells"
-			}
 			return ok(struct {
-				ID   string `json:"id"`
-				Dir  string `json:"dir"`
-				Note string `json:"note,omitempty"`
-			}{ref.F.Meta.ID, ref.Dir, note})
+				ID  string `json:"id"`
+				Dir string `json:"dir"`
+			}{ref.F.Meta.ID, ref.Dir})
 		}},
 	{name: "update_section", action: "edit", destructive: true, desc: "Replace the Markdown body of one ## section. Pass base (from read_finding) to refuse the edit if the section changed since you read it. Use ### or deeper headings inside the body.",
 		required: []param{pEng, pFinding, {"section", "section name, e.g. Impact"}, {"body", "new Markdown body"}},
@@ -535,7 +493,7 @@ var coreTools = []tool{
 			{"reason", "severity only: why it differs from the CVSS rating; required then"}},
 		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (a base vector in cvss_version of get_config, or in the version the finding's vector has; empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), co_authors (comma-separated usernames; replaces the whole list, empty to clear; only in draft), found_by (comma-separated usernames of who found it, enabled accounts; replaces the whole list, empty to clear: then the author found it; only in draft; credit only), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none), references (the whole list of CWE, OWASP and CVE IDs as JSON: [\"CWE-89\",\"A03:2021\",\"CVE-2024-3094\"], [] to clear). Use transition for status."},
 		run:    setField},
-	{name: "transition", action: "status", destructive: true, serverOnly: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (a director or a lead of the engagement, after a sign-off by an assigned reviewer other than them; an author of the finding needs one from a reviewer who is no author: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason and withdraw_type; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). A lead of the engagement may do what a director may. The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
+	{name: "transition", action: "status", destructive: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (a director or a lead of the engagement, after a sign-off by an assigned reviewer other than them; an author of the finding needs one from a reviewer who is no author: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason and withdraw_type; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). A lead of the engagement may do what a director may. The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
 		required: []param{pEng, pFinding, {"action", "submit | return | clear | sign_off | approve | reopen | report | unreport | revert | withdraw | revise | take_back"}},
 		optional: []param{{"reason", "required for return, withdraw, reopen, unreport and revert"},
 			{"base", "the hash from read_finding: required for clear, sign_off and approve, which are refused if the finding changed since you read it (other actions ignore it)"},
@@ -631,7 +589,7 @@ var coreTools = []tool{
 			_, to := f.Target(act)
 			return okMsg(string(act) + " done; status is now " + to)
 		}},
-	{name: "add_chat_message", action: "comment", serverOnly: true, keyed: true, desc: "Post a message in the finding's chat, optionally about a section or as a reply to a thread. @name mentions notify that person; the answer's not_notified lists the names that got no notice (no such account on the team). Pass idempotency_key so that a retry after a lost answer posts no second message.",
+	{name: "add_chat_message", action: "comment", keyed: true, desc: "Post a message in the finding's chat, optionally about a section or as a reply to a thread. @name mentions notify that person; the answer's not_notified lists the names that got no notice (no such account on the team). Pass idempotency_key so that a retry after a lost answer posts no second message.",
 		required: []param{pEng, pFinding, {"text", "Markdown message"}},
 		optional: []param{{"section", "section the message is about (ignored with reply: the thread carries it)"}, {"reply", "thread ID to reply to"}, pKey},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
@@ -651,7 +609,7 @@ var coreTools = []tool{
 				NotNotified []string `json:"not_notified,omitempty"`
 			}{m.ID, s.Store.Unheard(ref.EngID, m.Text, u)})
 		}},
-	{name: "resolve_thread", action: "comment", serverOnly: true, desc: "Mark a chat thread as resolved.",
+	{name: "resolve_thread", action: "comment", desc: "Mark a chat thread as resolved.",
 		required: []param{pEng, pFinding, {"thread", "thread ID"}},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
@@ -666,9 +624,9 @@ var coreTools = []tool{
 			}
 			return okMsg("resolved")
 		}},
-	{name: "lint_finding", openWorld: true, untrusted: true, desc: "Check a finding against the team's style rules (regex and built-in checks; with all=true also script and AI rules). Violations a reviewer dismissed are marked dismissed and do not block submit or approve. On the server all=true is a stored check run, as start_check starts: it waits in the queue, posts each new violation as a chat comment and is refused on an archived engagement. The answer waits for the run and has its run_id and state; when the run is still queued or running it lists nothing and says so: read get_check_results then." + theirNote,
-		required: []param{pEng, pFinding}, boolArgs: []param{{"all", "also run script and AI rules (slower; on the server a stored check run)"}},
-		simple: &toolText{desc: "Check a finding against the team's style rules (regex and built-in checks; with all=true also script and AI rules). Violations someone dismissed are marked dismissed and do not block complete. On the server all=true is a stored check run, as start_check starts: it waits in the queue, posts each new violation as a chat comment and is refused on an archived engagement. The answer waits for the run and has its run_id and state; when the run is still queued or running it lists nothing and says so: read get_check_results then." + theirNote},
+	{name: "lint_finding", openWorld: true, untrusted: true, desc: "Check a finding against the team's style rules (regex and built-in checks; with all=true also script and AI rules). Violations a reviewer dismissed are marked dismissed and do not block submit or approve. all=true is a stored check run, as start_check starts: it waits in the queue, posts each new violation as a chat comment and is refused on an archived engagement. The answer waits for the run and has its run_id and state; when the run is still queued or running it lists nothing and says so: read get_check_results then." + theirNote,
+		required: []param{pEng, pFinding}, boolArgs: []param{{"all", "also run script and AI rules (slower: a stored check run)"}},
+		simple: &toolText{desc: "Check a finding against the team's style rules (regex and built-in checks; with all=true also script and AI rules). Violations someone dismissed are marked dismissed and do not block complete. all=true is a stored check run, as start_check starts: it waits in the queue, posts each new violation as a chat comment and is refused on an archived engagement. The answer waits for the run and has its run_id and state; when the run is still queued or running it lists nothing and says so: read get_check_results then." + theirNote},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
 			if err != nil {
@@ -681,15 +639,10 @@ var coreTools = []tool{
 					Message string `json:"message"`
 				}{[]any{}, "", "no rules configured"})
 			}
-			kinds := rules.Fast
 			if all, _ := a["all"].(bool); all {
-				if s.Store.DB() != nil {
-					// on the server every rule is a check run: it takes its
-					// place in the queue and is refused where a write is
-					return s.lintByCheck(ctx, ref, u)
-				}
-				// a clone (yars mcp) has no database: no queue, no archive
-				kinds = rules.All
+				// every rule is a check run: it takes its place in the queue
+				// and is refused where a write is
+				return s.lintByCheck(ctx, ref, u)
 			}
 			ds, err := s.Store.Dismissals(ref.EngID, ref.F.Meta.ID)
 			if err != nil {
@@ -697,8 +650,7 @@ var coreTools = []tool{
 			}
 			// dismissed violations no longer block submit or approve
 			out := []violation{}
-			// AI calls are recorded for the token's user on this finding
-			for _, v := range s.Rules.Lint(rules.WithCaller(ctx, rules.Caller{User: u.Username, Eng: ref.EngID, Fid: ref.F.Meta.ID}), ref.F, kinds) {
+			for _, v := range s.Rules.Lint(ctx, ref.F, rules.Fast) {
 				m := violationOf(v)
 				if d, ok := db.Covering(ds, v.Rule, v.Target, v.Quote, v.Matches()); ok {
 					m.Dismissed, m.DismissedBy = true, d.By
@@ -707,7 +659,7 @@ var coreTools = []tool{
 			}
 			return list(out, "")
 		}},
-	{name: "start_check", action: "checks", openWorld: true, serverOnly: true, desc: "Start a stored check run of every rule (fast, script and AI) on a finding, as the Check button does. It runs in the background; while the server runs as many checks as it allows, it waits in a queue (state queued). Each new violation is posted as a chat comment. Read the outcome with get_check_results.",
+	{name: "start_check", action: "checks", openWorld: true, desc: "Start a stored check run of every rule (fast, script and AI) on a finding, as the Check button does. It runs in the background; while the server runs as many checks as it allows, it waits in a queue (state queued). Each new violation is posted as a chat comment. Read the outcome with get_check_results.",
 		required: []param{pEng, pFinding},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
@@ -725,7 +677,7 @@ var coreTools = []tool{
 				Total int    `json:"total"`
 			}{run.ID, run.State, run.Done, run.Total})
 		}},
-	{name: "get_check_results", readOnly: true, untrusted: true, serverOnly: true, desc: "The finding's latest check run: state (queued, running, done, failed), progress, whether the finding changed since (stale), and its results with dismissals." + theirNote,
+	{name: "get_check_results", readOnly: true, untrusted: true, desc: "The finding's latest check run: state (queued, running, done, failed), progress, whether the finding changed since (stale), and its results with dismissals." + theirNote,
 		required: []param{pEng, pFinding},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
@@ -773,7 +725,7 @@ var coreTools = []tool{
 			}
 			return ok(out)
 		}},
-	{name: "list_notifications", readOnly: true, untrusted: true, serverOnly: true, desc: "Your notifications, newest first, a page at a time (the cursor is the id of the last one given, so marking some read between pages skips none): returned to you, review requested (also after an edit voided your sign-off), taken back, unassigned, replies, new threads on your findings, sign-offs, approvals, reverts, withdrawals, reports, mentions (in a finding's chat or on the team board: ref is then the lead's id), finished checks, retests assigned to you, tokens about to expire, for admins a webhook switched off (ref is its id), and for directors an admin who made themselves a director." + theirNote,
+	{name: "list_notifications", readOnly: true, untrusted: true, desc: "Your notifications, newest first, a page at a time (the cursor is the id of the last one given, so marking some read between pages skips none): returned to you, review requested (also after an edit voided your sign-off), taken back, unassigned, replies, new threads on your findings, sign-offs, approvals, reverts, withdrawals, reports, mentions (in a finding's chat or on the team board: ref is then the lead's id), finished checks, retests assigned to you, tokens about to expire, for admins a webhook switched off (ref is its id), and for directors an admin who made themselves a director." + theirNote,
 		optional: []param{pLimit, pCursor}, boolArgs: []param{{"unread", "only unread ones"}},
 		simple: &toolText{desc: "Your notifications, newest first, a page at a time (the cursor is the id of the last one given, so marking some read between pages skips none): replies, new threads on your findings, completions, reverts, withdrawals, reports, mentions (in a finding's chat or on the team board: ref is then the lead's id), finished checks, retests assigned to you, tokens about to expire, and for admins a webhook switched off (ref is its id)." + theirNote},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {

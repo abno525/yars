@@ -66,7 +66,7 @@ func assetsOf(t *testing.T, f *fx, u config.User, eng string) (rows []map[string
 }
 
 // The assets of a copy have results: set_field writes them, read_finding
-// gives them back, on the server and on a clone.
+// gives them back.
 func TestMCPSetAssetResults(t *testing.T) {
 	f := stateFx(t, "complete")
 	if err := f.s.Store.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{"F-001-sql-injection"}, "", dora); err != nil {
@@ -89,15 +89,6 @@ func TestMCPSetAssetResults(t *testing.T) {
 	}
 	if text, isErr := f.call(alice, "set_field", args(`[{"host":"c.example"}]`, base)); !isErr || !strings.Contains(text, "changed") {
 		t.Errorf("the base of before: %s", text)
-	}
-	c := cloneOf(t, f)
-	rows, now = assetsOf(t, c, alice, "rt")
-	if len(rows) != 2 || rows[0]["result"] != "fixed" {
-		t.Fatalf("on a clone %v", rows)
-	}
-	c.ok(alice, "set_field", args(`[{"host":"a.example","result":"fixed"},{"host":"b.example","result":"not_fixed"}]`, now))
-	if rows, _ = assetsOf(t, c, alice, "rt"); len(rows) != 2 || rows[1]["result"] != "not_fixed" {
-		t.Errorf("written on a clone: %v", rows)
 	}
 }
 
@@ -123,24 +114,19 @@ func TestReadFindingUnknownAssetResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	testgit.Run(t, filepath.Dir(p), "commit", "-qam", "by hand")
-	for name, c := range map[string]struct {
-		s    *fx
-		want string // of the second row: a clone does not know which are copies
-	}{"server": {f, ""}, "clone": {cloneOf(t, f), "fixed"}} {
-		if got := c.s.ok(alice, "read_finding", map[string]any{"engagement": "acme", "finding": "F-001"}); strings.Contains(got, text) {
-			t.Errorf("%s: the text is in the answer:\n%s", name, got)
-		}
-		rows, base := assetsOf(t, c.s, alice, "acme")
-		if len(rows) != 2 || rows[0]["host"] != "a.example" || rows[0]["result"] != "" || rows[1]["result"] != c.want {
-			t.Errorf("%s: %v", name, rows)
-		}
-		ref, err := c.s.s.Store.Finding("acme", "F-001-sql-injection")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if base != store.AssetsHash(ref.F.Meta) || ref.F.Meta.Assets[0].Result != text {
-			t.Errorf("%s: the base %s, the file's rows %v", name, base, ref.F.Meta.Assets)
-		}
+	if got := f.ok(alice, "read_finding", map[string]any{"engagement": "acme", "finding": "F-001"}); strings.Contains(got, text) {
+		t.Errorf("the text is in the answer:\n%s", got)
+	}
+	rows, base := assetsOf(t, f, alice, "acme")
+	if len(rows) != 2 || rows[0]["host"] != "a.example" || rows[0]["result"] != "" || rows[1]["result"] != "" {
+		t.Errorf("%v", rows)
+	}
+	ref, err := f.s.Store.Finding("acme", "F-001-sql-injection")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base != store.AssetsHash(ref.F.Meta) || ref.F.Meta.Assets[0].Result != text {
+		t.Errorf("the base %s, the file's rows %v", base, ref.F.Meta.Assets)
 	}
 }
 

@@ -34,7 +34,7 @@ func (s *Server) routesEngTabs(mux *http.ServeMux) {
 
 // tabsFor fills the tab bar with tab ("findings", "board", "overview",
 // "report", "coverage", "settings") on. Team board counts the notes with
-// something new to the user; it needs the database (not on a local clone).
+// something new to the user; it needs the database.
 func (s *Server) tabsFor(p *page, tab string) error {
 	sum, err := s.Index.Summary(p.Eng.ID)
 	if err != nil {

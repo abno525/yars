@@ -348,8 +348,7 @@ func TestToolCatalog(t *testing.T) {
 		t.Fatalf("%d of %d", len(cat), len(tools))
 	}
 	for _, td := range cat {
-		// the tool's row: its token action and where it runs, as the
-		// catalogue says
+		// the tool's row: its token action, as the catalogue says
 		row := ""
 		for _, l := range strings.Split(string(b), "\n") {
 			if strings.HasPrefix(l, "| `") && strings.Contains(l, "`"+td.Name+"`") {
@@ -357,16 +356,12 @@ func TestToolCatalog(t *testing.T) {
 				break
 			}
 		}
-		runs := "local + server"
-		if td.ServerOnly {
-			runs = "server only"
-		}
 		action := td.Action
 		if td.Also != "" {
 			action += " + " + td.Also
 		}
-		if row == "" || !strings.Contains(row, "| "+action) || !strings.Contains(row, "| "+runs+" |") {
-			t.Errorf("docs/mcp.md's row of %s (%s, %s): %q", td.Name, action, runs, row)
+		if row == "" || !strings.Contains(row, "| "+action) {
+			t.Errorf("docs/mcp.md's row of %s (%s): %q", td.Name, action, row)
 		}
 	}
 	i := -1
@@ -376,13 +371,10 @@ func TestToolCatalog(t *testing.T) {
 		}
 	}
 	u := cat[i]
-	if u.Action != "edit" || u.ServerOnly || len(u.Params) != 5 || !u.Params[0].Required || u.Params[4].Name != "base" || u.Params[4].Required || u.Params[0].Type != "string" {
+	if u.Action != "edit" || len(u.Params) != 5 || !u.Params[0].Required || u.Params[4].Name != "base" || u.Params[4].Required || u.Params[0].Type != "string" {
 		t.Fatalf("%+v", u)
 	}
 	for _, td := range cat {
-		if td.Name == "transition" && !td.ServerOnly {
-			t.Error("transition runs on the server only")
-		}
 		if td.Name == "lint_finding" && td.Params[2].Type != "boolean" {
 			t.Error("all is a boolean")
 		}
@@ -538,24 +530,6 @@ func TestMCPUnknownTemplate(t *testing.T) {
 	}
 	if out, _ := f.call(alice, "create_finding", map[string]any{"engagement": "nope", "title": "x", "template": "nope"}); message(t, out) != "not found" {
 		t.Errorf("unknown engagement: %q", out)
-	}
-}
-
-// On the server a new finding's number is the finding's: no note. On a clone
-// that could not ask the server, the note says that it may be taken.
-func TestServerCreateHasNoNote(t *testing.T) {
-	f := newFx(t)
-	args := map[string]any{"engagement": "acme", "title": "XSS"}
-	if m := object(t, "server", f.ok(alice, "create_finding", args)); m["id"] != "F-002" || m["note"] != nil {
-		t.Errorf("on the server: %v", m)
-	}
-	c := cloneOf(t, f)
-	if m := object(t, "clone", c.ok(alice, "create_finding", args)); m["id"] != "F-003" || m["note"] != "the server gave no number: another person may take this one; the push tells" {
-		t.Errorf("on a clone: %v", m)
-	}
-	c.s.Store.NumberFrom = func(string) (int, error) { return 9, nil }
-	if m := object(t, "clone", c.ok(alice, "create_finding", args)); m["id"] != "F-009" || m["note"] != nil {
-		t.Errorf("on a clone with the server's number: %v", m)
 	}
 }
 

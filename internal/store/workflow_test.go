@@ -701,8 +701,8 @@ func TestStateSurvivesRename(t *testing.T) {
 	}
 }
 
-// Without a database (a local clone used through stdio MCP) content can be
-// read and edited, but workflow and chat say where to go instead.
+// Without a database content can be read and edited, but workflow and chat are
+// refused.
 func TestNoDatabase(t *testing.T) {
 	dir := t.TempDir()
 	r, _ := gitrepo.Init(dir)
@@ -724,7 +724,7 @@ func TestNoDatabase(t *testing.T) {
 	if err := s.UpdateSection(eng, ref.Dir, "Impact", "x", "", alice); err != nil {
 		t.Fatalf("content edit: %v", err)
 	}
-	// a clone does not know which findings are copies: the push decides
+	// which findings are copies is in the database
 	if err := s.SetRetestResult(eng, ref.Dir, "fixed", uAlice); err != nil || load(t, s, ref.Dir).F.Meta.RetestResult != "fixed" {
 		t.Fatalf("retest result: %v", err)
 	}

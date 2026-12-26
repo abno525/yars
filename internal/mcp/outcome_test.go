@@ -92,7 +92,6 @@ func TestMCPRetestOutcome(t *testing.T) {
 		}
 		want(c.what, out, c.want)
 	}
-	want("a clone", cloneOf(t, f).ok(dora, "read_finding", f001()), "")
 	for _, d := range []string{toolByName["read_finding"].desc, toolByName["read_finding"].simple.desc} {
 		if !strings.Contains(d, "retest_outcome") {
 			t.Errorf("read_finding says: %s", d)

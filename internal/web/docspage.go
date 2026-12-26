@@ -31,7 +31,6 @@ type docsView struct {
 	Tools                            []mcp.ToolDoc
 	Actions                          []actionTools
 	Tokens                           int
-	User                             string
 	// Git
 	MainURL, EngURL string
 	MainAll         bool   // the account sees every engagement
@@ -155,7 +154,7 @@ func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	p.Nav = "settings" // Developers opens from the user name, so the user name is lit
 	v := &p.Docs
-	v.Page, v.Title, v.User = name, docsTabs[i].Label, p.User.Username
+	v.Page, v.Title = name, docsTabs[i].Label
 	for _, t := range docsTabs {
 		v.Tabs = append(v.Tabs, adminTab{Label: t.Label, URL: "/docs/" + t.Key, On: t.Key == name})
 	}

@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -92,46 +91,6 @@ func TestNotificationStillSilent(t *testing.T) {
 		if out := f.s.Handle(context.Background(), alice, []byte(msg)); out != nil {
 			t.Errorf("%s answered: %s", msg, out)
 		}
-	}
-}
-
-// A line over the limit is a parse error; the session goes on. A long line
-// within it (more than the reader's buffer) and CRLF ends are read whole.
-func TestStdioLongLineGoesOn(t *testing.T) {
-	f := newFx(t)
-	long := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"x":"` + strings.Repeat("x", 17<<20) + `"}}`
-	mid := `{"jsonrpc":"2.0","id":3,"method":"ping","params":{"x":"` + strings.Repeat("y", 200<<10) + `"}}`
-	in := strings.NewReader(long + "\n" + `{"jsonrpc":"2.0","id":2,"method":"ping"}` + "\r\n" + mid + "\n")
-	var out bytes.Buffer
-	if err := f.s.ServeStdio(context.Background(), alice, in, &out); err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 3 || !strings.Contains(lines[0], "longer than 16 MiB") || !strings.Contains(lines[1], `"id":2`) || !strings.Contains(lines[2], `"id":3,"result"`) {
-		t.Fatalf("stdio output:\n%.400s", out.String())
-	}
-}
-
-// failingReader gives its data, then an error mid-line.
-type failingReader struct{ data []byte }
-
-func (r *failingReader) Read(p []byte) (int, error) {
-	if len(r.data) == 0 {
-		return 0, io.ErrUnexpectedEOF
-	}
-	n := copy(p, r.data)
-	r.data = r.data[n:]
-	return n, nil
-}
-
-// A read error mid-line ends the session with the error; the cut line is
-// not answered.
-func TestStdioReadErrorMidLine(t *testing.T) {
-	f := newFx(t)
-	var out bytes.Buffer
-	err := f.s.ServeStdio(context.Background(), alice, &failingReader{[]byte(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n" + `{"jsonrpc":"2.0","id":2,"me`)}, &out)
-	if err == nil || strings.Count(out.String(), "\n") != 1 || strings.Contains(out.String(), "-32700") {
-		t.Fatalf("%v\n%s", err, out.String())
 	}
 }
 

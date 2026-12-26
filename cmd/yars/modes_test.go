@@ -123,7 +123,7 @@ func TestServerCommandsPrivateUmask(t *testing.T) {
 	for cmd, want := range map[string]bool{
 		"serve": true, "init": true, "useradd": true, "passwd": true, "role": true, "admin": true, "userdel": true,
 		"unlock": true, "2fa": true, "token": true, "users": true, "disable": true, "enable": true, "migrate": true, "backup": true, "restore": true, "seed": true, "export": true,
-		"hook pre-receive": true, "hook install": false, "mcp": false, "lint": false, "use": false, "version": false, "keygen": false,
+		"hook pre-receive": true, "lint": false, "use": false, "version": false, "keygen": false,
 	} {
 		if got := serverSide(strings.Fields(cmd)); got != want {
 			t.Errorf("serverSide(%s) = %v", cmd, got)

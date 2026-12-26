@@ -37,17 +37,17 @@ var readingTools = []tool{
 		run:    whoami},
 	{name: "get_config", readOnly: true, desc: "The team's structure: the sections and details rows of a finding, the severities, the CVSS version and standard values (any metric may have a written reason; a different value needs one), the statuses, the transition actions and the types of a withdrawal (withdraw_types).",
 		run: getConfig},
-	{name: "list_team", readOnly: true, serverOnly: true, desc: "The engagement's team: each member's username, the account's role, and engagement_role (reviewer or lead) when the member has a role on this team; the higher of the two counts in this engagement.",
+	{name: "list_team", readOnly: true, desc: "The engagement's team: each member's username, the account's role, and engagement_role (reviewer or lead) when the member has a role on this team; the higher of the two counts in this engagement.",
 		required: []param{pEng}, optional: []param{pLimit, pCursor},
 		simple: &toolText{desc: "The engagement's team: each member's username."},
 		run:    listTeam},
-	{name: "read_chat", readOnly: true, untrusted: true, serverOnly: true, desc: "The finding's whole chat, oldest first, a page at a time: threads (with replies; an AI reply is marked ai, a check run's thread has kind check) and workflow events; token is the number of the API token a row was written through." + theirNote,
+	{name: "read_chat", readOnly: true, untrusted: true, desc: "The finding's whole chat, oldest first, a page at a time: threads (with replies; an AI reply is marked ai, a check run's thread has kind check) and workflow events; token is the number of the API token a row was written through." + theirNote,
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: readChat},
 	{name: "list_history", readOnly: true, untrusted: true, desc: "The finding's versions, newest first, a page at a time: commit, time, token (the number of the API token the commit was made through), and under untrusted the author's name as the commit has it (ai: made by Fix with AI for that user), the subject and the parts that changed." + theirNote,
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: listHistory},
-	{name: "list_attachments", readOnly: true, desc: "The finding's attachments: name, size, type (image, file or evidence) and whether an earlier version (before a redaction) is still in the history. evidence is a PDF, pcap, ZIP, video or large text file the server keeps outside git: size and sha256 are the file's, and purged says whether it was deleted from the server (left out on a local clone).",
+	{name: "list_attachments", readOnly: true, desc: "The finding's attachments: name, size, type (image, file or evidence) and whether an earlier version (before a redaction) is still in the history. evidence is a PDF, pcap, ZIP, video or large text file the server keeps outside git: size and sha256 are the file's, and purged says whether it was deleted from the server.",
 		required: []param{pEng, pFinding}, optional: []param{pLimit, pCursor},
 		run: listAttachments},
 	{name: "read_template", readOnly: true, untrusted: true, desc: "One finding template's Markdown (front matter and sections) by its slug from list_templates, with its version and commit (left out when the file is not the newest version's). Pass commit for an older version." + theirNote,
@@ -205,11 +205,6 @@ func (s *Server) versionsOf(ref store.FindingRef) ([]history.Version, error) {
 		return nil, err
 	}
 	file := path.Join("findings", ref.Dir, "finding.md")
-	if s.Store.DB() == nil {
-		// a clone: its HEAD moves outside this process too (a pull, a hand
-		// commit), which the store's head does not see; read git each time
-		return history.Versions(repo, file)
-	}
 	// cached per engagement HEAD, as the history page does: paging does not
 	// start git again
 	head, err := s.Store.EngHead(ref.EngID)
@@ -284,30 +279,22 @@ func listAttachments(s *Server, ctx context.Context, u config.User, a args) (str
 		return "", err
 	}
 	type att struct {
-		Name     string `json:"name"`
-		Size     int64  `json:"size"`
-		Type     string `json:"type"` // image | file | evidence
-		Modified string `json:"modified,omitempty"`
-		// left out on a clone: the server's database knows it
-		InHistory *bool `json:"earlier_version_in_history,omitempty"`
-		// evidence only. Purged is left out on a clone: it never has the bytes
-		SHA256 string `json:"sha256,omitempty"`
-		Purged *bool  `json:"purged,omitempty"`
+		Name      string `json:"name"`
+		Size      int64  `json:"size"`
+		Type      string `json:"type"` // image | file | evidence
+		Modified  string `json:"modified,omitempty"`
+		InHistory bool   `json:"earlier_version_in_history"`
+		SHA256    string `json:"sha256,omitempty"` // evidence only, as Purged
+		Purged    *bool  `json:"purged,omitempty"`
 	}
 	out := []att{}
 	for _, x := range as {
-		y := att{Name: x.Name, Size: x.Size, Type: "file", Modified: stamp(x.ModTime), SHA256: x.SHA256}
+		y := att{Name: x.Name, Size: x.Size, Type: "file", Modified: stamp(x.ModTime), InHistory: x.HasOriginal, SHA256: x.SHA256}
 		switch {
 		case x.Evidence:
-			y.Type = "evidence"
+			y.Type, y.Purged = "evidence", &x.Purged
 		case x.Image:
 			y.Type = "image"
-		}
-		if s.Store.DB() != nil {
-			y.InHistory = &x.HasOriginal
-			if x.Evidence {
-				y.Purged = &x.Purged
-			}
 		}
 		out = append(out, y)
 	}
@@ -337,8 +324,8 @@ func readTemplate(s *Server, ctx context.Context, u config.User, a args) (string
 		}
 		v = vs[i]
 	} else if len(vs) > 0 {
-		// the file can be no version: after a merge, or changed by hand in a
-		// clone
+		// the file can be no version: after a merge, or changed by hand in the
+		// data folder
 		now, err := s.Store.TemplateAt(t.Slug, vs[0].Hash)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return "", err
@@ -395,10 +382,9 @@ func (s *Server) templateOf(ref store.FindingRef) (from *madeFrom, other string,
 
 // allowedActions are the actions of the finding's status as u could take
 // them over MCP now, with the reason transition would give, checked in its
-// order: the token, then no database (a clone), the archive, the role,
-// status and content gate, and for submit,
-// approve, sign off and complete the store's own blocks with the fast rules
-// (script and AI rules run at the transition itself). The actions are those
+// order: the token, the archive, the role, status and content gate, and for
+// submit, approve, sign off and complete the store's own blocks with the fast
+// rules (script and AI rules run at the transition itself). The actions are those
 // of the data folder's workflow (AllowedActions reads it from the config).
 // A sign-off, an approval and a completion need base.
 func (s *Server) allowedActions(ctx context.Context, u config.User, ref store.FindingRef) []workflow.Allowed {
@@ -417,8 +403,6 @@ func (s *Server) allowedActions(ctx context.Context, u config.User, ref store.Fi
 		switch need := actionIn(s.flow(), transition, args{"action": al.Action}); {
 		case hasTok && !tk.Allows(need):
 			why = "this token may not " + labelIn(s.flow(), need) // the gate's, before the tool runs
-		case s.Store.DB() == nil:
-			why = store.ErrNoDB.Error()
 		case s.Store.Archived(ref.EngID):
 			why = store.ErrArchived.Error()
 		case al.Enabled:

@@ -200,20 +200,7 @@ func TestSearchUntrusted(t *testing.T) {
 	}
 }
 
-// A clone knows no status: every finding is listed, and none can be asked for.
-func TestSearchOnClone(t *testing.T) {
-	f := searchedFx(t)
-	clone := cloneOf(t, f)
-	l := clone.search(alice, "q", "ldap", "engagement", "acme")
-	if places(l) != "acme/F-001" || l[0].Status != statusUnknown || l[0].Section != "Impact" {
-		t.Errorf("on a clone: %+v", l)
-	}
-	text, isErr := clone.call(alice, "search", map[string]any{"q": "ldap", "status": "draft"})
-	refused(t, "a status on a clone", text, isErr, "no_database", "")
-}
-
-// The copies in a retest are not searched; a clone does not know them and has
-// them, as the description says.
+// The copies in a retest are not searched, as the description says.
 func TestSearchRetest(t *testing.T) {
 	f := searchedFx(t)
 	f.status("F-001", "complete")
@@ -223,13 +210,9 @@ func TestSearchRetest(t *testing.T) {
 	// the copy starts without the words that were found
 	f.ok(dora, "update_section", map[string]any{"engagement": "rt", "finding": "F-001", "section": "Impact", "body": "Reads the LDAP directory."})
 	if got := places(f.search(dora, "q", `"ldap directory"`)); got != "acme/F-001" {
-		t.Errorf("on the server: %q", got)
+		t.Errorf("%q", got)
 	}
-	if got := places(cloneOf(t, f).search(dora, "q", `"ldap directory"`)); !strings.Contains(got, "acme/F-001") || !strings.Contains(got, "rt/F-001") {
-		t.Errorf("on a clone: %q", got)
-	}
-	desc := toolByName["search"].desc
-	if server, clone, ok := strings.Cut(desc, onClone); !ok || !strings.Contains(server, "On the server the copies in a retest are not searched.") || !strings.Contains(clone, "the copies in a retest are in the list") {
+	if desc := toolByName["search"].desc; !strings.Contains(desc, "The copies in a retest are not searched.") {
 		t.Errorf("the description: %s", desc)
 	}
 }

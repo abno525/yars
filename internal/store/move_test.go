@@ -964,16 +964,3 @@ func TestMoveTemplateNamesBack(t *testing.T) {
 		}
 	}
 }
-
-// Numbers somebody reserved there are left to them.
-func TestMoveSkipsReserved(t *testing.T) {
-	s, _, fd := newFinding(t)
-	beside(t, s)
-	ids, err := s.ReserveIDs("beta", 2, uDora)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ref := moveTo(t, s, eng, fd, "beta"); ref.F.Meta.ID != "F-003" || slices.Contains(ids, ref.F.Meta.ID) {
-		t.Errorf("%s, reserved %v", ref.F.Meta.ID, ids)
-	}
-}

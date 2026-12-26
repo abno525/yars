@@ -21,9 +21,9 @@ import (
 )
 
 // doomed is srcFixture's engagement with one of everything a deletion takes:
-// evidence, chat, a lead, an issued report, contacts, test accounts, a
-// reservation and a brand. It is archived. "other" stands beside it with a
-// finding and evidence of its own.
+// evidence, chat, a lead, an issued report, contacts, test accounts and a
+// brand. It is archived. "other" stands beside it with a finding and evidence
+// of its own.
 func doomed(t *testing.T) (*Store, string) {
 	t.Helper()
 	s, dir := srcFixture(t)

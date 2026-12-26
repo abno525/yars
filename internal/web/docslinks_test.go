@@ -72,8 +72,8 @@ func TestGuideLinks(t *testing.T) {
 		}
 	}
 	for page, want := range map[string]string{
-		"git":    `href="#reserved-numbers"`,
-		"mcp":    `href="/docs/git#cloning-and-pulling"`,
+		"git":    `href="#cloning-and-pulling"`,
+		"mcp":    `href="/docs/git#moved-findings"`,
 		"config": `href="` + guideRepo + `docs/deploy.md#logs"`,
 	} {
 		if !strings.Contains(bodies[page], want) {

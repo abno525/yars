@@ -121,16 +121,15 @@ func TestUpdateScopeAccess(t *testing.T) {
 	}
 }
 
-// update_scope works on a clone, and in the simple workflow.
-func TestUpdateScopeOnCloneAndSimple(t *testing.T) {
-	for name, f := range map[string]*fx{"clone": cloneOf(t, newFx(t)), "simple": newSimpleFx(t)} {
-		u := f.member()
-		f.ok(u, "update_scope", setScope("targets", `[{"target":"app.example"}]`))
-		if got := f.lastCommit(); got != u.Username+"|report: edit targets" {
-			t.Errorf("%s: commit %q", name, got)
-		}
-		if got := f.scopeNow().Untrusted.Targets; len(got) != 1 {
-			t.Errorf("%s: %+v", name, got)
-		}
+// update_scope works in the simple workflow.
+func TestUpdateScopeSimple(t *testing.T) {
+	f := newSimpleFx(t)
+	u := f.member()
+	f.ok(u, "update_scope", setScope("targets", `[{"target":"app.example"}]`))
+	if got := f.lastCommit(); got != u.Username+"|report: edit targets" {
+		t.Errorf("commit %q", got)
+	}
+	if got := f.scopeNow().Untrusted.Targets; len(got) != 1 {
+		t.Errorf("%+v", got)
 	}
 }

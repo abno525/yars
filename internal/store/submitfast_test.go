@@ -1,14 +1,28 @@
 package store
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/workflow"
 )
+
+// kindLinter keeps the kinds each lint asked for, and finds one violation
+// that only a slow rule gives.
+type kindLinter struct{ got *[]rules.Kind }
+
+func (l kindLinter) Lint(_ context.Context, _ *finding.Finding, k rules.Kind) []rules.Violation {
+	*l.got = append(*l.got, k)
+	if k&rules.Slow != 0 {
+		return []rules.Violation{{Rule: "a-script", Level: "error", Message: "from a script"}}
+	}
+	return nil
+}
 
 // Submit asks for the pattern and built-in rules only: what a script or an
 // AI rule would report does not hold it and is not asked for. Before, Submit

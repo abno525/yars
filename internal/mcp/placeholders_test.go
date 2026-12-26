@@ -10,13 +10,12 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// create_finding fills the template's placeholders on the server and on a
-// clone, and read_finding gives the values as other people's text.
+// create_finding fills the template's placeholders, and read_finding gives the
+// values as other people's text.
 func TestCreateFindingPlaceholders(t *testing.T) {
 	f := newFx(t)
 	addTemplate(t, f, "sqli", "SQL injection")
 	saveTpl(t, f, "sqli", "{{title}} at {{url}} on {{host}}.")
-	c := cloneOf(t, f)
 	args := func(kv ...string) map[string]any {
 		m := map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"}
 		for i := 0; i < len(kv); i += 2 {
@@ -24,26 +23,24 @@ func TestCreateFindingPlaceholders(t *testing.T) {
 		}
 		return m
 	}
-	for name, on := range map[string]*fx{"server": f, "clone": c} {
-		made := object(t, name, on.ok(alice, "create_finding", args("host", planted, "url", "https://api/x")))
-		text, isErr := on.wire(alice, "read_finding", map[string]any{"engagement": "acme", "finding": made["id"]})
-		if isErr || !strings.Contains(text, "SQLi at https://api/x on "+planted+".") {
-			t.Fatalf("%s: %s", name, text)
-		}
-		m := object(t, name, text)
-		un, _ := m["untrusted"].(map[string]any)
-		if want := map[string]any{"host": planted, "url": "https://api/x", "title": "SQLi"}; !reflect.DeepEqual(un["template_fields"], want) {
-			t.Errorf("%s: template_fields %v", name, un["template_fields"])
-		}
-		if as, _ := un["assets"].([]any); len(as) != 1 || !reflect.DeepEqual(as[0], map[string]any{"host": planted, "url": "https://api/x"}) {
-			t.Errorf("%s: assets %v", name, un["assets"])
-		}
-		if b, _ := json.Marshal(withoutUntrusted(m)); strings.Contains(string(b), planted) || strings.Contains(string(b), "template_fields") {
-			t.Errorf("%s: outside untrusted: %s", name, b)
-		}
+	made := object(t, "create", f.ok(alice, "create_finding", args("host", planted, "url", "https://api/x")))
+	text, isErr := f.wire(alice, "read_finding", map[string]any{"engagement": "acme", "finding": made["id"]})
+	if isErr || !strings.Contains(text, "SQLi at https://api/x on "+planted+".") {
+		t.Fatal(text)
+	}
+	m := object(t, "read", text)
+	un, _ := m["untrusted"].(map[string]any)
+	if want := map[string]any{"host": planted, "url": "https://api/x", "title": "SQLi"}; !reflect.DeepEqual(un["template_fields"], want) {
+		t.Errorf("template_fields %v", un["template_fields"])
+	}
+	if as, _ := un["assets"].([]any); len(as) != 1 || !reflect.DeepEqual(as[0], map[string]any{"host": planted, "url": "https://api/x"}) {
+		t.Errorf("assets %v", un["assets"])
+	}
+	if b, _ := json.Marshal(withoutUntrusted(m)); strings.Contains(string(b), planted) || strings.Contains(string(b), "template_fields") {
+		t.Errorf("outside untrusted: %s", b)
 	}
 	// one that is left holds the submit, and none are kept without a template
-	made := object(t, "create", f.ok(alice, "create_finding", args("url", "https://api/x")))
+	made = object(t, "create", f.ok(alice, "create_finding", args("url", "https://api/x")))
 	if out, isErr := f.call(alice, "transition", map[string]any{"engagement": "acme", "finding": made["id"], "action": "submit"}); !isErr || !strings.Contains(message(t, out), "fill {{host}} in Impact") {
 		t.Errorf("submit: %s", out)
 	}
@@ -76,20 +73,18 @@ func TestSimplePlaceholders(t *testing.T) {
 	f := newSimpleFx(t)
 	addTemplate(t, f, "sqli", "SQL injection")
 	saveTpl(t, f, "sqli", "On {{host}}.")
-	for name, on := range map[string]*fx{"server": f, "clone": simpleCloneOf(t, f)} {
-		m := object(t, name, on.ok(ben, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi " + name, "template": "sqli", "host": "api"}))
-		if text := on.ok(anna, "read_finding", map[string]any{"engagement": "acme", "finding": m["id"]}); !strings.Contains(text, "On api.") {
-			t.Errorf("%s: %s", name, text)
-		}
+	m := object(t, "create", f.ok(ben, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi filled", "template": "sqli", "host": "api"}))
+	if text := f.ok(anna, "read_finding", map[string]any{"engagement": "acme", "finding": m["id"]}); !strings.Contains(text, "On api.") {
+		t.Error(text)
 	}
-	m := object(t, "create", f.ok(ben, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"}))
+	m = object(t, "create", f.ok(ben, "create_finding", map[string]any{"engagement": "acme", "title": "SQLi", "template": "sqli"}))
 	if out, isErr := f.call(anna, "transition", map[string]any{"engagement": "acme", "finding": m["id"], "action": "complete"}); !isErr || !strings.Contains(message(t, out), "fill {{host}} in Impact") {
 		t.Errorf("complete: %s", out)
 	}
 }
 
-// A template can be pushed with any heading: what holds a finding, and why
-// one is not made, names it under untrusted only.
+// A template can have any heading: what holds a finding, and why one is not
+// made, names it under untrusted only.
 func TestUnfilledNamesNoForeignSection(t *testing.T) {
 	f := newFx(t)
 	addTemplate(t, f, "sqli", "SQL injection")

@@ -247,14 +247,11 @@ func TestCanEditFollowsToken(t *testing.T) {
 	}
 }
 
-// Without a reason on a clone or an archived engagement the real refusal
-// comes first (as allowed_actions lists it), not "a reason is required".
+// Without a reason on an archived engagement the real refusal comes first (as
+// allowed_actions lists it), not "a reason is required".
 func TestTransitionNoReasonRealRefusalFirst(t *testing.T) {
 	a := map[string]any{"engagement": "acme", "finding": "F-001", "action": "withdraw"}
 	f := newFx(t)
-	if text, _ := cloneOf(t, f).call(alice, "transition", a); object(t, "clone", text)["code"] != "no_database" {
-		t.Errorf("clone: %s", text)
-	}
 	f.s.Store.Archive("acme", dora)
 	if text, _ := f.call(alice, "transition", a); object(t, "archived", text)["code"] != "archived" {
 		t.Errorf("archived: %s", text)
@@ -298,39 +295,5 @@ func TestNewToolsRespectScopes(t *testing.T) {
 		if text, isErr := f.callTok(alice, read, tool, args); isErr {
 			t.Errorf("%s with a read token: %s", tool, text)
 		}
-	}
-}
-
-// On a clone (stdio, no database) every tool marked serverOnly says so, before
-// it looks at what an argument says or at the role.
-func TestServerOnlyToolsOnClone(t *testing.T) {
-	clone := cloneOf(t, newFx(t))
-	n := 0
-	for _, tl := range tools {
-		if !tl.serverOnly {
-			continue
-		}
-		n++
-		args := map[string]any{}
-		for _, p := range tl.required {
-			args[p.name] = "x"
-		}
-		args["engagement"] = "acme" // the team is asked first
-		for _, u := range []config.User{alice, dora} {
-			text, isErr := clone.call(u, tl.name, args)
-			if m := object(t, tl.name, text); !isErr || m["code"] != "no_database" {
-				t.Errorf("%s on a clone as %s: %s", tl.name, u.Username, text)
-			}
-		}
-		if tl.keyed { // the key is not what stands in the way
-			args["idempotency_key"] = "k1"
-			text, _ := clone.call(alice, tl.name, args)
-			if m := object(t, tl.name, text); m["code"] != "no_database" || strings.Contains(m["message"].(string), "idempotency") {
-				t.Errorf("%s on a clone with a key: %s", tl.name, text)
-			}
-		}
-	}
-	if n == 0 {
-		t.Error("no tool is marked serverOnly")
 	}
 }

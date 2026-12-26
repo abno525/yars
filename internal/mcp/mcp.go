@@ -1,12 +1,10 @@
 // Package mcp exposes YARS to AI assistants over the Model Context Protocol
-// (JSON-RPC 2.0: initialize, ping, tools/list, tools/call), via stdio for a
-// local clone and HTTP with per-user tokens on the server. Every tool acts
-// as a config.User through the store, so all web permission and workflow
-// rules apply unchanged.
+// (JSON-RPC 2.0: initialize, ping, tools/list, tools/call), over HTTP with
+// per-user tokens. Every tool acts as a config.User through the store, so all
+// web permission and workflow rules apply unchanged.
 package mcp
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -14,7 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"maps"
 	"slices"
@@ -38,8 +35,7 @@ type Server struct {
 	Index *index.Index
 	Rules *rules.Engine // optional
 	Cfg   config.Config // the startup config; conf() is the current one
-	// Users lists the accounts, for the roles list_team gives (nil in stdio
-	// mode: a clone has none).
+	// Users lists the accounts, for the roles list_team gives.
 	Users func() []config.User
 	// Version is the build's, as initialize names it ("" says dev).
 	Version string
@@ -48,9 +44,7 @@ type Server struct {
 	// LintWait is how long lint_finding all=true waits for its check run
 	// before it answers the run's state instead (0: lintWait).
 	LintWait time.Duration
-	// Exports makes and sends reports (nil: the export tools need the
-	// server, as on a clone).
-	Exports Exports
+	Exports  Exports // makes and sends reports
 
 	histOnce sync.Once
 	hist     *history.Cache // list_history and diff_finding, per engagement HEAD
@@ -333,16 +327,12 @@ func argsHash(tool string, a args) (string, error) {
 // a retry with the same tool and arguments gets that answer, replay set,
 // without running again. The key with another call is invalid; while the
 // first call runs, busy. A refused call keeps nothing, so its retry runs.
-// Keys are the token's and the server's: over stdio (no database) and
-// without a token none is taken.
+// Keys are the token's: without a token none is taken.
 func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key string) (text string, replay bool, err error) {
 	if !validKey(key) {
 		return "", false, refuse("invalid", "idempotency_key must be 1 to 128 printable ASCII characters, without spaces")
 	}
 	d := s.Store.DB()
-	if d == nil {
-		return "", false, refuse("no_database", "idempotency keys are kept on the YARS server; use its /mcp endpoint, or leave idempotency_key out")
-	}
 	tk, ok := tokenFrom(ctx)
 	if !ok || tk.ID <= 0 {
 		return "", false, refuse("invalid", "idempotency keys are kept per token; call over HTTP with a token, or leave idempotency_key out")
@@ -382,9 +372,6 @@ func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key st
 // token's number. Never an argument's text. Best effort, as the other audit
 // rows: a failure is logged and the write stands.
 func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answer string) {
-	if s.Store.DB() == nil {
-		return
-	}
 	target, eng, fid, lead := "", a.str("engagement"), a.str("finding"), a.str("lead")
 	switch t.name {
 	case "create_finding", "create_lead", "make_finding":
@@ -418,8 +405,8 @@ func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answe
 }
 
 // gate checks a tool call before it runs: the API token's scope and
-// engagements (over HTTP), that u is on the engagement's team, and that a
-// serverOnly tool has the server's database. It returns the refusal, or nil.
+// engagements, and that u is on the engagement's team. It returns the refusal,
+// or nil.
 func (s *Server) gate(ctx context.Context, u config.User, t tool, a args) error {
 	eng := a.str("engagement")
 	if tk, ok := tokenFrom(ctx); ok {
@@ -440,63 +427,5 @@ func (s *Server) gate(ctx context.Context, u config.User, t tool, a args) error 
 			return refuse("not_found", "not found") // as for an engagement that doesn't exist
 		}
 	}
-	if t.serverOnly && s.Store.DB() == nil {
-		return store.ErrNoDB
-	}
 	return nil
-}
-
-// maxLine is the longest stdio message read; a longer one is a parse error
-// and the session goes on. It holds an add_attachment call of the largest
-// file (maxUpload), as any call: stdio is the user's own process.
-const maxLine = 16 << 20
-
-// ServeStdio reads newline-delimited JSON-RPC messages until EOF.
-func (s *Server) ServeStdio(ctx context.Context, u config.User, in io.Reader, out io.Writer) error {
-	r := bufio.NewReaderSize(in, 64<<10)
-	w := bufio.NewWriter(out)
-	for {
-		line, tooLong, err := readLine(r)
-		if err != nil && err != io.EOF {
-			return err // a line cut short by the error is not answered
-		}
-		var resp []byte
-		switch {
-		case tooLong:
-			resp = reply(nil, nil, &rpcErr{-32700, "parse error: the message is longer than 16 MiB"})
-		case len(bytes.TrimSpace(line)) > 0:
-			resp = s.Handle(ctx, u, line)
-		}
-		if resp != nil {
-			w.Write(resp)
-			w.WriteByte('\n')
-			if err := w.Flush(); err != nil {
-				return err
-			}
-		}
-		if err == io.EOF {
-			return nil
-		}
-	}
-}
-
-// readLine reads one line without its line break (LF or CRLF); a line whose
-// text is over maxLine is read to its end and dropped (tooLong).
-func readLine(r *bufio.Reader) (line []byte, tooLong bool, err error) {
-	for {
-		chunk, err := r.ReadSlice('\n')
-		if !tooLong && len(line)+len(chunk) <= maxLine+2 {
-			line = append(line, chunk...)
-		} else {
-			tooLong, line = true, nil
-		}
-		if err == bufio.ErrBufferFull {
-			continue
-		}
-		line = bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
-		if len(line) > maxLine {
-			tooLong, line = true, nil
-		}
-		return line, tooLong, err
-	}
 }
