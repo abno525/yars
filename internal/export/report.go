@@ -136,12 +136,13 @@ func (in Input) testersLine() string {
 // this report, 1 to N; severity colour, CVSS), details and sections, then the
 // test coverage and the appendices. A mark (rp-newpage) starts a page: the
 // chapter of the findings, with the first of them, each later finding, the test
-// coverage and each appendix. The PDF and the Word report are made from it
-// (their Lua filters turn the marked parts into LaTeX and OpenXML), and Preview
-// shows its parts as pages. Every value is escaped and finding Markdown has no
-// raw HTML.
+// coverage and each appendix. When the brand has no page per finding, another
+// mark (rp-gap) stands before the later ones. The PDF and the Word report are
+// made from it (their Lua filters turn the marked parts into LaTeX and OpenXML),
+// and Preview shows its parts as pages. Every value is escaped and finding
+// Markdown has no raw HTML.
 func Report(in Input) string {
-	const newPage = `<div class="rp-newpage"></div>` + "\n"
+	const newPage, gap = `<div class="rp-newpage"></div>` + "\n", `<div class="rp-gap"></div>` + "\n"
 	var b strings.Builder
 	in.cover(&b, false)
 	in.front(&b)
@@ -150,7 +151,11 @@ func Report(in Input) string {
 		in.findingsHead(&b)
 	}
 	for i, f := range list {
-		b.WriteString(newPage)
+		if i == 0 || in.Brand.OwnPages() {
+			b.WriteString(newPage)
+		} else {
+			b.WriteString(gap)
+		}
 		if i == 0 {
 			in.findingsHead(&b)
 		}

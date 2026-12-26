@@ -176,6 +176,40 @@ func TestPDFHighParts(t *testing.T) {
 	}
 }
 
+// When the findings follow each other, one can end anywhere on a page. The next
+// one's head stands on the page its text begins on.
+func TestPDFHeadStaysWithItsText(t *testing.T) {
+	in := input(t)
+	in.Brand.PagePerFinding = new(bool)
+	in.Findings = nil
+	for i := range 40 {
+		n := strconv.Itoa(100 + i)
+		in.Findings = append(in.Findings, mk(t, "F-"+n, "Title"+n, "low", "complete",
+			map[string]string{"Impact": "Begin" + n + ".\n" + strings.Repeat("\nOne more line.\n", 1+i*7%19)}))
+	}
+	pages := strings.Split(pdfText(t, Report(in)), "\f")
+	most := 0
+	for i := range in.Findings {
+		n := strconv.Itoa(100 + i)
+		var on []string
+		for p, text := range pages {
+			if strings.Contains(text, "Begin"+n) {
+				on = append(on, strconv.Itoa(p+1))
+				if !strings.Contains(text, "Title"+n) {
+					t.Errorf("finding %s begins on page %d, without its head", n, p+1)
+				}
+				most = max(most, strings.Count(text, "Title"))
+			}
+		}
+		if len(on) != 1 {
+			t.Errorf("finding %s begins on the pages %v", n, on)
+		}
+	}
+	if most < 2 {
+		t.Error("no page has two findings")
+	}
+}
+
 // More assets than a page holds go on over the next pages, with a result and
 // without: none is cut at the foot of one.
 func TestPDFManyAssets(t *testing.T) {

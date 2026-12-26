@@ -140,6 +140,7 @@ local blocks = {
     if div.classes:includes('rp-cover') then return cover(div) end
     if div.classes:includes('rp-fhead') then return fhead(div) end
     if div.classes:includes('rp-newpage') then return raw('\\clearpage') end
+    if div.classes:includes('rp-gap') then return raw('\\yarsgap') end
   end,
   -- section names inside findings: small muted capitals, not in contents
   Header = function(h)

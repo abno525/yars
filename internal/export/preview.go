@@ -13,9 +13,10 @@ import (
 // the same HTML (style.css has the measures of the PDF's template). The cover
 // is a page, the contents and the first chapters are one, and so is each finding,
 // the first under its chapter's heading, the test coverage and each appendix.
-// All but the cover have the PDF's running head and foot. A page is as long as
-// what it holds: only the PDF breaks it, so the contents and the foot have no
-// page numbers.
+// All findings are one page when the brand has no page for each. All but the
+// cover have the PDF's running head and foot. A page is as long as what it
+// holds: only the PDF breaks it, so the contents and the foot have no page
+// numbers.
 func Preview(in Input) string {
 	in.preview = true
 	var b strings.Builder
@@ -48,12 +49,21 @@ func Preview(in Input) string {
 			in.findingsHead(b)
 		}
 	})
-	for i, f := range list {
+	write := func(b *strings.Builder, i int) {
+		if i == 0 {
+			in.findingsHead(b)
+		}
+		in.finding(b, i+1, list[i])
+	}
+	if in.Brand.OwnPages() {
+		for i := range list {
+			page(func(b *strings.Builder) { write(b, i) })
+		}
+	} else if len(list) > 0 {
 		page(func(b *strings.Builder) {
-			if i == 0 {
-				in.findingsHead(b)
+			for i := range list {
+				write(b, i)
 			}
-			in.finding(b, i+1, f)
 		})
 	}
 	if in.covered() {

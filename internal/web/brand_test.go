@@ -210,7 +210,7 @@ const brandsPath = "/e/acme/export/brands"
 // brandFields is the brand editor's form for the brand acme; more are keys
 // and values that differ.
 func brandFields(more ...string) map[string]string {
-	f := map[string]string{"id": "acme", "name": "ACME Security", "cover": "#102A43", "accent": "#F2C230", "classification": "ACME RESTRICTED"}
+	f := map[string]string{"id": "acme", "name": "ACME Security", "cover": "#102A43", "accent": "#F2C230", "classification": "ACME RESTRICTED", "page_per_finding": "1"}
 	for i := 0; i+1 < len(more); i += 2 {
 		f[more[i]] = more[i+1]
 	}
@@ -862,6 +862,36 @@ func TestBrandLanguageForm(t *testing.T) {
 	if rec := sendBrand(t, e, "ben", brandFields("new", "1", "language", "de"), nil); rec.Code != http.StatusSeeOther || !strings.HasSuffix(e.brandOnDisk(t, "acme.yaml"), "language: de\n") {
 		t.Errorf("the simple workflow: %d", rec.Code)
 	}
+}
+
+// The brand editor's Page per finding is ticked for a new brand. A save without
+// the tick writes the key, one with it writes none, and a refused save keeps
+// what was picked.
+func TestBrandPagePerFinding(t *testing.T) {
+	e := setup(t)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	const on, off = `<label class="chk"><input type="checkbox" name="page_per_finding" value="1" checked>Page per finding</label>`,
+		`<label class="chk"><input type="checkbox" name="page_per_finding" value="1">Page per finding</label>`
+	wantAll(t, "a new brand", brandsPage(t, e, ""), on)
+	const key = "page_per_finding: false\n"
+	save := func(what, tick, box string, keyed bool, more ...string) {
+		t.Helper()
+		if rec := sendBrand(t, e, "dora", brandFields(append(more, "page_per_finding", tick)...), nil); rec.Code != http.StatusSeeOther {
+			t.Fatalf("%s: %d %q", what, rec.Code, brandError(rec.Body.String()))
+		}
+		if got := e.brandOnDisk(t, "acme.yaml"); strings.Contains(got, key) != keyed || strings.Contains(got, "page_per_finding") != keyed {
+			t.Errorf("%s: the file\n%s", what, got)
+		}
+		wantAll(t, what, brandsPage(t, e, "?edit=acme"), box)
+	}
+	save("without the tick", "", off, true, "new", "1")
+	base := func() string { return valueOf(brandsPage(t, e, "?edit=acme"), "base") }
+	rec := sendBrand(t, e, "dora", brandFields("base", base(), "page_per_finding", "", "cover", "navy"), nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("a wrong colour: %d", rec.Code)
+	}
+	wantAll(t, "a refused save", rec.Body.String(), off)
+	save("with the tick", "1", on, false, "base", base())
 }
 
 // A brand whose language is gone can still be edited and deleted: that is how it

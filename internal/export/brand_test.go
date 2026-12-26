@@ -73,12 +73,17 @@ func TestParseBrand(t *testing.T) {
 		// the language's file is not opened; what is the default is not kept
 		{yaml("A", c, a, "language: pt-br\ndate_format: DD.MM.YYYY\n"), Brand{ID: "acme", Name: "A", Cover: "#102A43", Accent: "#F2C230", Language: "pt-br", DateFormat: "DD.MM.YYYY"}},
 		{yaml("A", c, a, "language: no\ndate_format: \"\"\n"), Brand{ID: "acme", Name: "A", Cover: "#102A43", Accent: "#F2C230", Language: "no"}},
-		{yaml("A", c, a, "language: en\ndate_format: YYYY-MM-DD\n"), Brand{ID: "acme", Name: "A", Cover: "#102A43", Accent: "#F2C230"}},
+		{yaml("A", c, a, "language: en\ndate_format: YYYY-MM-DD\npage_per_finding: true\n"), Brand{ID: "acme", Name: "A", Cover: "#102A43", Accent: "#F2C230"}},
+		{yaml("A", c, a, "page_per_finding:\n"), Brand{ID: "acme", Name: "A", Cover: "#102A43", Accent: "#F2C230"}},
+		{yaml("A", c, a, "page_per_finding: false\n"), Brand{ID: "acme", Name: "A", Cover: "#102A43", Accent: "#F2C230", PagePerFinding: new(bool)}},
 	} {
 		got, err := ParseBrand("acme.yaml", []byte(g.body))
 		if err != nil || got.ID != g.want.ID || got.Name != g.want.Name || got.Cover != g.want.Cover || got.Accent != g.want.Accent || got.Classification != g.want.Classification ||
 			got.Language != g.want.Language || got.DateFormat != g.want.DateFormat || got.Logo != nil || got.Words != nil {
 			t.Errorf("%q:\n got %+v %v\nwant %+v", g.body, got, err, g.want)
+		}
+		if own := g.want.PagePerFinding == nil; got.OwnPages() != own || (got.PagePerFinding == nil) != own {
+			t.Errorf("%q: a page for each finding: %v, the key: %v", g.body, got.OwnPages(), got.PagePerFinding)
 		}
 	}
 
@@ -114,6 +119,7 @@ func TestParseBrand(t *testing.T) {
 		{"acme.yaml", yaml("A", c, a, "language: DE\n"), "language: a code like de or pt-br"},
 		{"acme.yaml", yaml("A", c, a, "language: ../de\n"), "language: a code like de or pt-br"},
 		{"acme.yaml", yaml("A", c, a, "date_format: D.M.YYYY\n"), "date_format: one of YYYY-MM-DD, DD.MM.YYYY, DD/MM/YYYY, MM/DD/YYYY"},
+		{"acme.yaml", yaml("A", c, a, "page_per_finding: maybe\n"), "yaml: unmarshal errors:\n  line 4: cannot unmarshal"},
 	} {
 		if got, err := ParseBrand(b.file, []byte(b.body)); err == nil || !strings.HasPrefix(err.Error(), b.want) {
 			t.Errorf("%s %q:\n got %+v %v\nwant %s", b.file, b.body, got, err, b.want)
