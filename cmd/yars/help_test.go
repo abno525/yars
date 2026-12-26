@@ -15,7 +15,7 @@ import (
 // commandNames are the commands of the dispatch (run). The usage text names
 // each, and none of them is answered as unknown.
 var commandNames = []string{"version", "help", "init", "use", "serve", "status", "users", "useradd", "admin", "disable", "enable", "passwd", "role",
-	"userdel", "unlock", "2fa", "token", "migrate", "backup", "restore", "lint", "hook", "export", "seed", "check", "keygen"}
+	"userdel", "unlock", "2fa", "token", "migrate", "backup", "restore", "lint", "export", "seed", "check", "keygen"}
 
 // keepUmask gives the process its umask back when the test ends: run sets
 // the private one for a server-side command and, as main, never undoes it.
@@ -143,7 +143,6 @@ func TestEveryCommandHelpFlag(t *testing.T) {
 	usage := map[string]string{
 		"use":     "usage: yars use [<dir>]\n",
 		"version": "usage: yars version\n",
-		"hook":    hookUsage + "\n",
 	}
 	for _, line := range lines {
 		for _, h := range []string{"-h", "--help"} {
@@ -193,9 +192,6 @@ func TestTokenHelpMakesNoDatabase(t *testing.T) {
 func TestEveryNamedCommandIsDispatched(t *testing.T) {
 	unchanged := nowhere(t)
 	for _, name := range commandNames {
-		if name == "hook" { // reads a push from stdin
-			continue
-		}
 		var out, errOut bytes.Buffer
 		run([]string{name, "--zq-no-such-flag"}, strings.NewReader(""), &out, &errOut)
 		if strings.Contains(errOut.String(), "unknown command") {

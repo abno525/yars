@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
@@ -46,7 +45,7 @@ func wideEntries(t *testing.T, dir string, skipGit bool) []string {
 }
 
 // fillData sets up a data folder as a server does: init, an engagement, a
-// finding, a rule script, the git endpoint's hooks.
+// finding, a rule script.
 func fillData(t *testing.T, dir string) {
 	t.Helper()
 	if err := cmdInit([]string{dir}); err != nil {
@@ -68,11 +67,6 @@ func fillData(t *testing.T, dir string) {
 	if err := st.EditSettings("rule", a, func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
 		return []store.SettingsFile{{Path: ".yars/rules/x.sh", Data: []byte("#!/bin/sh\n"), Exec: true}}, nil
 	}, nil); err != nil {
-		t.Fatal(err)
-	}
-	au := auth.New(d)
-	gs := gitServer(r, au, auth.NewTokens(d), st, "/usr/bin/yars", func(string) {})
-	if err := gs.Setup(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -123,7 +117,7 @@ func TestServerCommandsPrivateUmask(t *testing.T) {
 	for cmd, want := range map[string]bool{
 		"serve": true, "init": true, "useradd": true, "passwd": true, "role": true, "admin": true, "userdel": true,
 		"unlock": true, "2fa": true, "token": true, "users": true, "disable": true, "enable": true, "migrate": true, "backup": true, "restore": true, "seed": true, "export": true,
-		"hook pre-receive": true, "lint": false, "use": false, "version": false, "keygen": false,
+		"lint": false, "use": false, "version": false, "keygen": false,
 	} {
 		if got := serverSide(strings.Fields(cmd)); got != want {
 			t.Errorf("serverSide(%s) = %v", cmd, got)

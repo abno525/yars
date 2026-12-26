@@ -79,41 +79,6 @@ func unzipTo(t *testing.T, zipPath, dir string) {
 	}
 }
 
-// A data folder from before 1.1 has no word on what clones show: its
-// accounts fetch what they did, or an upgrade would stop everybody's pull.
-func TestUpgradeKeepsMainClones(t *testing.T) {
-	dir := t.TempDir()
-	unzipTo(t, filepath.Join("testdata", "m11-data.zip"), dir)
-	r, err := gitrepo.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, d, st, err := startData(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	if v, err := d.Setting(db.HideEngagementsKey); v != "" || err != nil {
-		t.Fatalf("the setting after the upgrade: %q %v", v, err)
-	}
-	srv := httptest.NewServer(gitServer(r, auth.New(d), auth.NewTokens(d), st, "yars", func(string) {}).Handler())
-	defer srv.Close()
-	fetched := func() string {
-		return testgit.Run(t, dir, "ls-remote", strings.Replace(srv.URL, "http://", "http://pete:upgrade-test-2@", 1)+"/git/yars", "refs/heads/main")
-	}
-	head := testgit.Run(t, dir, "rev-parse", "HEAD")
-	if out := fetched(); !strings.Contains(out, head+"\t") {
-		t.Fatalf("pete fetches %q, the main repository is at %s", out, head)
-	}
-	// until an admin switches it
-	if err := d.SetSetting(db.HideEngagementsKey, "on"); err != nil {
-		t.Fatal(err)
-	}
-	if out := fetched(); strings.Contains(out, head) || !strings.Contains(out, "refs/heads/main") {
-		t.Fatalf("pete fetches %q with the engagements of others hidden, the main repository is at %s", out, head)
-	}
-}
-
 // After an upgrade an admin who is no director goes on seeing every engagement,
 // until an admin switches it.
 func TestUpgradeKeepsAdminSight(t *testing.T) {
@@ -153,10 +118,10 @@ func TestUpgradeRequiresNoTwoFactor(t *testing.T) {
 	}
 	defer d.Close()
 	au := auth.New(d)
-	srv := httptest.NewServer(gitServer(r, au, auth.NewTokens(d), st, "yars", func(string) {}).Handler())
+	srv := httptest.NewServer(gitServer(r, au, auth.NewTokens(d), st).Handler())
 	defer srv.Close()
 	status := func(user, pw string) int {
-		req, _ := http.NewRequest("GET", srv.URL+"/git/yars/info/refs?service=git-upload-pack", nil)
+		req, _ := http.NewRequest("GET", srv.URL+"/git/e/acme/info/refs?service=git-upload-pack", nil)
 		req.SetBasicAuth(user, pw)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -189,12 +154,17 @@ func TestUpgradeRequiresNoTwoFactor(t *testing.T) {
 // steps as yars serve: the database migrates from M11's schema (1), keeping
 // a snapshot; the director stays an admin and the M11 accounts join their
 // engagement's team; the server files are ignored and the engagement pointer
-// follows its repository, leaving both trees clean; the git server sets up;
-// the findings list with their titles, both accounts log in, and the
-// website answers.
+// follows its repository, leaving both trees clean; the hooks and the clone
+// views of a server that took pushes are gone; the findings list with their
+// titles, both accounts log in, and the website answers.
 func TestUpgradeFromM11Data(t *testing.T) {
 	dir := t.TempDir()
 	unzipTo(t, filepath.Join("testdata", "m11-data.zip"), dir)
+	old := []string{filepath.Join(dir, ".git", "hooks", "pre-receive"), filepath.Join(dir, "engagements", "acme", ".git", "hooks", "pre-receive"),
+		filepath.Join(dir, ".yars", "views", strings.Repeat("0a", 16), "config")}
+	for _, p := range old {
+		write(t, p, "#!/bin/sh\nexec '/usr/bin/yars' hook pre-receive --data '/srv/yars'\n")
+	}
 	r, err := gitrepo.Open(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -204,6 +174,11 @@ func TestUpgradeFromM11Data(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Close()
+	for _, p := range old {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s is there after the start: %v", p, err)
+		}
+	}
 	snap := filepath.Join(dir, ".yars", "yars.db.before-v1")
 	if v, err := db.SchemaOf(snap); err != nil || v != 1 {
 		t.Fatalf("the snapshot of the M11 database: schema %d (%v)", v, err)
@@ -227,9 +202,6 @@ func TestUpgradeFromM11Data(t *testing.T) {
 		t.Fatalf("the secret key is not ignored: %q", out)
 	}
 	au := auth.New(d)
-	if err := gitServer(r, au, auth.NewTokens(d), st, "yars", func(string) {}).Setup(); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := secret.Open(dir); err != nil {
 		t.Fatal(err)
 	}

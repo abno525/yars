@@ -136,19 +136,6 @@
     </div>
   </div>
 </form>
-{{if not simple}}
-<form class="panel sys" id="clones" method="post" action="/admin/system/clones">
-  <div class="panelhead">
-    <h2>Git</h2>
-    <div class="actions"><button class="btn save sm w96">Save</button></div>
-  </div>
-  <div class="pbody flush">
-    <div class="sfields">
-      <div class="sfield"><span class="sl">Other engagements in clones</span><span class="sfc"><span class="seg n2" role="radiogroup" aria-label="Other engagements in clones">{{range .Clones}}<label><input type="radio" name="clones" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</span></span></div>
-    </div>
-  </div>
-</form>
-{{end}}
 <section class="panel sys">
   <div class="panelhead">
     <h2>Operations</h2>

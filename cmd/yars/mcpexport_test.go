@@ -16,7 +16,7 @@ import (
 // can go, and what the website refuses is refused in the same words.
 func TestServeMCPExports(t *testing.T) {
 	lg, _ := logs.NewRecorder()
-	s := serveLogged(t, lg, "yars", "zqmcpexport7f3kq")
+	s := serveLogged(t, lg, "zqmcpexport7f3kq")
 	if _, err := s.st.CreateFinding("acme", "SQL injection", gitrepo.Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
 		t.Fatal(err)
 	}

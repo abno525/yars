@@ -1349,7 +1349,7 @@ func TestServeStartLine(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer d.Close()
-		srv, err := serverParts(r, cfg, d, st, nil, "yars", true, "")
+		srv, err := serverParts(r, cfg, d, st, nil, true, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1442,28 +1442,6 @@ func TestServeRefusesOtherEnvNames(t *testing.T) {
 	d.Close()
 	if cfg.AI.APIKeyEnv != "YARS_OPENAI_API_KEY" {
 		t.Fatalf("config %+v", cfg.AI)
-	}
-}
-
-// The push hook gets no AI key: AI rules do not run on a push.
-func TestHookEnvHasNoAIKey(t *testing.T) {
-	dir := t.TempDir()
-	if err := initData(dir); err != nil {
-		t.Fatal(err)
-	}
-	r, err := gitrepo.Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := openDB(t, dir)
-	cfg := config.Default()
-	cfg.AI.APIKeyEnv = "YARS_AI_KEY"
-	t.Setenv("YARS_AI_KEY", "sk-secret")
-	st := store.New(r, cfg, d)
-	au := auth.New(d)
-	gs := gitServer(r, au, auth.NewTokens(d), st, "yars", func(string) {})
-	if len(gs.InheritEnv) != 0 {
-		t.Fatalf("the hook inherits %v", gs.InheritEnv)
 	}
 }
 

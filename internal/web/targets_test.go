@@ -297,13 +297,13 @@ func TestTargetsBrokenFile(t *testing.T) {
 	}
 	wantAll(t, "the rest of the tab", b, "<h2>Methodology</h2>", "<h2>Order of findings</h2>")
 
-	if rec := e.do(t, "alice", "GET", targetsIn+"/edit", nil, nil); rec.Code != http.StatusUnprocessableEntity || strings.TrimSpace(rec.Body.String()) != words+"; change it with git" {
+	if rec := e.do(t, "alice", "GET", targetsIn+"/edit", nil, nil); rec.Code != http.StatusUnprocessableEntity || strings.TrimSpace(rec.Body.String()) != words+"; change it on the server" {
 		t.Errorf("edit: %d %s", rec.Code, rec.Body.String())
 	}
 	for _, op := range []string{"", "add"} {
 		f := targetsForm1(store.TargetsHash(nil), "b.example", "")
 		f.Set("op", op)
-		if b := e.postTargets(t, "alice", targetsIn, f, http.StatusUnprocessableEntity); strings.TrimSpace(b) != words+"; change it with git" {
+		if b := e.postTargets(t, "alice", targetsIn, f, http.StatusUnprocessableEntity); strings.TrimSpace(b) != words+"; change it on the server" {
 			t.Errorf("op %q: %s", op, b)
 		}
 	}

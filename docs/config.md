@@ -1,6 +1,6 @@
 # Config
 
-`.yars/config.yaml` in the main repository; admins change it under **Admin › Structure**, or by push. Some admins have no push: one who is no director, sees only their own engagements and has a clone that hides the others ([git.md](git.md#settings-of-an-admin-with-such-a-clone)). A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
+The settings are in `.yars/config.yaml` in the data folder. Admins change most of them under **Admin › Structure**, **AI** and **Rules**. The others are changed [in the file on the server](git.md#changing-a-file-on-the-server): `base_url`, `smtp`, `attachments` and `log`. A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
 
 | Key | Type | Default | Rule |
 |---|---|---|---|
@@ -29,7 +29,7 @@
 | `log.level` | string | info | `debug`, `info`, `warn` or `error`; read at the start |
 | `log.format` | string | text | `text` or `json`; read at the start |
 
-A change of `cvss.version` changes no finding: each keeps its vector, score and severity until somebody edits it. A finding without a vector gets one of the new version. When you change it in the file, take the metrics that the new version does not have out of `cvss.standard`: a push that leaves one is refused.
+A change of `cvss.version` changes no finding: each keeps its vector, score and severity until somebody edits it. A finding without a vector gets one of the new version. When you change it in the file, take the metrics that the new version does not have out of `cvss.standard`: a file that has one is refused.
 
 ## Example
 
@@ -79,11 +79,7 @@ Notification email needs `smtp.host`, `smtp.from` and `base_url`. Without one of
 
 ## A file that is refused
 
-A file with an unknown key or a value that is not valid is refused in three places: on Admin › Structure, on a push, and at the start. `yars serve` then does not start and names the key. A server that does not start takes no push. To fix it:
-
-1. Correct the key or the value in `.yars/config.yaml` in the data folder.
-2. Commit it there as the service account: `git -C /srv/yars commit .yars/config.yaml -m config`. An edit that is not committed is undone at the next start.
-3. Start the service.
+A file with an unknown key or a value that is not valid is refused on Admin › Structure and at the start. `yars serve` then does not start and names the key. Correct the key or the value in `.yars/config.yaml` in the data folder, commit it and start the service ([git.md](git.md#changing-a-file-on-the-server)).
 
 A file that loaded before an upgrade can be refused after it: an unknown key was ignored before, and `smtp.host`, `smtp.port` and `smtp.from` were not checked.
 
@@ -91,18 +87,17 @@ A file that loaded before an upgrade can be refused after it: an unknown key was
 
 `ai.api_key_env` and `smtp.password_env` name a variable of the server's environment. The name must start with `YARS_`, followed by capital letters, digits or underscores. The value is sent to `ai.base_url` or `smtp.host`, so no other variable of the server can be named.
 
-A file that names another variable is refused: on Admin › Structure, on a push, and at the start. `yars serve` then does not start and says which key to change. To fix a server that does not start:
+A file that names another variable is refused on Admin › Structure and at the start. `yars serve` then does not start and says which key to change. To fix a server that does not start:
 
 1. Rename the variable where the service gets its environment (`/etc/yars/env`), for example `OPENAI_API_KEY` to `YARS_OPENAI_API_KEY`.
-2. Set the new name in `.yars/config.yaml` in the data folder.
-3. Commit it there as the service account: `git -C /srv/yars commit .yars/config.yaml -m config`. An edit that is not committed is undone at the next start.
-4. Start the service.
+2. Set the new name in `.yars/config.yaml` in the data folder, and commit it ([git.md](git.md#changing-a-file-on-the-server)).
+3. Start the service.
 
 ## Log
 
 `yars serve` writes its log to stderr, one line for each thing that happened. `log.format: text` writes `time=… level=… msg=… key=value …`. `log.format: json` writes one JSON object a line. `log.level` is the lowest level written. `yars serve --log-level debug` goes over the file's level for one start.
 
-Both keys are read when the server starts. A file saved or pushed later changes neither until the next start. A word that is no level or no format is refused: on Admin › Structure, on a push, and at the start. `yars serve` then does not start and names the key.
+Both keys are read when the server starts. A file saved later changes neither until the next start. A word that is no level or no format is refused on Admin › Structure and at the start. `yars serve` then does not start and names the key.
 
 Admin › System can set `debug` for 15 minutes without a restart. After that the level is the one of the start again.
 
@@ -112,7 +107,7 @@ How to read the log, its fields and what a line never holds: [deploy.md](deploy.
 
 ## Workflow
 
-`yars init --simple` writes `workflow: simple` at the top of the file: findings go draft → complete → reported, with no roles, reviewers or sign-off. The standard workflow (`yars init`) writes no key. Init also records the workflow in the database, and it stays as init set it: `yars serve` does not start when the file says another one ("config.yaml says workflow standard but this data folder was set up with simple (yars init); put workflow: simple back"), a push that changes the key is refused ([git.md](git.md)), and a running server keeps its workflow whatever a saved file says. A data folder whose database is missing (`yars.db` deleted, or the folder copied without it) gets a new, empty one, which takes the workflow the file names. A folder with a git remote is taken for a clone instead, and is refused ([deploy.md](deploy.md)).
+`yars init --simple` writes `workflow: simple` at the top of the file: findings go draft → complete → reported, with no roles, reviewers or sign-off. The standard workflow (`yars init`) writes no key. Init also records the workflow in the database, and it stays as init set it: `yars serve` does not start when the file says another one ("config.yaml says workflow standard but this data folder was set up with simple (yars init); put workflow: simple back"), and a running server keeps its workflow whatever a saved file says. A data folder whose database is missing (`yars.db` deleted, or the folder copied without it) gets a new, empty one, which takes the workflow the file names. A folder with a git remote is taken for a clone instead, and is refused ([deploy.md](deploy.md)).
 
 ## Check runs
 

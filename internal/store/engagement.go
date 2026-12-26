@@ -220,7 +220,7 @@ func validDate(d string) bool {
 
 // errUnspliced refuses a change of an engagement.yaml that finding.SpliceKey
 // cannot rewrite.
-var errUnspliced = fmt.Errorf("%w: engagement.yaml is not written one key per line, each at the first column; change it with git", ErrInvalidValue)
+var errUnspliced = fmt.Errorf("%w: engagement.yaml is not written one key per line, each at the first column; change it on the server", ErrInvalidValue)
 
 // UpdateEngagement saves an engagement's name, client, dates, brand, overall
 // risk and testers (directors) in its engagement.yaml, with one commit. Id,

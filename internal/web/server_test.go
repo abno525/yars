@@ -220,19 +220,19 @@ func (e *env) lastCommit(t *testing.T) string {
 	return testgit.Run(t, filepath.Join(e.dir, "engagements", "acme"), "log", "-1", "--format=%an|%s")
 }
 
+// Each engagement is cloned alone: its page has the command, the list has none.
 func TestCloneHint(t *testing.T) {
 	e := setup(t)
-	if b := e.do(t, "alice", "GET", "/", nil, nil).Body.String(); strings.Contains(b, "git clone") {
+	page := func(path string) string { return e.do(t, "alice", "GET", path, nil, nil).Body.String() }
+	if strings.Contains(page("/e/acme"), "git clone") {
 		t.Fatal("hint shown without git endpoint")
 	}
 	e.srv.Git = http.NotFoundHandler()
-	// a team member checks out their engagements by path (TestEngagementsCloneCommandPerRole)
-	if b := e.do(t, "alice", "GET", "/", nil, nil).Body.String(); !strings.Contains(b, "git clone http://example.com/git/yars") {
-		t.Fatalf("no clone hint:\n%s", b)
-	}
-	// an engagement can be cloned on its own
-	if b := e.do(t, "alice", "GET", "/e/acme", nil, nil).Body.String(); !strings.Contains(b, "git clone http://example.com/git/e/acme") {
+	if b := page("/e/acme"); !strings.Contains(b, "git clone http://example.com/git/e/acme</code>") {
 		t.Fatalf("no engagement clone hint:\n%s", b)
+	}
+	if strings.Contains(page("/engagements"), "git clone") {
+		t.Error("the list of engagements has a clone command")
 	}
 }
 

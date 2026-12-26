@@ -146,7 +146,6 @@ type Store struct {
 	heads   headCache
 	repos   repoCache
 	tplHist tplHistCache
-	views   mainViews
 	checks  checkRunner
 
 	merging sync.Map // "<eng>/<dir>" of a finding being merged away

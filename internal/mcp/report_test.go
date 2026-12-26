@@ -105,11 +105,11 @@ func TestReadReportScope(t *testing.T) {
 	if err := os.WriteFile(file, []byte("targets: marker7q\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if text, sc := read(); sc["problem"] != "report/scope.yaml does not load; change it with git" || sc["targets_base"] != nil || sc["out_of_scope_base"] != nil || strings.Contains(text, "marker7q") {
+	if text, sc := read(); sc["problem"] != "report/scope.yaml does not load; change it on the server" || sc["targets_base"] != nil || sc["out_of_scope_base"] != nil || strings.Contains(text, "marker7q") {
 		t.Errorf("a broken file: %s", text)
 	}
 	text, isErr := f.call(bob, "update_scope", setScope("targets", `[{"target":"app.example"}]`))
-	refused(t, "a change of a broken file", text, isErr, "invalid", "report/scope.yaml does not load; change it with git")
+	refused(t, "a change of a broken file", text, isErr, "invalid", "report/scope.yaml does not load; change it on the server")
 }
 
 // update_report_section writes a section as the Report tab does: anyone on

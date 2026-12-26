@@ -5,10 +5,10 @@ import "strings"
 // ServerFiles are what the server keeps in .yars and never puts into git: the
 // database with what lies beside it, the account and token files from before
 // the database, the key of the stored secrets, and the folders of evidence,
-// issued reports, clone views and a backup's working copies. They are written
-// as lines of the main repository's .gitignore, which is made of them; a push
-// and a change of the settings refuse them by ServerFile. What the server
-// keeps there from now on needs its line here, or every clone may get it.
+// issued reports and a backup's working copies. They are written as lines of
+// the main repository's .gitignore, which is made of them; a push and a change
+// of the settings refuse them by ServerFile. What the server keeps there from
+// now on needs its line here, or a commit may take it.
 var ServerFiles = []string{
 	".yars/yars.db*",
 	".yars/users.yaml",
@@ -16,7 +16,6 @@ var ServerFiles = []string{
 	".yars/secret.key",
 	".yars/evidence/",
 	".yars/issued/",
-	".yars/views/",
 	".yars/work/",
 }
 

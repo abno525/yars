@@ -87,7 +87,7 @@ func TestGuideLinks(t *testing.T) {
 func TestFindingHeadingsHaveNoID(t *testing.T) {
 	e := setup(t)
 	rec := e.do(t, "alice", "GET", "/docs/git", nil, nil)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<h2 id="push-rules">`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<h2 id="cloning-and-pulling">`) {
 		t.Fatalf("the guide's headings have no id: %d", rec.Code)
 	}
 	if h := string(e.srv.renderMD("### Files\n\n[git](git.md)")); h != "<h3>Files</h3>\n<p><a href=\"git.md\">git</a></p>\n" {

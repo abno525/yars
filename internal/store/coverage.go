@@ -76,11 +76,11 @@ const maxCoverageFile = 1 << 20
 
 // ErrCoverageFile: report/coverage.yaml does not load. It is the same words
 // each time, never the YAML reader's own: they quote the file.
-var ErrCoverageFile = fmt.Errorf("%w: report/coverage.yaml does not load; change it with git", ErrInvalidValue)
+var ErrCoverageFile = fmt.Errorf("%w: report/coverage.yaml does not load; change it on the server", ErrInvalidValue)
 
 // errCoverageUnspliced refuses a change of a report/coverage.yaml that
 // finding.SpliceKey cannot rewrite.
-var errCoverageUnspliced = fmt.Errorf("%w: report/coverage.yaml has a comment at the first column inside the list, or is not written one key per line, each at the first column; change it with git", ErrInvalidValue)
+var errCoverageUnspliced = fmt.Errorf("%w: report/coverage.yaml has a comment at the first column inside the list, or is not written one key per line, each at the first column; change it on the server", ErrInvalidValue)
 
 // wstgReleaseRe is the form of the guide's releases.
 var wstgReleaseRe = regexp.MustCompile(`^\d{1,3}(\.\d{1,3}){0,2}$`)

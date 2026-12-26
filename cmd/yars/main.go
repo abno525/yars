@@ -47,7 +47,6 @@ func termLogger() *slog.Logger { return logs.New(os.Stderr, logs.Text, slog.Leve
 // The usage lines of the commands that answer -h without a flag set.
 const (
 	tokenUsage   = "usage: yars token add|list|revoke --data <dir> [<user>]"
-	hookUsage    = "usage: yars hook pre-receive --data <dir>"
 	useUsage     = "usage: yars use [<dir>]"
 	versionUsage = "usage: yars version"
 )
@@ -81,7 +80,6 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars backup --data <dir> [--key] [--work <dir>] --out <file.zip>   (--work: an existing folder for the working copies; default: beside --out, or in the data folder when backups are encrypted)
   yars restore --from <file.zip> [--backup-key <file>] --data <new dir>   (--backup-key: the key file of an encrypted backup)
   yars keygen --out <file>   (make a backup key, on your own machine: the file opens the backups encrypted to it; prints its public key)
-  yars hook pre-receive --data <dir>   (git runs it at a push)
   yars lint --data <dir> [--all] [eng[/finding]]
   yars export --data <dir> --exporter <id> [--out <file>] [--force] [--mark --as <user>] <eng> [<finding>…]   (--force: replace the file; --mark: set the findings reported, as this account)
   yars seed [--simple] --data <new dir> [--engagements 2] [--findings 20] [--messages 50]   (development data; prints the accounts' password)
@@ -100,7 +98,7 @@ func serverSide(args []string) bool {
 		return false
 	}
 	switch args[0] {
-	case "hook", "init", "serve", "useradd", "passwd", "role", "userdel", "admin", "unlock", "2fa", "token",
+	case "init", "serve", "useradd", "passwd", "role", "userdel", "admin", "unlock", "2fa", "token",
 		"users", "disable", "enable", "migrate", "backup", "restore", "seed", "export":
 		return true
 	}
@@ -134,7 +132,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 	// the commands that read no flags of their own answer -h here, before
 	// anything is opened
 	if len(rest) > 0 && (rest[0] == "-h" || rest[0] == "--help" || rest[0] == "-help") {
-		if u, ok := map[string]string{"use": useUsage, "version": versionUsage, "hook": hookUsage, "token": tokenUsage}[name]; ok {
+		if u, ok := map[string]string{"use": useUsage, "version": versionUsage, "token": tokenUsage}[name]; ok {
 			fmt.Fprintln(out, u)
 			return 0
 		}
@@ -186,8 +184,6 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		code, err = cmdExport(rest, out)
 	case "token":
 		code, err = cmdToken(rest, out)
-	case "hook":
-		code = cmdHook(rest, in, errOut)
 	case "seed":
 		err = cmdSeed(rest, out)
 	case "lint":

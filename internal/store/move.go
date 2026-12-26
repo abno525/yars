@@ -674,15 +674,9 @@ func (s *Store) dropMoved(m db.Move, a gitrepo.Author) error {
 	if err != nil {
 		return err
 	}
-	tree, err := repo.Tree("HEAD")
+	files, err := repo.Files("HEAD", "findings/"+dir)
 	if err != nil {
 		return err
-	}
-	var files []string
-	for _, e := range tree {
-		if strings.HasPrefix(e.Path, "findings/"+dir+"/") {
-			files = append(files, e.Path)
-		}
 	}
 	err = pathless(s.root.RemoveAll(path.Dir(findingPath(m.FromEng, dir))))
 	if err == nil {

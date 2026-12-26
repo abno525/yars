@@ -1062,20 +1062,6 @@ func TestPolicyEvidenceFolderNeverPushed(t *testing.T) {
 	}
 }
 
-// Nor does a push reach the clone views, which are what an account that does
-// not see every engagement gets for the main repository.
-func TestPolicyViewsNeverPushed(t *testing.T) {
-	f := newFx(t).on("")
-	for _, p := range []string{".yars/views/" + strings.Repeat("0a", 16) + "/x", ".yars/Views/x", ".yars/views"} {
-		for _, u := range []string{"dan", "dora"} {
-			f.reclone()
-			if ps := f.push(u, func(d string) { write(d, p, "x\n") }); !has(ps, p+": clone views stay on the server") {
-				t.Errorf("%s by %s: %v", p, u, ps)
-			}
-		}
-	}
-}
-
 // Nor the folder where a backup keeps its working copies. A name that only
 // begins like it is no such folder.
 func TestPolicyWorkNeverPushed(t *testing.T) {

@@ -11,20 +11,24 @@ What changed for people who run or use YARS. Newest first.
 - Findings and leads made of a scan stay as they are. Make finding on such a lead takes the lead's own host, no longer every host of the issue, and names who put it on the team board as who found it.
 - The copy of the old database still holds the scans. Delete it when you no longer need it.
 - To bring in findings of a scanner, let an assistant or a script of your own write them over MCP ([docs/mcp.md](docs/mcp.md#tools)).
-- An assistant works on the server only. One that is set up with `yars mcp` in a clone stops working when `yars` there is updated: push what it wrote, then connect it to the server's address with a token ([docs/mcp.md](docs/mcp.md#connect)).
+- **The server takes no git push any more.** Findings and settings are changed on the website or over MCP. Let everybody push what they have before you upgrade: afterwards a push is refused with `YARS takes no pushes: make the change on the website or over MCP`.
+- Engagements are cloned one at a time, to read: `git clone https://<server>/git/e/<id>`. Clones of an engagement made before still pull. A clone of everything (`/git/yars`) no longer does: clone the engagements you need ([docs/git.md](docs/git.md#cloning-and-pulling)).
+- What has no page is changed in the data folder, by an admin of the server: `base_url`, `smtp`, `attachments` and `log` in `config.yaml`, and deleting a finding or an attachment ([docs/git.md](docs/git.md#changing-a-file-on-the-server)). Withdraw, Redact and Purge are on the website as before.
+- The first start removes what the pushes needed: the hooks and git settings of each repository, and the folder `.yars/views`.
+- An assistant works on the server only. One that is set up with `yars mcp` in a clone stops working: push what it wrote before you upgrade, then connect it to the server's address with a token ([docs/mcp.md](docs/mcp.md#connect)).
 - The pre-commit hook of `yars hook install` checks nothing any more. With the new `yars` it prints an error at each commit and blocks none: delete the file `pre-commit` in the folder `hooks` of each clone's git folder.
-- A push to the main repository (the settings in `.yars`) takes a Git token with every action, or the password. If you push settings with a token that has some of them only, make a new one with all of them ticked (Settings › Tokens). Pushes to an engagement take what they took before ([docs/git.md](docs/git.md#push-rules)).
-- A token made before keeps its actions. An assistant that calls one of the removed MCP tools is told that there is no such tool.
+- A Git token only reads, also one that was made with actions. An MCP token made before keeps its actions. An assistant that calls one of the removed MCP tools is told that there is no such tool.
 - `yars useradd --email` refuses what is not an address, as the website does. A script that gave something else there has to give an address or leave the option out. The accounts you have stay as they are.
 
 ### Added
 
-- Reports in another language without a push: Export › Brands has a panel Languages, where a director downloads the English words, uploads them translated, and deletes a language that no brand is in ([docs/git.md](docs/git.md#languages)).
+- Reports in another language: Export › Brands has a panel Languages, where a director downloads the English words, uploads them translated, and deletes a language that no brand is in ([docs/git.md](docs/git.md#languages)).
 - Export › Destinations takes the script of a script destination and the template of a pandoc destination as a file. The old file is deleted when no other destination names it ([docs/exporters.md](docs/exporters.md#script-destinations)).
 - The rule editor has the field Engagements: the rule runs in those only ([docs/rules.md](docs/rules.md#rules-for-some-engagements)).
 
 ### Removed
 
+- Pushes over git with their rules, and the clone of every engagement at once. With them went Admin › System › **Other engagements in clones** and the Clone panel of the list of engagements.
 - The Scans tab, its key `z`, and the import of files of Nessus, Burp Suite, Nmap, Nuclei, SARIF and CSV. The exports stay, SARIF and CSV too, and so does the import of rules.
 - The MCP tools `list_scan_issues`, `read_scan_issue`, `take_scan_issues`, `skip_scan_issues` and `add_scan_assets`.
 - The page Imports of the docs, and the row Scan issues on the page that deletes an engagement.
@@ -34,6 +38,7 @@ What changed for people who run or use YARS. Newest first.
 
 ### Changed
 
+- Settings › Tokens › New token has Access and Actions off for a Git token, and the lists show `read only` for each.
 - `yars export` has a row in the export History, by `cli`, and the webhooks get its `export.sent` and the findings it marked reported (before: only a line in the audit log, and only when something arrived). That line counts every finding of the send now, also those that failed, as the website's does ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
 
 - An address that may be plain `http` because it is on this machine is the same everywhere: `localhost`, `127.x.x.x` and `[::1]`, for AI, Jira and Confluence (before: Jira and Confluence refused `[::1]`, and all refused `127.0.0.2`). An `ai.base_url` without a host, such as `https:///v1`, stops the start with a message (before: the AI calls failed).
@@ -59,7 +64,7 @@ What changed for people who run or use YARS. Newest first.
 - A page that reads an approved finding while a change of several of its files is saved no longer shows it as in verification.
 - Saving a webhook that was deleted in another tab answers "not found" (before: an internal error, and an error in the service log).
 - Admin › AI saves all its settings or none, together with the line in the audit log (before: a save that broke off could leave the new address with the old key).
-- So do Require Check, two-factor login, the backup keys, and what admins and clones see: when the line in the audit log cannot be written, the setting stays as it was (before: the page said that it failed, and the setting had changed). Require Check has a line in the audit log only when it changes.
+- So do Require Check, two-factor login, the backup keys, and what admins see: when the line in the audit log cannot be written, the setting stays as it was (before: the page said that it failed, and the setting had changed). Require Check has a line in the audit log only when it changes.
 - So does an account: adding or deleting one, its role, admin flag, email, password, two-factor login, lockout, and disabling it, on the website and by command. When the line in the audit log cannot be written, nothing changes and the page or the command says that it failed.
 - So do webhooks (added, edited, switched, deleted, given a new secret), the days of Admin › System › Retention and the personal keys for Jira and Confluence. The retention days are saved all or none (before: a save that broke off could store some of them).
 - So do the team of an engagement, the roles on it, and archiving and reopening. An archiving that is taken back because `workflow.yaml` could not be committed now has two lines in the audit log, `eng.archive` and `eng.unarchive` (before: none). The AI switch of an engagement is a commit and stays: a line that cannot be written is an error in the service log.

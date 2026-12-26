@@ -2,9 +2,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
-	"path/filepath"
-	"sync"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -21,32 +18,6 @@ func testHash(t testing.TB, pw string) string {
 	return string(h)
 }
 
-// The hook binary is the same for every push test, so it is built once per
-// test process into a directory TestMain removes.
-var (
-	binOnce sync.Once
-	binDir  string
-	binPath string
-	binErr  error
-	binOut  []byte
-)
-
-func hookBinary(t *testing.T) string {
-	t.Helper()
-	binOnce.Do(func() {
-		binDir, binErr = os.MkdirTemp("", "yars-hookbin-")
-		if binErr != nil {
-			return
-		}
-		binPath = filepath.Join(binDir, "yars")
-		binOut, binErr = exec.Command("go", "build", "-o", binPath, ".").CombinedOutput()
-	})
-	if binErr != nil {
-		t.Fatalf("build: %v %s", binErr, binOut)
-	}
-	return binPath
-}
-
 func TestMain(m *testing.M) {
 	// never the developer's own default data folder (yars use, YARS_DATA)
 	cfg, err := os.MkdirTemp("", "yars-xdg-")
@@ -55,14 +26,11 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("XDG_CONFIG_HOME", cfg)
 	os.Unsetenv("YARS_DATA")
-	// nor the developer's git settings: a core.hooksPath there would send
-	// the hook tests to their real hooks, a credential helper their logins
+	// nor the developer's git settings: a core.hooksPath there would run
+	// their hooks in the tests, a credential helper keep their logins
 	os.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	code := m.Run()
 	os.RemoveAll(cfg)
-	if binDir != "" {
-		os.RemoveAll(binDir)
-	}
 	os.Exit(code)
 }

@@ -16,8 +16,7 @@ func TestServerFile(t *testing.T) {
 		".yars/evidence":            ".yars/evidence/", // a file or a link in the folder's place
 		".yars/evidence/acme/0a1b":  ".yars/evidence/",
 		".yars/issued/acme/1.0.pdf": ".yars/issued/",
-		".yars/Views/x":             ".yars/views/",
-		".yars/work/x/yars.db":      ".yars/work/",
+		".yars/Work/x/yars.db":      ".yars/work/",
 
 		".yars/config.yaml":          "",
 		".yars/users.yaml.md":        "",

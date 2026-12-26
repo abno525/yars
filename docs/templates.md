@@ -52,7 +52,7 @@ A template's sections, Details rows and CVSS reasons can have these placeholders
 
 The host and the URL you type are also the finding's first affected asset. `create_finding` over MCP takes them as `host` and `url`.
 
-A placeholder without a value stays in the text. Replace it there before you submit the finding: Submit names each one with its place, such as `fill {{host}} in Impact`. The same holds for Approve, and for Complete in the simple workflow. Merge into asks for those in the sections, which it copies. A section or a Details row that the configuration does not name reads `a section` or `a details row`. The finding's page shows such a row under **Other**, and only a push can change it.
+A placeholder without a value stays in the text. Replace it there before you submit the finding: Submit names each one with its place, such as `fill {{host}} in Impact`. The same holds for Approve, and for Complete in the simple workflow. Merge into asks for those in the sections, which it copies. A section or a Details row that the configuration does not name reads `a section` or `a details row`. The finding's page shows such a row under **Other**, where it cannot be changed. Add its name to the details rows on **Admin › Structure**, and it can.
 
 YARS fills them once, when the finding is made. A host you change later does not change the text. The values stay in `finding.md` as `template_fields`, so the comparison with a newer version shows only what the template changed, and **Use** puts in text that is filled.
 
@@ -66,9 +66,7 @@ The version turns yellow on a draft and on a finding in verification when a newe
 
 ## Who may change templates
 
-On the website, every account may make, change and delete templates and use Save as template: pentesters, reviewers and directors.
-
-In git, only a director may push a change to `.yars/templates`.
+Every account may make, change and delete templates and use Save as template: pentesters, reviewers and directors.
 
 ## History
 

@@ -28,8 +28,8 @@ func setAdminSight(t *testing.T, e *env, v string) {
 // one finding, and ann, an admin who is no director and on the team of acme.
 func sightEnv(t *testing.T, e *env) (*env, store.FindingRef) {
 	t.Helper()
-	newEng(t, e, "secret-client")
-	ref, err := e.srv.Store.CreateFinding("secret-client", "Zqsecret hole", doraGit)
+	e.newEng(t, "secret-client")
+	ref, err := e.srv.Store.CreateFinding("secret-client", "Zqsecret hole", e.authorOf(wDora))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,31 +461,6 @@ func TestAdminSightOffLeavesTeam(t *testing.T) {
 	if to := leave(); to != "/engagements" {
 		t.Errorf("with Off: %s", to)
 	}
-}
-
-// With the engagements of others hidden in clones, an admin's clone names
-// their own once the switch is off.
-func TestAdminSightOffCloneCommand(t *testing.T) {
-	e, _ := sightEnv(t, setup(t))
-	setClones(t, e, "hidden")
-	addr := serveGit(t, e)
-	old, git := pageClone(t, e, addr, "ann")
-	if !strings.Contains(gitmodules(t, old), "secret-client") {
-		t.Fatal("with On the clone does not name the other engagement: this test shows nothing")
-	}
-	setAdminSight(t, e, "off")
-	now, _ := pageClone(t, e, addr, "ann")
-	if gm := gitmodules(t, now); strings.Contains(gm, "secret-client") || !strings.Contains(gm, "engagements/acme") {
-		t.Errorf(".gitmodules:\n%s", gm)
-	}
-	// such a clone takes no push: config.yaml is changed on the admin pages
-	if out, err := git(now, "-c", "user.name=ann", "-c", "user.email=ann@yars.local", "commit", "-q", "--allow-empty", "-m", "settings"); err != nil {
-		t.Fatalf("commit: %v\n%s", err, out)
-	}
-	if out, err := git(now, "push", "-q", "origin", "HEAD:main"); err == nil || !strings.Contains(out, "403") {
-		t.Errorf("push: %v\n%s", err, out)
-	}
-	wayOut(t, old, git) // docs/git.md: the old clone has another history
 }
 
 // An admin who gives themselves the director role is told to every other

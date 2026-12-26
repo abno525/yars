@@ -200,7 +200,7 @@ func TestCLIUsersWithoutDatabase(t *testing.T) {
 func TestCLIDisableBesideAServer(t *testing.T) {
 	const pw = "password-12345"
 	lg, _ := logs.NewRecorder()
-	s := serveLogged(t, lg, "yars", pw)
+	s := serveLogged(t, lg, pw)
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.PostForm(s.url+"/login", url.Values{"username": {"alice"}, "password": {pw}})
 	if err != nil {

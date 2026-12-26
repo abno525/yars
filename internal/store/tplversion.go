@@ -153,8 +153,8 @@ func (s *Store) TemplateLink(ref FindingRef) (TemplateLink, error) {
 
 // TemplateSource is the file a finding made from template slug takes, and the
 // commit of that version. The two always match. The commit is "" for a text
-// that no version has: one not committed yet, one that a merge of two changed
-// copies left, or one in the clone of a view, whose commits are its own.
+// that no version has: one not committed yet, or one that a merge of two
+// changed copies left.
 func (s *Store) TemplateSource(slug string) (raw []byte, commit string, err error) {
 	t, err := s.Template(slug)
 	if err != nil {
@@ -182,9 +182,6 @@ func (s *Store) TemplateSource(slug string) (raw []byte, commit string, err erro
 			return t.F.Bytes(), "", nil // written, not committed yet
 		}
 		if len(vs) > 0 && bytes.Equal(raw, blobs[1]) {
-			if s.db == nil && vs[0].Author == System.Name && vs[0].Subject == viewSubject {
-				return raw, "", nil
-			}
 			return raw, vs[0].Hash, nil
 		}
 	}

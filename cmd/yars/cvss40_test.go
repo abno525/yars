@@ -6,8 +6,6 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,18 +15,17 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
-	"github.com/abno525/yars/internal/testgit"
 	"github.com/abno525/yars/internal/workflow"
 )
 
 // A server set to CVSS 4.0 on Admin › Structure: a finding is scored in the
-// calculator, over MCP and by a push, and the page, the list and the report
-// have the score FIRST prints for the vector (TestScore40Known in
-// internal/cvss has the pages). A new 3.1 vector is refused on each way.
+// calculator and over MCP, and the page, the list and the report have the
+// score FIRST prints for the vector (TestScore40Known in internal/cvss has
+// the pages). A new 3.1 vector is refused on both ways.
 func TestCVSS40EndToEnd(t *testing.T) {
 	const pw = "correct horse battery"
 	lg, _ := logs.NewRecorder()
-	s := serveLogged(t, lg, hookBinary(t), pw)
+	s := serveLogged(t, lg, pw)
 	for _, title := range []string{"SQL injection", "Weak cipher"} {
 		if _, err := s.st.CreateFinding("acme", title, gitrepo.Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
 			t.Fatal(err)
@@ -148,37 +145,12 @@ func TestCVSS40EndToEnd(t *testing.T) {
 		t.Errorf("a 3.1 vector over MCP: %s", b)
 	}
 
-	// a push
-	clone := filepath.Join(t.TempDir(), "acme")
-	remote := strings.Replace(s.url, "http://", "http://alice:"+url.QueryEscape(tokenFor(t, s, "alice"))+"@", 1) + "/git/e/acme"
-	if b, err := exec.Command("git", "clone", "-q", remote, clone).CombinedOutput(); err != nil {
-		t.Fatalf("clone: %v %s", err, b)
-	}
-	push := func(finding, old, new string) (string, error) {
-		t.Helper()
-		ref, err := s.st.Finding("acme", finding)
-		if err != nil {
-			t.Fatal(err)
-		}
-		file := filepath.Join(clone, "findings", ref.Dir, "finding.md")
-		b, err := os.ReadFile(file)
-		if err != nil || !strings.Contains(string(b), old) {
-			t.Fatalf("finding.md lacks %q: %v\n%s", old, err, b)
-		}
-		if err := os.WriteFile(file, []byte(strings.Replace(string(b), old, new, 1)), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		testgit.As(t, clone, "alice", "commit", "-qam", "cvss")
-		return testgit.TryAs(clone, "alice", "push", "origin", "HEAD:main")
-	}
+	// the standard values, which need no reason for the submit below
 	const vec93 = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
-	if out, err := push("1", "severity: high\ncvss: "+vec77+"\n", "severity: critical\ncvss: "+vec93+"\n"); err != nil {
-		t.Fatalf("push: %v\n%s", err, out)
+	if code, b := read(alice.PostForm(s.url+"/e/acme/f/1/cvss", pick(vec93))); code != 200 {
+		t.Fatalf("Save in the calculator after MCP: %d\n%s", code, b)
 	}
-	shows("a push", vec93, "9.3", "critical")
-	if out, err := push("2", "\ncvss: \"\"\n", "\ncvss: "+vec31+"\n"); err == nil || !strings.Contains(out, "this server scores in CVSS 4.0") {
-		t.Errorf("a push of a 3.1 vector: %v\n%s", err, out)
-	}
+	shows("the calculator after MCP", vec93, "9.3", "critical")
 
 	// the report, which has complete findings only
 	ref, err := s.st.Finding("acme", "1")
@@ -206,14 +178,4 @@ func TestCVSS40EndToEnd(t *testing.T) {
 	if code, b := read(alice.Get(s.url + "/e/acme/export/preview?finding=" + ref.Dir)); code != 200 || !strings.Contains(b, vec93) || !strings.Contains(b, "9.3") {
 		t.Errorf("the report: %d, no score 9.3 of the vector", code)
 	}
-}
-
-// tokenFor is a git token of user.
-func tokenFor(t *testing.T, s *served, user string) string {
-	t.Helper()
-	tok, _, err := auth.NewTokens(s.d).Create(user, user, db.TokenSpec{Kind: db.TokenGit, Scopes: []string{db.ScopeAll}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tok
 }

@@ -152,6 +152,21 @@ function yarsPickCountAll() {
 document.addEventListener('DOMContentLoaded', yarsPickCountAll);
 window.addEventListener('pageshow', yarsPickCountAll);
 
+// The New token form: a Git token only reads, so Access stands on Read only
+// and is off while Git is picked, and so are Actions, with none ticked.
+function yarsTokenKind() {
+  var form = document.querySelector('form[action="/settings/tokens/new"]');
+  if (!form) return;
+  var git = form.querySelector('[name=kind][value=git]').checked;
+  form.querySelectorAll('[name=access], [name=action]').forEach(function (f) {
+    f.disabled = git;
+    if (git) f.checked = f.value === 'read';
+  });
+}
+document.addEventListener('change', function (evt) { if (evt.target.name === 'kind') yarsTokenKind(); });
+document.addEventListener('DOMContentLoaded', yarsTokenKind);
+window.addEventListener('pageshow', yarsTokenKind);
+
 // A select marked data-choose acts on an explicit choice only: a click on
 // an option, or Enter. Moving through the options with the keyboard
 // changes the value without acting. Its form is submitted, or one with

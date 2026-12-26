@@ -4,7 +4,7 @@ A rule checks a finding's text and reports what breaks it. There are four kinds:
 
 ## Rule files
 
-A new data folder (`yars init`) has no rules. **Admin › Rules** writes them, and its Add starter rules button gives a first set (Starter rules and rule packs, below). To write them by hand, change `.yars/rules/` in a clone of the main repository and push it as an admin ([git.md](git.md)).
+A new data folder (`yars init`) has no rules. **Admin › Rules** writes them, and its Add starter rules button gives a first set (Starter rules and rule packs, below). To write them by hand, change `.yars/rules/` [on the server](git.md#changing-a-file-on-the-server).
 
 Every `*.yaml` or `*.yml` file in `.yars/rules/` is a list of rules:
 
@@ -49,7 +49,6 @@ A rule with `engagements` runs only in the engagements it lists. Everywhere else
 
 - A rule without the key runs in every engagement.
 - The ID is the engagement's folder name, shown in its address and on its Settings tab. A retest has its own ID: list it too.
-- A clone of somebody who is on none of them does not have the rule, and one of somebody on some of them lists only those ([git.md](git.md#cloning-and-pulling)). A rule file with a mistake can be missing in such a clone too ([git.md](git.md#what-a-clone-still-says-about-other-engagements)). With **Other engagements in clones** on Shown, every clone has the whole rule. The server's own checks are the same either way.
 - **Engagements** in the rule editor takes the IDs, with commas or spaces between them. Empty is every engagement. IDs of engagements you do not see are counted there, such as `2 more`, and a save keeps them.
 - A switch and a rename on **Admin › Rules** keep the key, and so does a rule pack.
 - The Test bench and Try unsaved run such a rule on the finding you pick, in any engagement.
@@ -98,15 +97,14 @@ Pattern and built-in rules run wherever a finding is checked. Scripts and AI rul
 - Submit, on the page, in bulk and over MCP, runs the pattern and built-in rules only, so it answers at once. A script or an AI rule never holds a Submit and is not started by one: press Check for them. Sign off and Approve read that Check.
 - Approve, and Complete in the simple workflow, run every rule themselves only while Require Check is off (below).
 - **Try unsaved** in the rule editor runs the editor's values on the finding the Test bench has selected, before they are saved. It writes nothing. A script rule runs the script it has saved: save the rule to try a new upload.
-- A git push runs scripts, not AI rules.
 - `yars lint` runs the pattern and built-in rules only. `yars lint --all` adds scripts and AI rules.
-- `yars lint` on the server's data folder leaves out the results dismissed on the finding page and uses the provider, address, model and key saved on **Admin › AI**. In a clone there is no database: nothing is dismissed there and `config.yaml` alone sets the provider.
+- `yars lint` on the server's data folder leaves out the results dismissed on the finding page and uses the provider, address, model and key saved on **Admin › AI**.
 
 A Check (the button, `start_check` and `lint_finding all=true`) gives each script and each AI rule 90 s for itself, an AI rule's questions together. A rule that has not finished by then fails alone, and the rules after it run. Pattern and built-in rules have no limit.
 
 **Retry** beside a rule that could not run runs that rule again; the other rules keep what they found. A Check that a stop or a crash cut off kept nothing, so its Retry runs every rule.
 
-The checks that answer at once have 90 s for all their scripts and AI questions together: `yars lint --all`, a git push, the Test bench, and Approve and Complete where they run the rules themselves (Require Check off). A rule that has not finished by then fails, and so does every rule after it.
+The checks that answer at once have 90 s for all their scripts and AI questions together: `yars lint --all`, the Test bench, and Approve and Complete where they run the rules themselves (Require Check off). A rule that has not finished by then fails, and so does every rule after it.
 
 **Cancel** on the Checks strip stops the Check or the Fix with AI that runs on the finding, also one that waits in the queue. Anyone who can open the finding cancels its Check; a fix is cancelled by someone who may edit the finding. Over MCP it is `cancel_check`.
 
@@ -200,7 +198,7 @@ json.dump(hits, sys.stdout)
 
 The server keeps a run that works, in memory and in its database: for Check, `start_check` and `lint_finding all=true` (MCP) and the Test bench on **Admin › Rules**. There the script does not run again while the rules folder (every file in it, helpers too), the rule and the finding as the script reads it on stdin stay the same. A failure, a timeout or invalid output is not kept: the next check runs the script again.
 
-A git push and `yars lint --all` run the script each time.
+`yars lint --all` runs the script each time.
 
 A script that reads anything else (the network, the time, files outside the rules folder) keeps its old result until one of these changes.
 
@@ -219,7 +217,7 @@ A stored result is deleted after the days set for check runs on **Admin › Syst
 | Environment | `PATH`, `HOME` |
 | Working directory | the script's own folder (`.yars/rules`, or `.yars/rules/lib` for `lib/x.py`) |
 | Script path | inside `.yars/rules` · symlinks resolved · executable |
-| Runs | Check button · `start_check` and `lint_finding all=true` (MCP) · Test bench · `yars lint --all` · git push |
+| Runs | Check button · `start_check` and `lint_finding all=true` (MCP) · Test bench · `yars lint --all` |
 
 ## Failures
 
@@ -269,7 +267,7 @@ A rule with `ai:` asks the AI provider (**Admin › AI**, or `ai.*` in `config.y
   ai: Expand every acronym on first use.
 ```
 
-AI rules run where script rules run, except on a git push. Without a provider or a key an AI rule does not run: it reports the warning `AI rules skipped: no AI provider configured`, and the finding shows an "AI checks failed" badge after Check. Sign off and Approve are not held by it.
+AI rules run where script rules run. Without a provider or a key an AI rule does not run: it reports the warning `AI rules skipped: no AI provider configured`, and the finding shows an "AI checks failed" badge after Check. Sign off and Approve are not held by it.
 
 An AI rule that cannot run never holds a finding, with a provider set up too: when the call fails, or the reply is cut off or cannot be read, Sign off and Approve go through. Submit asks no AI rule at all. The badge and Retry stay on the finding, and what the rule found before on the same text still counts. With a provider set up, each step taken this way is a `warn` line in the service log ([deploy.md](deploy.md)).
 
@@ -294,7 +292,7 @@ With AI off for an engagement:
 - An answer the server kept from before is not used.
 - Nothing of the engagement's findings is sent to the provider.
 
-Only `on` and `off` are taken for the key. Any other value is refused on the page and on a push; a value that is on disk all the same, and a file that does not read, count as off. The key is `ai` in small letters: `AI` or `Ai` is refused the same way, and so is an empty value. A key with another name (`a1: off`) is not read as the switch: after a push, look at the Settings tab. The switch is one commit in the engagement's repository and one row in Admin › Activity.
+Only `on` and `off` are taken for the key. Any other value in the file, an empty one, and a file that does not read count as off. The switch is one commit in the engagement's repository and one row in Admin › Activity.
 
 A retest takes the switch of its source when it is made. Results an AI rule left before the switch went off stay on a finding until its next Check. A Retry of one rule after the switch moved is such a Check: it runs every rule the finding has now.
 

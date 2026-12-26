@@ -16,7 +16,7 @@ ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${VERSION}" -o /out/yars ./cmd/yars
 
 FROM alpine:3.24
-# git, and git-daemon for git http-backend (clones and pushes); the
+# git, and git-daemon for git http-backend (clones); the
 # certificates Jira, Confluence, webhooks, mail and AI are checked with; tini
 # to reap what rule scripts and git leave behind. The account has a fixed
 # number, so a folder of the host can be given to it. Its data folder is

@@ -127,7 +127,7 @@ func (s *Server) refsEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	items := x.F.Meta.References.Items()
 	if !refsSendable(items) {
-		http.Error(w, "Classification: more rows than the editor can send. Change them over git.", http.StatusUnprocessableEntity)
+		http.Error(w, "Classification: more rows than the editor can send. Change them over MCP.", http.StatusUnprocessableEntity)
 		return
 	}
 	s.exec(w, "finding.html", "refs_editor", s.refsEditor(x, items, ""))

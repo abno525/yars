@@ -60,12 +60,6 @@ func TestLeadSeesOnlyTheirs(t *testing.T) {
 	if n, err := s.UnreadCount(u); err != nil || n != 1 {
 		t.Errorf("unread %d %v", n, err)
 	}
-	if err := s.SetHidesEngagements(true, config.User{Username: "ann", Role: "pentester", IsAdmin: true}); err != nil {
-		t.Fatal(err)
-	}
-	if main, err := s.MainView(u, true); err != nil || main == nil {
-		t.Errorf("a lead's main clone has every engagement (%v)", err)
-	}
 }
 
 // In reads the role of one engagement anew: one carried in from another does

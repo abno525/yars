@@ -62,8 +62,6 @@ func serverOnly(p string) string {
 		return ""
 	case ".yars/evidence/":
 		return "evidence files stay on the server; upload them on the website"
-	case ".yars/views/":
-		return "clone views stay on the server"
 	case ".yars/work/":
 		return "working copies of a backup stay on the server"
 	}
