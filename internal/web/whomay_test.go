@@ -123,7 +123,6 @@ POST /admin/system/backup/keys admin
 POST /admin/system/check admin
 POST /admin/system/retention admin
 POST /admin/system/restore admin
-POST /admin/system/clones admin
 POST /admin/system/sync admin
 POST /admin/system/reindex admin
 POST /admin/system/migrate admin

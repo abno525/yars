@@ -20,7 +20,7 @@ import (
 // Without the file the next start makes a new key.
 func TestDamagedKeyWhileTwoFactorRequired(t *testing.T) {
 	const pw = "password-1"
-	s := serveLogged(t, nil, "yars", pw)
+	s := serveLogged(t, nil, pw)
 	if err := s.d.SetSetting(db.RequireTwoFactorKey, "all"); err != nil {
 		t.Fatal(err)
 	}
@@ -49,13 +49,13 @@ func TestDamagedKeyWhileTwoFactorRequired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := serverParts(r, cfg, s.d, s.st, nil, "yars", false, ""); err == nil || !strings.Contains(err.Error(), "secret key: "+secret.KeyPath(s.dir)) {
+	if _, err := serverParts(r, cfg, s.d, s.st, nil, false, ""); err == nil || !strings.Contains(err.Error(), "secret key: "+secret.KeyPath(s.dir)) {
 		t.Fatalf("a start with the damaged key: %v", err)
 	}
 	if err := os.Remove(secret.KeyPath(s.dir)); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := serverParts(r, cfg, s.d, s.st, nil, "yars", false, "")
+	srv, err := serverParts(r, cfg, s.d, s.st, nil, false, "")
 	if err != nil {
 		t.Fatalf("a start without the file: %v", err)
 	}

@@ -3,6 +3,7 @@ package gitrepo
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -136,6 +137,86 @@ func TestHeadChanges(t *testing.T) {
 	h2, _ := r.Head()
 	if h1 == "" || h1 == h2 {
 		t.Fatalf("h1=%q h2=%q", h1, h2)
+	}
+}
+
+// The hooks of the machine are not the server's: a hook that a person set for
+// all repositories does not run on its commits.
+func TestMachineHooksDoNotRun(t *testing.T) {
+	hooks, mark := t.TempDir(), filepath.Join(t.TempDir(), "ran")
+	if err := os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\ntouch "+mark+"\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[core]\n\thooksPath = "+hooks+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	r, err := Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.Dir, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit([]string{"a.txt"}, "1", Author{Name: "a", Email: "a@a"}); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the machine's hook ran")
+	}
+}
+
+func TestUnsetConfig(t *testing.T) {
+	r, err := Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetConfig("receive.denyDeletes", "true"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time it is not there
+		if err := r.UnsetConfig("receive.denyDeletes"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, _ := testgit.Try(r.Dir, "config", "--local", "receive.denyDeletes"); v != "" {
+		t.Errorf("still %q", v)
+	}
+	if err := r.UnsetConfig("no-key"); err == nil {
+		t.Error("a key git does not take is no error")
+	}
+}
+
+// Files lists a folder's files at a revision with those of its folders, by
+// their names as they are, and not those of a folder whose name only begins
+// like it.
+func TestFiles(t *testing.T) {
+	r, err := Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := []string{"findings/F-001-x/ev\u00eddence.png", "findings/F-001-x/finding.md", "findings/F-001-x/shots/1.png", "findings/F-001-xy/finding.md"}
+	for _, p := range put {
+		full := filepath.Join(r.Dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Commit(put, "1", Author{Name: "a", Email: "a@a"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.Files("HEAD", "findings/F-001-x")
+	slices.Sort(got)
+	want := slices.Sorted(slices.Values(put[:3]))
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("%q %v, want %q", got, err, want)
+	}
+	if got, err := r.Files("HEAD", "findings/F-002-y"); err != nil || got != nil {
+		t.Errorf("a folder that is not there: %q %v", got, err)
 	}
 }
 

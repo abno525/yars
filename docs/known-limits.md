@@ -20,7 +20,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | YARS 1.0 cannot restore an encrypted backup | Decrypt it first, then restore it with 1.0 ([deploy.md](deploy.md#upgrade)). A folder that 1.1 restored opens with 1.1 only. |
 | The Restore panel sends the secret key to the server | It is in memory only, until the restore ends. To keep it off the server, use `yars restore --backup-key` on another machine ([deploy.md](deploy.md#backup-keys)). |
 | The macOS binaries are not signed or notarised | macOS refuses a downloaded one until `xattr -d com.apple.quarantine yars-v1.1.1-darwin-arm64` ([deploy.md](deploy.md#install)). |
-| The Windows binary is built, not tested | It is for a pentester's machine, not for the server ([deploy.md](deploy.md#install)). |
+| The Windows binary is built, not tested | It is for the machine that keeps the backup key, not for the server ([deploy.md](deploy.md#install)). |
 | The Docker image has no pandoc and no xelatex | The PDF and Word downloads are off, and pandoc destinations fail. Rule and exporter scripts have `sh` only. An image of your own adds them ([deploy.md](deploy.md#docker)). |
 | MCP and Git tokens are not asked for a code when their account has two-factor login | They work without a person there, also while an account still has to set it up. Revoke them when somebody leaves or a laptop is lost (Settings › Tokens, Admin › Tokens). |
 | **Admins see every engagement** on Off is no wall | An admin can still reach every text: with a backup, a webhook with the full payload, a rule script, a new password for somebody else, or the director role for themselves. Only the last one is told to the directors; all but what a script reads are in Admin › Activity ([deploy.md](deploy.md#what-admins-see)). |
@@ -36,7 +36,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | With Require Check on, Sign off and Approve ask for a Check also where no rule runs for the engagement (AI is off and every rule is an AI rule, or every rule is limited to other engagements) | That Check has no steps and ends at once. |
 | When the last rule is turned off, what it found in the finding's latest Check still holds Sign off and Approve, named by its message only | With no rule on, Require Check no longer asks for a run, and the latest run's results stay open, as with Require Check off. A Check clears them; so does dismissing them. |
 | Stored rule results have no engagement, so neither a purge nor the deletion of an engagement clears them | They age out with the check-run retention. With Check runs at 0 days they stay until 50,000 newer ones push them out. |
-| A git push and `yars lint --all` run every script each time, and `yars lint --all` sends the text to the AI provider each time | Stored results serve Check, MCP and the Test bench only ([rules.md](rules.md)). A push runs no AI rule; the plain `yars lint` runs neither scripts nor AI rules. |
+| `yars lint --all` runs every script and sends the text to the AI provider each time | Stored results serve Check, MCP and the Test bench only ([rules.md](rules.md)). The plain `yars lint` runs neither scripts nor AI rules. |
 | Two OpenAI-compatible endpoints serving the same model name share stored AI results | The base URL is not part of the key. |
 | A Check has no time limit of its own | Each script has 10 s and each AI rule 90 s, so a Check with ten slow AI rules can take 15 minutes. It holds one of the `checks.max_running` places for that time. Cancel on the Checks strip stops it ([rules.md](rules.md)). An AI rule with more parts than fit in 90 s fails; give it a narrower `target`. |
 | The AI spend limit can be passed by what is under way | A call that runs when the limit is reached ends and is counted, and so does one of each Check running at that time. |
@@ -67,28 +67,26 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Since my sign-off is gone for a reviewer taken off the finding's reviewers | What an account signed is kept with its place on the list. A sign-off from before the upgrade is kept only while it still stands. |
 | Since my sign-off shows an empty diff when the signed version is no longer in the history | A purge rewrites the history. The base is found by its content, never by a commit's date. |
 | History reads at most 32 MB of one finding's text | The first version and the newest ones are read. An older row shows the commit's subject, and its diff is a dash. Git has it all. |
-| A merge made in a clone has no row in History | The commits it brings have theirs. Text written in the merge itself is in no row; Since my sign-off shows it. |
+| A merge of two branches that was pushed to an earlier version has no row in History | The commits it brought have theirs. Text written in the merge itself is in no row; Since my sign-off shows it. |
 
 ## Git
 
 | Limit | Note |
 |---|---|
-| A folder renamed over git counts as a new finding | A CVSS 3.1 vector in it is then new, and a server that scores in 4.0 refuses it (and the other way round). Only a director can push such a rename. |
-| A push to the main repository is refused as non-fast-forward right after the server moved engagement pointers | The server manages the pointers, and the refusal says to pull first ([git.md](git.md)). |
-| With **Other engagements in clones** on Shown, a clone of the main repository shows every engagement's ID, also of engagements the account is not on | A data folder from before 1.1 starts with Shown. An admin sets Hidden in **Admin › System** ([git.md](git.md#cloning-and-pulling)). |
-| With Shown, a clone of the main repository can show that a finding went from one engagement to another | Both pointers can change in one commit. It names the engagements, which such a clone lists anyway, not the finding. |
-| With Hidden, a clone can still name a client in text everybody gets | The names of destinations and brands, templates, `config.yaml`, rule messages, scripts and comments are the same for everyone. Do not write a client's name there. |
-| With Hidden, clones and backups made before keep the IDs | Nothing that is out can be taken back. |
+| A clone is for reading: the server takes no push | Change a finding on the website or over MCP ([git.md](git.md#cloning-and-pulling)). |
+| There is no clone of all engagements | Each is cloned alone. A clone of everything that was made with an earlier version stays on its machine, with the IDs and the findings in it. |
+| A finding cannot be deleted on the website or over MCP | Withdraw it: it is then in no report. An admin of the server can delete its folder ([git.md](git.md#changing-a-file-on-the-server)). |
+| An attachment cannot be deleted on the website or over MCP | Take it out of the text, and the report does not show it. Redact hides a part of a picture, and Purge takes the earlier versions out of the history. An admin of the server can delete the file ([git.md](git.md#changing-a-file-on-the-server)). |
 | A save writes a section heading in its canonical form (`## Name`, spaces after it trimmed) | An unchanged save writes nothing, so only a real change rewrites the heading. |
-| With Hidden, a finding that a pentester or reviewer makes from a template in a clone has the template's name but no version | Such a clone has commits of its own, which the server does not know. Its version numbers over MCP count those. A finding made on the website has the version. |
-| A pushed merge of two changed copies of a template is no version of it | Findings made from the template have no version until its next save. Until then an older finding is compared with one side's text, not the merged one, and Use takes that text. |
+| A finding that was made from a template in a clone and pushed to an earlier version can have the template's name but no version | The clone had commits of its own, which the server does not know. A finding made on the website has the version. |
+| A merge of two changed copies of a template that was pushed to an earlier version is no version of it | Findings made from the template have no version until its next save. Until then an older finding is compared with one side's text, not the merged one, and Use takes that text. |
 | A section, Details row or severity renamed in Admin › Structure is a new version of each template that has it | A finding made before shows `v1 → v2`, and the page it opens shows a dash: nothing but the name changed. The version does not turn yellow for it. |
 | A template's placeholders are filled once, when the finding is made | A host, title or client changed later does not change the finding's text. A finding that has its template's `{{host}}` written as text on purpose cannot be submitted: write `{{ host }}` ([templates.md](templates.md#placeholders)). |
 | An open finding page does not follow a save of its template at once | The new version and its colour show at the next change of a finding in the engagement, or after a reload. |
 | The number of a finding deleted before the upgrade to 1.1 can come back | Only when nothing in the database names it: a draft without chat, reviewers, a check or a lead. A number deleted since is kept. |
 | A lead whose deleted finding's number went to another finding before the upgrade to 1.1 is linked to that one, and stays read-only | Nothing in the database tells the two findings apart. Write a new lead. |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
-| A push that deletes the last pointer to an evidence file leaves the file on the server, and no page can purge it | Purge it first, then delete the pointer. An operator can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
+| Deleting the last pointer to an evidence file on the server leaves the file there, and no page can purge it | Purge it first, then delete the pointer. An admin of the server can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
 | A retest archived before the upgrade has its results in the database only | The website, exports and MCP on the server show them; a clone does not. Reopen the engagement to write them into the files. |
 
 ## MCP
@@ -99,7 +97,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Argument names a tool does not know are ignored | Refusing them would break working clients. |
 | `transition`'s `base` covers `finding.md`, not the attachments | Send `attachments_base` too, the `attachments_hash` from `read_finding`: a changed attachment is then refused. Without it the change is not refused; in verification it drops sign-offs anyway. |
 | `set_field assets` takes the port as a string | An agent sending a number is refused with the format and corrects it. |
-| No MCP tool writes rules | An agent adds rules through git: clone the main repository, add a file under `.yars/rules/`, push as an admin. |
+| No MCP tool writes rules | An admin writes them on **Admin › Rules**, or imports a rule pack there: an agent can write that file ([rules.md](rules.md#starter-rules-and-rule-packs)). |
 | An image or a text file added over MCP (`add_attachment`) is not redacted | The website opens Redact before it sends one; an agent sends the file as it is. Take secrets out of it before it is sent, or redact it on the website after: the original then stays in the history until it is purged. |
 | An `idempotency_key` stays taken for 24 hours when the server stopped between the call's write and its answer | A retry is `busy` until then, never a second write: whether the write was made is not known. Read the finding, the chat or the team board (`list_leads`, `read_lead`), then go on with a new key. |
 | The number of a revoked token can come back | A token's number is the next free one: after the newest token is revoked, the next one made gets its number. History and the chat then show that number on both tokens' writes; Admin › Activity names the account of each. |
@@ -109,7 +107,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The team board does not show that a lead or a message came through a token | It names the account. The notice of a mention names the token, and Admin › Activity has a row for each write. |
 | An export over MCP gives no file | `get_export` names the file; its account downloads it on the Export page within 10 minutes. The Full export is on the website only. |
 | The export history does not show that a token sent | It names the account. Admin › Activity has a row `mcp.export` with the token for each. |
-| A pushed commit can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name a push carries. Only a write over MCP gets the chat row's number and the audit row. |
+| A commit that was pushed to an earlier version can carry the trailer `Via: token #12` | History then shows `#12` on it, as it shows any author name such a commit has. Only a write over MCP gets the chat row's number and the audit row. |
 | A Check finished notice has no token mark | It names who started the run, also when a token started it: the run keeps no token. A webhook's payload names the account only. |
 
 ## Export
@@ -119,7 +117,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Some pandoc builds cannot write docx under `--sandbox`; the fallback runs without it | The text pandoc gets is already cleaned: no raw HTML, and no pictures but those of the findings and the report sections. A static pandoc release keeps the sandbox ([deploy.md](deploy.md)). |
 | Sending to Confluence and Jira was tested against fake servers only | The fakes follow Atlassian's documentation: Confluence Data Center 7.19 and 10.2, Jira Data Center, and the Cloud APIs of December 2026. Unconfirmed on a real one, above all where a self-hosted Confluence lists an attachment's comment, which its documentation leaves open: if YARS does not find it, every send uploads the page's pictures again and leaves those no longer shown. |
 | An upload that fails leaves a new Confluence page empty | The page is remembered, and the next send fills it. Where nothing is remembered (`yars export` without the server's database), the next send is refused for the title: remove the empty page first. |
-| Jira Cloud's search can lag behind a new issue | It only matters where no issue is remembered: with `yars export` on a clone without the server's database, or after a send that was cut off before Jira's answer arrived. A second send right after such a first one can make a second issue. |
+| Jira Cloud's search can lag behind a new issue | It only matters where no issue is remembered: with `yars export` without the server's database, or after a send that was cut off before Jira's answer arrived. A second send right after such a first one can make a second issue. |
 | How a real Jira shows a finding's text was not tried | YARS escapes it by Atlassian's public pages on the wiki notation. They leave open: whether a mark in the middle of a word is markup (YARS leaves `_`, `-` and `+` between two letters or digits as they are); whether an escape holds inside inline code; whether Cloud reads `&#92;`, which YARS writes for a backslash before anything but a letter or digit; and what `@name` does when it is not typed in Jira's editor. A few character pairs, such as `:)` or `(x)`, can turn into icons, and a word such as `SEC-12` into a link to that issue. An invisible character stands before `h1.` or `bq.` at the start of a line when a space follows; a host such as `h1.example` has none. Text in a code block is not touched ([exporters.md](exporters.md#jira-text)). |
 | The Jira attachments were tried against a fake server only | Unconfirmed on a real Jira: that `!name!` and `[text\|^name]` show the file, also while two files have one name; how an issue lists its files; the answers of Data Center to an upload; the permission to delete; and the search address of Cloud at another host than `atlassian.net` ([exporters.md](exporters.md#jira-attachments)). |
 | A send does not wait by itself when Confluence or Jira answers that it had too many requests (429) | The send stops there, and an issue can have some of its files only. The error says how long to wait when the service does; Retry sends the rest ([deploy.md](deploy.md#confluence-and-jira)). |
@@ -133,9 +131,9 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Files sent to Jira stay when they are not sent any more | Turning `attachments` off, removing the destination, or moving, merging, withdrawing or deleting the finding or its engagement deletes nothing in Jira. |
 | A Jira issue can have fewer affected assets than the finding | Jira takes 32,767 characters in a description. The last row then says how many are left out, such as `+120`; the reports and the CSV have them all. YARS does not know a limit that an admin of Jira changed. |
 | A file larger than Jira takes fails the finding | An admin of Jira sets that size. Make the file smaller, or do not use it in the text. |
-| `yars export` on a clone without the server's database sends no files to Jira | It could not tell later which files are its own. The text names them, as without `attachments`. |
+| `yars export` without the server's database sends no files to Jira | It could not tell later which files are its own. The text names them, as without `attachments`. |
 | A Jira destination at `api.atlassian.com` links to the gateway | The issues are made and updated, but their links do not open in a browser. Use the site's address with an API token without scopes for links that do. |
-| A Confluence push updates only the page it made before | The page is remembered per destination, engagement and finding; a push of several findings (`yars export`) has one page of its own. With no page remembered, or when it was deleted or moved to another space, a new page is made. Confluence refuses that when the space has a page of the same title: rename or remove that page. `yars export` on a clone without the server's database remembers nothing. |
+| A Confluence push updates only the page it made before | The page is remembered per destination, engagement and finding; a push of several findings (`yars export`) has one page of its own. With no page remembered, or when it was deleted or moved to another space, a new page is made. Confluence refuses that when the space has a page of the same title: rename or remove that page. `yars export` without the server's database remembers nothing. |
 | A picture over 64 megapixels is left out of the PDF and the Word report | It shows as `[image removed: …]` there and in the preview; the other downloads and destinations keep it. A full-page screenshot 2880 pixels wide is one past 23,301 pixels of height: cut it in two. |
 | A table of more than 60 columns runs off the PDF's page | The columns past the margin are not on the page. The Word report and the preview have them all. |
 | A table row higher than a page is cut at the foot of the PDF's page | A row does not go on over the next page. Put a long text or a tall picture under the table instead. The Word report and the preview have them all. |
@@ -156,7 +154,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The appendices are the same for every engagement | Leave one empty to leave it out of an engagement's report. |
 | The contents of a Word report have no page numbers until **Update Table** | Only Word knows its pages. Its contents have the headings and links to them; a right click on them, or F9, adds the numbers. |
 | The preview has no page numbers, and no page break within a finding | A page of it is as long as what it holds. The PDF breaks it and numbers the pages. The fonts differ when the server has no IBM Plex for the PDF. |
-| YARS comes with no language but English | Push a file with the words of another one ([git.md](git.md#languages)). There is no page to write it. |
+| YARS comes with no language but English | Upload a file with the words of another one under **Export › Brands** ([git.md](git.md#languages)). There is no page to write it. |
 | A CSV holds no section text | Use JSON or SARIF for the full text ([exporters.md](exporters.md#data-formats)). |
 | The JSON names the author, the co-authors, the finders and the reviewers and holds the notes of the assets | The CSV and the SARIF do not. Read it before it goes to a client. |
 | A data file names attached files and does not hold them | The Full ZIP has them ([exporters.md](exporters.md#attached-files)). |
@@ -177,7 +175,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A long word in a brand's name can run off the cover of the PDF | A name breaks only between words. A word of about 30 letters fills the line; beside a classification of 40 characters, one of about 22. A logo takes the name's place. |
 | The classification `false`, in any case, prints nothing in the PDF, and `TRUE` prints `true` | pandoc takes those words for no and yes. The preview shows them as written. |
 | A letter that the PDF's font does not have is missing there, without an error | The font is IBM Plex when the server has it, else TeX Gyre Heros, which has no Cyrillic or Japanese. The preview shows every letter. |
-| Deleting `default.yaml` by a push is not refused when engagements print it without naming it | Their reports have YARS's own cover from then on. Export › Brands says how many they are before it deletes it. Deleting a brand an engagement names is refused in both places. |
+| Deleting the brand `default` is not refused when engagements print it without naming it | Their reports have YARS's own cover from then on. Export › Brands says how many they are before it deletes it. Deleting a brand an engagement names is refused. |
 
 ## Webhooks and mail
 
@@ -215,10 +213,10 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Limit | Note |
 |---|---|
 | In the assets editor, Add row after someone else saved asks before Cancel although nothing was typed | The rows on screen are not what is saved any more; asking is the safer side. |
-| An asset list of more than 2,000 rows (1,600 in a retest's copy), or one too large for a 2 MiB form, cannot be edited on the website | Its editor sends four fields a row, five in a retest's copy (the result), and the server reads at most 10,000 fields and 2 MiB of one form; Save all sends the fields of every open editor in one. The panel's Edit is off, and Edit all leaves the list closed. Change such a list over MCP or git. |
-| A Classification list of more than 500 rows, or one too large for a 2 MiB form, cannot be edited on the website | The panel's Edit is off, and Edit all leaves the list closed. Change such a list over git. |
+| An asset list of more than 2,000 rows (1,600 in a retest's copy), or one too large for a 2 MiB form, cannot be edited on the website | Its editor sends four fields a row, five in a retest's copy (the result), and the server reads at most 10,000 fields and 2 MiB of one form; Save all sends the fields of every open editor in one. The panel's Edit is off, and Edit all leaves the list closed. Change such a list over MCP. |
+| A Classification list of more than 500 rows, or one too large for a 2 MiB form, cannot be edited on the website | The panel's Edit is off, and Edit all leaves the list closed. Change such a list over MCP. |
 | An ID of the OWASP API Security Top 10 (`API1:2023`) has a link and no name | Its site states no licence to copy the names. A CVE has no name either, nor has a CWE that is a category or deprecated. |
-| After a merge a finding can have more than 50 CWE, OWASP and CVE IDs | A merge does not stop at 50. The next Save of the list asks for at most 50, and a push that changes the list is refused until it has no more. |
+| After a merge a finding can have more than 50 CWE, OWASP and CVE IDs | A merge does not stop at 50. The next Save of the list asks for at most 50. |
 | A merge leaves some CWE, OWASP and CVE IDs with the merged finding | It adds none when the target's `references` is a text and not a list: that text stays as it is. An ID written by hand in another spelling (`cwe-89`) is not added either. The Merge page counts the IDs of the finding you merge, whatever the target has. Add the missing ones in the target's Classification. |
 | In the inbox, Search and Go to, a long engagement ID is cut at 96 px | Two date-prefixed IDs (2026-11-acme-webapp, 2026-11-acme-api) can look alike there. On hover, Go to shows the whole ID, the inbox and Search the engagement's name. |
 | Search reads the saved text as it is written | A phrase split by `**` or a link is not found, and the name of a picture in the text is. Text in an open editor, the chat, attachments, report sections, targets, the test coverage, contacts, test accounts, templates and the team board are not searched. |
@@ -243,7 +241,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Save all sends at most 16 MiB | It carries the whole text of every open editor. A larger one is refused, and nothing is written; save each editor alone. One editor's Save sends at most 2 MiB. |
 | Save all does not save a CVSS calculator left as it opened | On a finding without a CVSS vector the calculator opens at the team's standards. Its own Save writes them once all metrics are picked, 8 in CVSS 3.1 and 11 in 4.0. The impact metrics open unpicked unless the team set a usual value. Save all writes the whole vector once you change a metric, a reason or the severity. If a metric is still unpicked then, it refuses and writes nothing, the other editors included. |
 | The git history of the old engagement keeps the text and the pictures of a moved finding | A move is no purge. Who is on that team, or has a clone, can still read them there. |
-| The evidence of a moved finding stays on the server for the old engagement too, until it is purged in the new one | Who was on the old team and has its pointer from a clone can still reach it. No page shows it. The bytes are there twice on a disk without hard links, and in a backup. |
+| The evidence of a moved finding stays on the server for the old engagement too, until it is purged in the new one | No page shows it there. The bytes are there twice on a disk without hard links, and in a backup. |
 | Redacting or purging a picture after the move does not reach the old engagement's history | A redacted picture's original is purged before a move: the Move page asks for it. Purging evidence does reach the old engagement ([git.md](git.md#evidence)). |
 | A move does not change the old client's name in the text | The Move page lists where a template put it, and the engagement's name. A name somebody typed in a finding without a template is not listed ([git.md](git.md#moved-findings)). |
 | A move does not change "F-002" or a full address in a text | The old address of a moved finding opens it, for who can open the new engagement. An address of its History or of a file does not. |
@@ -265,13 +263,13 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | An edited chat message keeps its earlier texts in the database until the message is deleted | No page shows them, and the in-app notices of the message lose their text at the edit. Delete the message to remove the kept texts. A mail that was sent, a webhook delivery and a backup still hold the first text. |
 | Only its writer edits a chat message, and a workflow event, a check's thread and an AI reply are nobody's to edit or delete | A director or a lead of the engagement deletes another account's message; the chat then says `Deleted by` with their name. |
 | An edit of a chat message notifies nobody and reads no `@name` | Names are read when a message is posted. |
-| YARS reads no scanner's file | An assistant can write the findings over MCP ([mcp.md](mcp.md)), or a script in a clone, which you push ([git.md](git.md)). |
+| YARS reads no scanner's file | An assistant or a script can write the findings over MCP ([mcp.md](mcp.md)). |
 | After the login a page is opened again, a typed form is not sent again | The login comes back to the page the form was on. The reasons of the workflow bar stay in their box; other forms are filled again. |
 
 ## Simple workflow
 
 | Limit | Note |
 |---|---|
-| The workflow is chosen once, at `yars init`; a data folder cannot switch between simple and standard | A push that changes `workflow:` in `config.yaml` is refused; `serve` refuses to start when a committed `config.yaml` disagrees with the database; an uncommitted hand edit is undone at start. |
-| Every account has a director's rights: merge, move, purge, archive, deleting an engagement, retests, export setup, editing complete findings | On purpose: the simple workflow has no chain of command. Admin stays separate (Admin pages, `config.yaml` and rule pushes). |
+| The workflow is chosen once, at `yars init`; a data folder cannot switch between simple and standard | `serve` refuses to start when a committed `config.yaml` disagrees with the database; an uncommitted hand edit is undone at start. |
+| Every account has a director's rights: merge, move, purge, archive, deleting an engagement, retests, export setup, editing complete findings | On purpose: the simple workflow has no chain of command. Admin stays separate (the Admin pages). |
 | A webhook consumer keyed on `approve` does not see a simple-workflow finding completed | `finding.status_changed` carries the action `complete` there ([webhooks.md](webhooks.md)). |

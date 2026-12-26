@@ -50,7 +50,7 @@ func backfillTeams(st *store.Store, d *db.DB) error {
 	return d.BackfillTeams(ids)
 }
 
-// startConfig is the first step of every start: a push cut off mid-way
+// startConfig is the first step of every start: a change cut off mid-way
 // leaves no tree behind, then config.yaml is loaded (and checked). The
 // service log is built from it (serverLog), so nothing is logged before.
 func startConfig(r *gitrepo.Repo) (config.Config, error) {
@@ -92,9 +92,9 @@ func serverLogRing(w io.Writer, cfg config.Config, flagLevel string) (*slog.Logg
 // undone (store.FinishDeletes), teams are backfilled, board claims a stop
 // cut off are reset, the database writes a stop cut off after their commit
 // are made (recoverWrites), retest results still in the database go into the
-// findings' files (moveResults), server files are git-ignored, the clone
-// views of deleted accounts are removed and the engagement pointers follow
-// their repositories. Before all of these, engagements a stop cut off
+// findings' files (moveResults), server files are git-ignored, the push setup
+// of an earlier version is removed and the engagement pointers follow their
+// repositories. Before all of these, engagements a stop cut off
 // while they were made are finished (finishEngagements), and any other data
 // from before the database is refused. The store logs to lg. The upgrade
 // test runs it on old data. It changes the folder, so yars serve calls it
@@ -154,10 +154,9 @@ func prepareData(r *gitrepo.Repo, cfg config.Config, lg *slog.Logger) (*db.DB, *
 	if err := ensureIgnored(r); err != nil {
 		return fail("ignore server files", err)
 	}
-	// nobody gets a deleted account's name again, so one that stays is read
-	// by nobody
-	if err := st.DropViews(); err != nil {
-		logs.Or(lg).Warn("start: the clone views of deleted accounts are not removed", "err", err)
+	// what stays is used by nothing: no request reaches a push or a view
+	if err := gitserve.DropOldSetup(r); err != nil {
+		logs.Or(lg).Warn("start: what an earlier version set up for pushes is not removed", "err", err)
 	}
 	if err := st.SyncPointers(); err != nil {
 		return fail("update engagement pointers", err)
@@ -304,7 +303,7 @@ func cmdServe(args []string) error {
 		tlsCfg = &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS12}
 	}
 	// a git that is missing or too old stops the start before anything
-	// changes: with an old one the server would run and refuse every push
+	// changes
 	gitUnread, err := checkGit()
 	if err != nil {
 		return err
@@ -354,12 +353,7 @@ func cmdServe(args []string) error {
 	}
 	warnNoBaseURL(cfg, lg)
 	setupCode := firstRunCode(d, cfg, r.Dir, lg)
-	exe, err := os.Executable()
-	if err != nil {
-		d.Close()
-		return err
-	}
-	srv, err := serverParts(r, cfg, d, st, lg, exe, secure, setupCode)
+	srv, err := serverParts(r, cfg, d, st, lg, secure, setupCode)
 	if err != nil {
 		d.Close()
 		return err
@@ -404,27 +398,19 @@ func logStart(lg *slog.Logger, srv *web.Server, cfg config.Config, dir, addr str
 
 // serverParts builds the server on prepared data: the rules, the accounts,
 // the git and MCP endpoints and the website, each logging to lg (the store
-// got it in prepareData). exe is the yars binary the push hook runs; secure:
-// the site is served over HTTPS; setupCode: firstRunCode's.
-func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, lg *slog.Logger, exe string, secure bool, setupCode string) (*web.Server, error) {
+// got it in prepareData). secure: the site is served over HTTPS; setupCode:
+// firstRunCode's.
+func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, lg *slog.Logger, secure bool, setupCode string) (*web.Server, error) {
 	eng := rules.NewEngine(rules.DirFor(r.Dir), cfg)
 	eng.SetLogger(lg)
 	st.Linter = eng
 	au := auth.New(d)
 	au.Secure, au.Logger = secure, lg
 	hub := events.New()
-	// after a push: drop the cached HEAD, then tell open pages
-	invalidate := func(eng string) {
-		st.Invalidate(eng)
-		hub.Publish(events.Event{Eng: eng, Kind: events.Push})
-	}
 	tokens := auth.NewTokens(d)
 	tokens.Logger = lg
-	gs := gitServer(r, au, tokens, st, exe, invalidate)
+	gs := gitServer(r, au, tokens, st)
 	gs.Logger = lg
-	if err := gs.Setup(); err != nil {
-		return nil, fmt.Errorf("git setup: %w", err)
-	}
 	ix := index.New(st, r)
 	mcpSrv := mcpServer(st, ix, eng, cfg, au.Users)
 	mcpSrv.Logger = lg
@@ -439,11 +425,9 @@ func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, 
 	return ws, nil
 }
 
-// gitServer is the git endpoint of yars serve. The push hook it runs gets no
-// AI key: AI rules do not run on a push (pushRunner).
-func gitServer(r *gitrepo.Repo, au *auth.Auth, tokens *auth.Tokens, st *store.Store, exe string, invalidate func(string)) *gitserve.Server {
-	return &gitserve.Server{Repo: r, Auth: au, HookCmd: hookCmd(exe, r.Dir), Sync: st.SyncPointers, Invalidate: invalidate,
-		Receive: st.ReceivePush, Tokens: tokens, CanSee: st.CanSee, View: st.MainView,
+// gitServer is the git endpoint of yars serve.
+func gitServer(r *gitrepo.Repo, au *auth.Auth, tokens *auth.Tokens, st *store.Store) *gitserve.Server {
+	return &gitserve.Server{Repo: r, Auth: au, Tokens: tokens, CanSee: st.CanSee,
 		// an error holds the password back: who may not log in on the website
 		// does not get in here
 		NeedsTwoFactor: func(u config.User) bool { need, err := st.NeedsTwoFactor(u); return need || err != nil }}

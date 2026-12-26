@@ -52,7 +52,7 @@ const maxAssetRows = 500
 // maxEditorAssets is the longest list the editor opens on. Each row sends
 // four fields, and Go reads at most 10,000 fields of one form (net/url),
 // also of Save all's, which holds every open editor: 2,000 rows leave the
-// others 1,997. A longer list is changed over MCP or git.
+// others 1,997. A longer list is changed over MCP.
 const maxEditorAssets = 2000
 
 // maxRetestAssets is the same for a finding copied into a retest, whose rows
@@ -139,7 +139,7 @@ func (s *Server) assetsEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	v := s.assetsFor(ref, nil)
 	if v.TooLong {
-		http.Error(w, "Affected assets: more rows than the editor can send. Change them over MCP or git.", http.StatusUnprocessableEntity)
+		http.Error(w, "Affected assets: more rows than the editor can send. Change them over MCP.", http.StatusUnprocessableEntity)
 		return
 	}
 	v.Rows = editorRows(v.Rows)

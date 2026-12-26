@@ -153,6 +153,40 @@ func TestCleanLeftoversCountsFilesOnly(t *testing.T) {
 	}
 }
 
+// A changed file that no commit holds, staged or not, is put back at the
+// start, in the main repository and in an engagement's.
+func TestRestoreTrees(t *testing.T) {
+	main, eng := cleanFixture(t)
+	cfg := filepath.Join(main.Dir, ".yars", "config.yaml")
+	put(t, cfg, "severities: [high]\n")
+	if err := main.Commit([]string{".yars/config.yaml"}, "init", gitrepo.Author{Name: "a", Email: "a@x"}); err != nil {
+		t.Fatal(err)
+	}
+	fd := filepath.Join(eng, "findings", "F-001-x", "finding.md")
+	want, err := os.ReadFile(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, fd, "half a save")
+	put(t, cfg, "severities: [x\n")
+	gitCmd(t, main.Dir, "add", ".yars/config.yaml")
+	gitCmd(t, eng, "add", "findings")
+	put(t, filepath.Join(eng, "engagement.yaml"), "not staged\n")
+	if err := RestoreTrees(main); err != nil {
+		t.Fatal(err)
+	}
+	for p, want := range map[string]string{cfg: "severities: [high]\n", fd: string(want), filepath.Join(eng, "engagement.yaml"): "id: acme\n"} {
+		if b, err := os.ReadFile(p); err != nil || string(b) != want {
+			t.Errorf("%s: %q %v", p, b, err)
+		}
+	}
+	for _, dir := range []string{main.Dir, eng} {
+		if st := gitCmd(t, dir, "status", "--porcelain", "--untracked-files=no"); st != "" {
+			t.Errorf("%s is not clean:\n%s", dir, st)
+		}
+	}
+}
+
 // The start removes git's old lock files from the main repository and every
 // engagement's, also one without a commit, and reports each with a count;
 // what it waits for is named by its engagement.
@@ -162,13 +196,8 @@ func TestRemoveStaleLocksOfEveryRepository(t *testing.T) {
 	if _, err := gitrepo.Init(fresh); err != nil {
 		t.Fatal(err)
 	}
-	// a clone view's lock would fail one account's fetch for good
-	view := filepath.Join(main.Dir, ".yars", "views", strings.Repeat("0a", 16))
-	if _, err := gitrepo.Init(view); err != nil {
-		t.Fatal(err)
-	}
 	old := time.Now().Add(-time.Hour)
-	for _, dir := range []string{main.Dir, eng, fresh, view} {
+	for _, dir := range []string{main.Dir, eng, fresh} {
 		lock := filepath.Join(dir, ".git", "index.lock")
 		put(t, lock, "")
 		if err := os.Chtimes(lock, old, old); err != nil {
@@ -177,7 +206,7 @@ func TestRemoveStaleLocksOfEveryRepository(t *testing.T) {
 	}
 	var waited []string
 	got, err := RemoveStaleLocks(main, time.Minute, func(eng string) { waited = append(waited, eng) })
-	if want := []Cleaned{{"", 1}, {"acme", 1}, {"fresh", 1}, {"", 1}}; err != nil || !slices.Equal(got, want) || len(waited) != 0 {
+	if want := []Cleaned{{"", 1}, {"acme", 1}, {"fresh", 1}}; err != nil || !slices.Equal(got, want) || len(waited) != 0 {
 		t.Fatalf("removed %+v %v, waited for %q", got, err, waited)
 	}
 

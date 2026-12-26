@@ -10,10 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/abno525/yars/internal/config"
-	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
-	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/testgit"
 )
 
@@ -105,192 +102,44 @@ func TestRestoreDropsHooksAndConfig(t *testing.T) {
 	}
 }
 
-// The clone views are in a backup: after a restore each goes on from its tip,
-// so nobody's pull stops. A hook in the ZIP's view is left out, and what the
-// restore takes out of its config is set again by the first fetch.
-func TestBackupHoldsViews(t *testing.T) {
-	dir, d, st := dataFolder(t, "acme", "beta")
-	pete := config.User{Username: "pete", Role: "pentester"}
-	if err := d.AddUser(pete); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.AddMembers("acme", "pete"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHidesEngagements(true, config.User{Username: "ann", IsAdmin: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SyncPointers(); err != nil {
-		t.Fatal(err)
-	}
-	v, err := st.MainView(pete, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tip, err := gitrepo.ReadHead(v.Dir)
-	if err != nil || tip == "" {
-		t.Fatalf("no tip: %q %v", tip, err)
-	}
-	if err := os.MkdirAll(filepath.Join(v.Dir, ".git", "hooks"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(v.Dir, ".git", "hooks", "pre-receive"), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	dest := filepath.Join(t.TempDir(), "restored")
-	if _, err := Restore(backupFile(t, dir, d, st), dest); err != nil {
-		t.Fatal(err)
-	}
-	rel, err := filepath.Rel(dir, v.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	restored := filepath.Join(dest, rel)
-	if got, err := gitrepo.ReadHead(restored); err != nil || got != tip {
-		t.Fatalf("the restored view is at %q (%v), was at %s", got, err, tip)
-	}
-	if _, err := os.Stat(filepath.Join(restored, ".git", "hooks", "pre-receive")); !os.IsNotExist(err) {
-		t.Errorf("the view's hook is restored (%v)", err)
-	}
-	// git config fails for a key that is not set, and says nothing then
-	if got, _ := testgit.Try(restored, "config", "--local", "http.receivepack"); got != "" {
-		t.Fatalf("a restore keeps http.receivepack=%q: this test shows nothing", got)
-	}
-
-	r2, err := gitrepo.Open(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d2, err := db.Open(filepath.Join(dest, ".yars", "yars.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d2.Close()
-	st2 := store.New(r2, config.Default(), d2)
-	if _, err := st2.CreateFinding("acme", "XSS", alice); err != nil {
-		t.Fatal(err)
-	}
-	if err := st2.SyncPointers(); err != nil {
-		t.Fatal(err)
-	}
-	v2, err := st2.MainView(pete, true)
-	if err != nil || v2 == nil || v2.Dir != restored {
-		t.Fatalf("the view after the restore: %v %v", v2, err)
-	}
-	if got := testgit.Run(t, restored, "config", "--local", "http.receivepack"); got != "false" {
-		t.Errorf("http.receivepack is %q after the first fetch", got)
-	}
-	if parent := testgit.Run(t, restored, "rev-parse", "HEAD^"); parent != tip {
-		t.Errorf("the view goes on from %s, want %s", parent, tip)
-	}
-}
-
-// yars backup copies without a lock: a fetch in that moment can leave a view
-// in the ZIP whose tip is not among its objects. A restore drops such a view
-// and keeps the whole ones, so the next fetch makes it anew.
-func TestRestoreDropsHalfCopiedView(t *testing.T) {
+// The backup of an older YARS holds copies of the main repository, one for each
+// account that cloned it, and one can be half-copied. A restore leaves them
+// out, and a backup taken before the start removed them does too.
+func TestRestoreLeavesViewsOut(t *testing.T) {
 	dir, d, st := dataFolder(t, "acme")
-	pete, rita := config.User{Username: "pete", Role: "pentester"}, config.User{Username: "rita", Role: "reviewer"}
-	for _, u := range []config.User{pete, rita} {
-		if err := d.AddUser(u); err != nil {
+	const half, whole = ".yars/views/0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a/", ".yars/views/0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b/"
+	views := map[string]string{half + ".git/config": "[core]\n", half + ".git/hooks/pre-receive": "#!/bin/sh\n",
+		whole + ".git/HEAD": "ref: refs/heads/main\n", whole + ".git/refs/": "", whole + ".git/objects/": ""}
+	for name, body := range views {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := d.AddMembers("acme", u.Username); err != nil {
+		if strings.HasSuffix(name, "/") {
+			if err := os.MkdirAll(p, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := st.SetHidesEngagements(true, config.User{Username: "ann", IsAdmin: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SyncPointers(); err != nil {
-		t.Fatal(err)
-	}
-	view := func(st *store.Store, u config.User) *gitrepo.Repo {
-		t.Helper()
-		v, err := st.MainView(u, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-	half, whole := view(st, pete), view(st, rita)
-
-	zipPath := filepath.Join(t.TempDir(), "backup.zip")
-	out, err := os.Create(zipPath)
+	now := backupFile(t, dir, d, st)
+	zr, err := zip.OpenReader(now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	zw := zip.NewWriter(out)
-	moved := false
-	b := &writer{zw: zw, root: dir, beforeInfo: func(p string) {
-		if p != filepath.Join(half.Dir, ".git", "refs") {
-			return
+	defer zr.Close()
+	for _, f := range zr.File {
+		if strings.HasPrefix(f.Name, ".yars/views") {
+			t.Errorf("the backup holds %s", f.Name)
 		}
-		moved = true
-		if _, err := st.CreateFinding("acme", "XSS", alice); err != nil {
-			t.Error(err)
-		}
-		if err := st.SyncPointers(); err != nil {
-			t.Error(err)
-		}
-		view(st, pete)
-	}}
-	if err := b.walk(dir, true); err != nil {
-		t.Fatal(err)
 	}
-	if !moved {
-		t.Fatal("the view did not move while it was copied")
-	}
-	if err := b.walk(filepath.Join(dir, "engagements", "acme"), false); err != nil {
-		t.Fatal(err)
-	}
-	snap := filepath.Join(t.TempDir(), "yars.db")
-	if err := d.Snapshot(snap); err != nil {
-		t.Fatal(err)
-	}
-	info, err := os.Stat(snap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := b.add(snap, dbEntry, info); err != nil {
-		t.Fatal(err)
-	}
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatal(err)
-	}
-
 	dest := filepath.Join(t.TempDir(), "restored")
-	if _, err := Restore(zipPath, dest); err != nil {
-		t.Fatal(err)
+	if rep, err := Restore(rezip(t, now, func(name string) string { return name }, views), dest); err != nil || rep.Findings != 1 {
+		t.Fatalf("restore: %+v %v", rep, err)
 	}
-	in := func(v *gitrepo.Repo) string {
-		return filepath.Join(dest, ".yars", "views", filepath.Base(v.Dir))
-	}
-	if _, err := os.Stat(in(half)); !os.IsNotExist(err) {
-		t.Errorf("the half-copied view is restored (%v)", err)
-	}
-	tip, err := gitrepo.ReadHead(whole.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := gitrepo.ReadHead(in(whole)); err != nil || got != tip {
-		t.Errorf("the whole view is at %q (%v), was at %s", got, err, tip)
-	}
-
-	r2, err := gitrepo.Open(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d2, err := db.Open(filepath.Join(dest, filepath.FromSlash(dbEntry)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d2.Close()
-	if v := view(store.New(r2, config.Default(), d2), pete); v == nil || v.Dir != in(half) {
-		t.Errorf("pete's view after the restore: %v", v)
+	if _, err := os.Lstat(filepath.Join(dest, ".yars", "views")); !os.IsNotExist(err) {
+		t.Errorf("the views are restored (%v)", err)
 	}
 }
 

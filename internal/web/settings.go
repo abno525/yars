@@ -96,10 +96,10 @@ func (s *Server) tokenActionLabel(a string) string {
 // list does not know as it is stored).
 func tokenCan(t db.TokenInfo, simple bool) string {
 	switch {
+	case t.Kind == db.TokenGit, t.ReadOnly(): // Git only reads, whatever an old token was given
+		return "read only"
 	case slices.Contains(t.Scopes, db.ScopeAll):
 		return "all actions"
-	case t.ReadOnly():
-		return "read only"
 	}
 	var names []string
 	for _, a := range db.TokenActions {
@@ -439,6 +439,9 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 	f := tokenForm{Name: strings.TrimSpace(r.FormValue("name")), Kind: r.FormValue("kind"), Access: r.FormValue("access"),
 		Engs: r.FormValue("engs"), Expires: r.FormValue("expires")}
+	if f.Kind == db.TokenGit {
+		f.Access = "read" // a clone is for reading, and the page has Access off
+	}
 	spec := db.TokenSpec{Name: f.Name, Kind: f.Kind}
 	var picked []string
 	for _, a := range s.tokenActions() { // in the list's order; a hidden one is not taken

@@ -327,13 +327,13 @@ func TestCoverageBrokenFile(t *testing.T) {
 	for _, b := range []string{between(rec.Body.String(), `id="coverage-INFO"`, "</section>"), e.do(t, "alice", "GET", covInfo, nil, nil).Body.String()} {
 		wantAll(t, "the panel", b, `<span class="pstate error" title="`+words+`">`+words+`</span>`, `<button type="button" class="btn ghost sm w96" disabled>Edit</button>`, "WSTG-INFO-01")
 	}
-	if rec := e.do(t, "alice", "GET", covInfo+"/edit", nil, nil); rec.Code != http.StatusUnprocessableEntity || strings.TrimSpace(rec.Body.String()) != words+"; change it with git" {
+	if rec := e.do(t, "alice", "GET", covInfo+"/edit", nil, nil); rec.Code != http.StatusUnprocessableEntity || strings.TrimSpace(rec.Body.String()) != words+"; change it on the server" {
 		t.Errorf("edit: %d %s", rec.Code, rec.Body.String())
 	}
 	for _, op := range []string{"", "draw"} {
 		f := covForm(store.CoverageHash(nil), "WSTG-INFO-01", "tested", "", "")
 		f.Set("op", op)
-		if b := e.postTargets(t, "alice", covInfo, f, http.StatusUnprocessableEntity); strings.TrimSpace(b) != words+"; change it with git" {
+		if b := e.postTargets(t, "alice", covInfo, f, http.StatusUnprocessableEntity); strings.TrimSpace(b) != words+"; change it on the server" {
 			t.Errorf("op %q: %s", op, b)
 		}
 	}

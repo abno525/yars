@@ -1,6 +1,7 @@
 package web
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -174,6 +175,39 @@ func TestTokenCreatedOnce(t *testing.T) {
 	}
 	if l := tokens.ListFor("alice"); len(l) != 1 {
 		t.Fatalf("tokens left %d", len(l))
+	}
+}
+
+// A Git token reads, whatever the form says: a clone is for reading. One that
+// an earlier version made with actions is listed as reading only too, and the
+// form has Access and Actions off while Git is picked.
+func TestGitTokenReadsOnly(t *testing.T) {
+	e := setup(t)
+	tokens := auth.NewTokens(e.srv.Store.DB())
+	for _, access := range []url.Values{{"access": {"actions"}, "action": {"edit", "create"}}, {}} {
+		f := url.Values{"name": {"laptop"}, "kind": {"git"}, "engs": {"all"}, "expires": {"30"}, "password": {"pw"}}
+		maps.Copy(f, access)
+		rec := e.do(t, "alice", "POST", "/settings/tokens/new", f, nil)
+		_, info, ok := tokens.Verify(secretRe.FindString(e.follow(t, "alice", rec)), db.TokenGit)
+		if !ok || !info.ReadOnly() {
+			t.Errorf("%v: %d, token %v %+v", access, rec.Code, ok, info)
+		}
+	}
+	if _, _, err := tokens.Create("bob", "bob", db.TokenSpec{Name: "old", Kind: db.TokenGit, Scopes: []string{"edit", "create"}}); err != nil {
+		t.Fatal(err)
+	}
+	if b := e.do(t, "bob", "GET", "/settings", nil, nil).Body.String(); !strings.Contains(b, "read only") || strings.Contains(b, "edit, ") {
+		t.Errorf("a Git token with actions is not listed as reading only:\n%s", b)
+	}
+	js := script(t, "app.js")
+	for _, want := range []string{
+		`var git = form.querySelector('[name=kind][value=git]').checked;`,
+		`form.querySelectorAll('[name=access], [name=action]').forEach(function (f) { f.disabled = git; });`,
+		`if (git) form.querySelector('[name=access][value=read]').checked = true;`,
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js lacks %s", want)
+		}
 	}
 }
 

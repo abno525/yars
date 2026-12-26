@@ -295,7 +295,7 @@ func TestUpdateTargetsKeepsTheFile(t *testing.T) {
 			n, text = n+1, scopeNow(t, dir)
 			err = s.UpdateTargets(eng, TargetsIn, rowsOf("b"), "", uDora)
 		}
-		if !errors.Is(err, ErrInvalidValue) || !strings.HasSuffix(err.Error(), ": report/scope.yaml has a comment at the first column inside the list, or is not written one key per line, each at the first column; change it with git") {
+		if !errors.Is(err, ErrInvalidValue) || !strings.HasSuffix(err.Error(), ": report/scope.yaml has a comment at the first column inside the list, or is not written one key per line, each at the first column; change it on the server") {
 			t.Errorf("%q: %v", text, err)
 		}
 		if got := scopeNow(t, dir); got != text || commitCount(t, dir) != n {

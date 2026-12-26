@@ -53,10 +53,7 @@ func setupEnv(t *testing.T) *gitEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gs := &Server{Repo: r, Auth: auth.New(d), Tokens: tk, CanSee: st.CanSee, Sync: st.SyncPointers, Invalidate: st.Invalidate}
-	if err := gs.Setup(); err != nil {
-		t.Fatal(err)
-	}
+	gs := &Server{Repo: r, Auth: auth.New(d), Tokens: tk, CanSee: st.CanSee}
 	mux := http.NewServeMux()
 	mux.Handle("/git/", gs.Handler())
 	srv := httptest.NewServer(mux)

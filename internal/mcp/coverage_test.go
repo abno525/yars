@@ -142,7 +142,7 @@ func TestReadCoverageBroken(t *testing.T) {
 	f.covered("INFO", store.CoverageRow{Test: "WSTG-INFO-01", State: "tested"})
 	f.breakCoverage()
 	text, isErr := f.wire(bob, "read_coverage", acme())
-	if m := object(t, "read_coverage", text); isErr || m["problem"] != "report/coverage.yaml does not load; change it with git" ||
+	if m := object(t, "read_coverage", text); isErr || m["problem"] != "report/coverage.yaml does not load; change it on the server" ||
 		len(m["chapters"].([]any)) != 0 || strings.Contains(text, "marker7q") {
 		t.Errorf("a broken file: %s", text)
 	}

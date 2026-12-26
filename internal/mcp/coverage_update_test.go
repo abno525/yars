@@ -128,7 +128,7 @@ func TestUpdateCoverageBroken(t *testing.T) {
 	f.covered("INFO", store.CoverageRow{Test: "WSTG-INFO-01", State: "tested"})
 	f.breakCoverage()
 	text, isErr := f.call(bob, "update_coverage", setTests(`[{"test":"WSTG-INFO-02","state":"tested"}]`))
-	refused(t, "a broken file", text, isErr, "invalid", "report/coverage.yaml does not load; change it with git")
+	refused(t, "a broken file", text, isErr, "invalid", "report/coverage.yaml does not load; change it on the server")
 	if strings.Contains(text, "marker7q") {
 		t.Errorf("the file's words: %s", text)
 	}

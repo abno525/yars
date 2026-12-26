@@ -62,7 +62,7 @@ func Restore(zipPath, destDir string) (Report, error) {
 // RestoreSealed unpacks the backup at path into destDir (missing or empty),
 // resets every repository to the commit the backup records for it, and
 // verifies the result: the database opens and passes quick_check, and every
-// repository passes git fsck (a clone view that does not is left out).
+// repository passes git fsck.
 // Nothing is unpacked before every entry is known to be a plain file or
 // folder inside the data folder and the database is not newer than this
 // build; on a failure destDir is as it was before. A repository the backup
@@ -209,7 +209,7 @@ func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo f
 		}
 		name := strings.TrimSuffix(f.Name, "/")
 		// an older YARS put in what lay there: left out, whatever it is
-		if inWork(name) {
+		if leftOut(name) {
 			continue
 		}
 		lay.note(f.Name, f.Mode().IsDir())
@@ -265,10 +265,6 @@ func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo f
 			return rep, err
 		}
 		rep.PointInTime, rep.NotReset = len(left) == 0, strings.Join(left, ", ")
-	}
-	if err := dropBrokenViews(destDir); err != nil {
-		undo()
-		return rep, err
 	}
 	if err := check(destDir, &rep); err != nil {
 		undo()
@@ -478,14 +474,14 @@ const maxGitConfig = 1 << 20
 // (gitDropped) and writes the config again from its kept settings
 // (gitconfig.go), so nothing unpacked makes git run a program or read
 // objects that are not in the ZIP. It knows them by the names a
-// case-insensitive file system reads (fold): HOOKS too. The work folder of a
-// backup is left out.
+// case-insensitive file system reads (fold): HOOKS too. What no backup holds
+// any more is left out (leftOut).
 func unpack(files []*zip.File, dest string) error {
 	for _, f := range files {
 		if f.Name == metaEntry {
 			continue // read by Restore; never a file of the data folder
 		}
-		if inWork(strings.TrimSuffix(f.Name, "/")) {
+		if leftOut(strings.TrimSuffix(f.Name, "/")) {
 			continue // not looked at by restoreZip either
 		}
 		target := filepath.Join(dest, filepath.FromSlash(path.Clean(f.Name)))
@@ -548,41 +544,8 @@ func extract(f *zip.File, target string, perm os.FileMode) error {
 	return out.Close()
 }
 
-// dropBrokenViews removes the unpacked clone views that git fsck refuses. A
-// backup taken without locks can hold one that a fetch moved while it was
-// copied, and its account could not clone or pull any more. The server makes
-// a missing view anew at the next fetch, so none of them fails a restore.
-func dropBrokenViews(dest string) error {
-	views := filepath.Join(dest, filepath.FromSlash(viewsDir))
-	if fi, err := os.Lstat(views); err != nil || !fi.IsDir() {
-		return nil // nobody cloned one
-	}
-	ents, err := os.ReadDir(views)
-	if err != nil {
-		return err
-	}
-	for _, e := range ents {
-		dir := filepath.Join(views, e.Name())
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-			continue // no repository
-		}
-		r, err := gitrepo.Open(dir)
-		if err == nil {
-			err = r.Fsck()
-		}
-		if err == nil {
-			continue
-		}
-		if err := os.RemoveAll(dir); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// check opens the restored database and checks every repository but the clone
-// views (dropBrokenViews). It notes in rep the number of engagement
-// repositories and what checkDatabase counts.
+// check opens the restored database and checks every repository. It notes in
+// rep the number of engagement repositories and what checkDatabase counts.
 func check(dest string, rep *Report) error {
 	if err := checkDatabase(filepath.Join(dest, filepath.FromSlash(dbEntry)), rep); err != nil {
 		return fmt.Errorf("database: %w", err)

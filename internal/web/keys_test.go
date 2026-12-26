@@ -413,10 +413,10 @@ func TestNavKeysDeclared(t *testing.T) {
 	}
 }
 
-// The engagements list: n opens New engagement (who may make one), c copies
-// the clone command (the findings list's too), and on the row the keys moved
-// to a archives its engagement (asking first) and r reopens an archived one.
-// A row's keys act on the focused row only, never on the first one found.
+// The engagements list: n opens New engagement (who may make one), and on the
+// row the keys moved to a archives its engagement (asking first) and r reopens
+// an archived one. A row's keys act on the focused row only, never on the first
+// one found. On an engagement's findings list c copies its clone command.
 func TestEngagementListKeys(t *testing.T) {
 	e := setup(t)
 	e.srv.Git = http.NotFoundHandler()
@@ -427,7 +427,6 @@ func TestEngagementListKeys(t *testing.T) {
 	e.srv.Store.Archive("beta", dora)
 	b := e.do(t, "dora", "GET", "/", nil, nil).Body.String()
 	for _, w := range []string{`<a class="btn primary w152" href="/engagements/new" aria-keyshortcuts="N">New engagement</a>`,
-		`data-copy="clone-cmd" aria-keyshortcuts="C">Copy</button>`,
 		`<tr data-eng="acme" data-rowkeys>`, `<tr class="off" data-eng="beta" data-rowkeys>`,
 		`<button class="btn secondary sm w112" data-confirm="Archive ACME Web?" aria-keyshortcuts="A">Archive</button>`,
 		`<button class="btn secondary sm w112" aria-keyshortcuts="R">Reopen</button>`} {

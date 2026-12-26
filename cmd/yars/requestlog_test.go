@@ -29,10 +29,10 @@ type served struct {
 
 // serveLogged sets up a data folder and serves it through the steps of yars
 // serve (startConfig, prepareData, serverParts), every part logging to lg:
-// what a test reads in the log is what the service would write. exe is the
-// binary the push hook runs. The accounts alice (pentester) and dora
-// (director, admin) have the password pw; the engagement acme is alice's.
-func serveLogged(t *testing.T, lg *slog.Logger, exe, pw string) *served {
+// what a test reads in the log is what the service would write. The accounts
+// alice (pentester) and dora (director, admin) have the password pw; the
+// engagement acme is alice's.
+func serveLogged(t *testing.T, lg *slog.Logger, pw string) *served {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
 	if err := cmdInit([]string{dir}); err != nil {
@@ -56,7 +56,7 @@ func serveLogged(t *testing.T, lg *slog.Logger, exe, pw string) *served {
 			t.Fatal(err)
 		}
 	}
-	srv, err := serverParts(r, cfg, d, st, lg, exe, false, "")
+	srv, err := serverParts(r, cfg, d, st, lg, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func serveLogged(t *testing.T, lg *slog.Logger, exe, pw string) *served {
 func TestRequestLineGitAndMCP(t *testing.T) {
 	const pw = "zqgitpass7f3kq"
 	lg, out := logs.NewRecorder()
-	s := serveLogged(t, lg, "yars", pw)
+	s := serveLogged(t, lg, pw)
 	if _, err := s.st.CreateFinding("acme", "SQL injection", gitrepo.Author{Name: "alice", Email: "alice@yars.local"}); err != nil {
 		t.Fatal(err)
 	}

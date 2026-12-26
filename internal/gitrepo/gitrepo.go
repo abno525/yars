@@ -4,6 +4,7 @@ package gitrepo
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -87,9 +88,11 @@ func (r *Repo) runWithin(timeout time.Duration, env []string, args ...string) (s
 }
 
 // runIn is runWithin with something to read on stdin, and the output as
-// bytes (a batch of blobs is not copied into a string and back).
+// bytes (a batch of blobs is not copied into a string and back). The hooks are
+// the repository's own: the machine's (a global core.hooksPath) are for the
+// commits of people.
 func (r *Repo) runIn(timeout time.Duration, env []string, stdin io.Reader, args ...string) ([]byte, error) {
-	return within(timeout, env, stdin, append([]string{"-C", r.Dir, "-c", "commit.gpgsign=false", "-c", "advice.addEmbeddedRepo=false"}, args...), args)
+	return within(timeout, env, stdin, append([]string{"-C", r.Dir, "-c", "commit.gpgsign=false", "-c", "advice.addEmbeddedRepo=false", "-c", "core.hooksPath=.git/hooks"}, args...), args)
 }
 
 // within runs git with argv inside the time limit; an error names the
@@ -156,14 +159,7 @@ func Open(dir string) (*Repo, error) {
 const RefFormatEnv = "GIT_DEFAULT_REF_FORMAT=files"
 
 // Init creates a repository in dir (branch main) if none exists, then opens it.
-func Init(dir string) (*Repo, error) { return initWith(dir) }
-
-// InitAs is Init with an object format (sha1, sha256).
-func InitAs(dir, format string) (*Repo, error) {
-	return initWith(dir, "--object-format="+format)
-}
-
-func initWith(dir string, options ...string) (*Repo, error) {
+func Init(dir string) (*Repo, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -171,7 +167,7 @@ func initWith(dir string, options ...string) (*Repo, error) {
 		// refs as files, whatever init.defaultRefFormat says: ReadHead reads
 		// them without git. (Not --ref-format: git before 2.45 has no such
 		// option, and ignores the variable.)
-		if _, err := within(Timeout, []string{RefFormatEnv}, nil, append(append([]string{"init", "-q", "-b", "main"}, options...), dir), []string{"init"}); err != nil {
+		if _, err := within(Timeout, []string{RefFormatEnv}, nil, []string{"init", "-q", "-b", "main", dir}, []string{"init"}); err != nil {
 			return nil, err
 		}
 	}
@@ -241,6 +237,17 @@ func (r *Repo) SetConfig(key, value string) error {
 	return err
 }
 
+// UnsetConfig removes a repository-local git config value; one that is not set
+// is no error.
+func (r *Repo) UnsetConfig(key string) error {
+	_, err := r.run(nil, "config", "--local", "--unset-all", key)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 5 { // git's code for "not there"
+		return nil
+	}
+	return err
+}
+
 // GitDir returns the absolute path of the .git directory.
 func (r *Repo) GitDir() (string, error) {
 	out, err := r.run(nil, "rev-parse", "--absolute-git-dir")
@@ -292,21 +299,14 @@ func (r *Repo) ChangedFiles(old, new string) ([]Change, error) {
 // emptyTree is the empty tree's id in r's object format (SHA-256 only in
 // a repository made with it by hand).
 func (r *Repo) emptyTree() (string, error) {
-	format, err := r.ObjectFormat()
+	out, err := r.run(nil, "rev-parse", "--show-object-format")
 	if err != nil {
 		return "", err
 	}
-	if format == "sha256" {
+	if strings.TrimSpace(out) == "sha256" {
 		return "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321", nil
 	}
 	return "4b825dc642cb6eb9a060e54bf8d69288fbee4904", nil
-}
-
-// ObjectFormat is the repository's: sha1, or sha256 in one made with it by
-// hand.
-func (r *Repo) ObjectFormat() (string, error) {
-	out, err := r.run(nil, "rev-parse", "--show-object-format")
-	return strings.TrimSpace(out), err
 }
 
 // CommitAuthor identifies who a commit claims to be authored by.
@@ -430,6 +430,15 @@ func (r *Repo) ListTree(rev, dir string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// Files returns the paths of all files below dir at rev, in its folders too.
+func (r *Repo) Files(rev, dir string) ([]string, error) {
+	out, err := r.run(nil, "ls-tree", "-r", "--name-only", "-z", rev, strings.TrimSuffix(dir, "/")+"/")
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
 }
 
 // Show returns a file's content at a revision.

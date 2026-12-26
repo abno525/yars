@@ -92,7 +92,7 @@ Select a webhook in the list. Its Deliveries panel has two buttons.
 | `finding.retest_result` | `state` (`fixed`, `partially_fixed`, `not_fixed`, `risk_accepted` or `not_retested`), sent when the result changes |
 | `finding.merged` | `finding` is the finding merged into, `source` the merged finding's ID; the merged finding's withdraw is a `finding.status_changed` whose `withdraw_type` is `duplicate` and whose `duplicate_of` is the target |
 | `finding.moved` | None. `engagement` and `finding` are where the finding is now, with its new ID. The engagement it came from is not named. No `finding.created` is sent |
-| `finding.deleted` | None. A push deleted the finding, or it was moved to another engagement, which is not named. `finding` is as it was, with its old ID. `url` is the engagement: the finding has no page there any more |
+| `finding.deleted` | None. The finding was moved to another engagement, which is not named. `finding` is as it was, with its old ID. `url` is the engagement: the finding has no page there any more |
 | `chat.resolved` | `action` (`resolve` or `reopen`), `message`: `{id, section, reply}`, where `id` is the marker and `reply` the thread. A dismissal that resolves a result's thread sends `resolve` by the person who dismissed |
 | `engagement.created` | `type` (`pentest` or `retest`), `source` (a retest's engagement), `name`; no `finding` |
 | `engagement.archived` | `action` (`archive` or `unarchive`); no `finding` |

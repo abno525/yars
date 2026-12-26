@@ -18,7 +18,6 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
-	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 	"github.com/abno525/yars/internal/wstg"
 )
@@ -510,30 +509,6 @@ func TestContributingListsCIsCommands(t *testing.T) {
 	}
 	if n < 5 || !strings.Contains(c, "staticcheck@v") {
 		t.Errorf("%d commands read from the test job; staticcheck must be one", n)
-	}
-}
-
-// The git guide names what a push says about evidence as the code writes it.
-func TestGitGuideEvidence(t *testing.T) {
-	g, err := Page("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pointer := string(store.Pointer{SHA256: "1a2b" + strings.Repeat("0", 60), Size: 5}.Bytes())
-	start := pointer[:strings.Index(pointer, "1a2b")]
-	for what, data := range map[string]string{
-		"a program": "\x7fELF\x02\x01\x01\x00", "the file itself": "%PDF-1.7\n",
-		"a pointer to nothing": pointer, "a pointer cut off": start,
-	} {
-		err := store.CheckAttachment("x", []byte(data), false, nil)
-		if err == nil {
-			t.Errorf("%s is accepted", what)
-			continue
-		}
-		words := strings.TrimPrefix(err.Error(), store.ErrInvalidValue.Error()+": ")
-		if !strings.Contains(g, "| `…/attachments/x: "+words+"` |") {
-			t.Errorf("%s: the guide has no row for %q", what, words)
-		}
 	}
 }
 

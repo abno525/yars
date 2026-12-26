@@ -3,14 +3,15 @@ package gitserve
 import (
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/store"
 )
 
 func status(t *testing.T, method, url, user, pw string) int {
@@ -28,16 +29,12 @@ func status(t *testing.T, method, url, user, pw string) int {
 // Engagement repos are for the engagement's team (and directors, admins).
 func TestNonMemberNotFound(t *testing.T) {
 	srv, _, d := setupDB(t)
-	refs := srv.URL + "/git/e/acme/info/refs?service=git-upload-pack"
+	refs := srv.URL + acmeRefs
 	if c := status(t, "GET", refs, "pen2", "pw"); c != 404 {
 		t.Fatalf("non-member: %d", c)
 	}
 	if c := status(t, "GET", refs, "alice", "pw"); c != 200 {
 		t.Fatalf("member: %d", c)
-	}
-	// the main repo (settings) is open to every account
-	if c := status(t, "GET", srv.URL+"/git/yars/info/refs?service=git-upload-pack", "pen2", "pw"); c != 200 {
-		t.Fatalf("main repo: %d", c)
 	}
 	d.SetDisabled("alice", true)
 	if c := status(t, "GET", refs, "alice", "pw"); c != 401 {
@@ -68,6 +65,7 @@ func TestForeignEngagementIsNotFound(t *testing.T) {
 	for _, c := range []struct{ method, rest string }{
 		{"GET", "/info/refs?service=git-upload-pack"},
 		{"GET", "/info/refs?service=git-receive-pack"},
+		{"POST", "/git-receive-pack"},
 		{"GET", "/HEAD"},
 	} {
 		theirs, none := ask(c.method, "acme", c.rest), ask(c.method, "nosuch", c.rest)
@@ -77,52 +75,43 @@ func TestForeignEngagementIsNotFound(t *testing.T) {
 	}
 }
 
+// A Git token is a password for its own account, whatever its actions, and one
+// for some engagements reaches those only.
 func TestGitTokens(t *testing.T) {
-	srv, _, d := setupDB(t)
-	tk := auth.NewTokens(d)
-	read, _, err := tk.Create("alice", "alice", db.TokenSpec{Kind: db.TokenGit, Scopes: []string{db.ScopeRead}})
-	if err != nil {
+	srv, r, d := setupDB(t)
+	if err := store.New(r, config.Default(), d).CreateEngagement(store.Engagement{ID: "beta", Name: "Beta"}, gitrepo.Author{Name: "a", Email: "a@a"}); err != nil {
 		t.Fatal(err)
 	}
-	edit, _, _ := tk.Create("alice", "alice", db.TokenSpec{Kind: db.TokenGit, Scopes: []string{"edit"}, Engagements: []string{"acme"}})
-	mcpTok, _, _ := tk.Create("alice", "alice", db.TokenSpec{Kind: db.TokenMCP, Scopes: []string{db.ScopeAll}})
-	fetch := srv.URL + "/git/e/acme/info/refs?service=git-upload-pack"
-	push := srv.URL + "/git/e/acme/info/refs?service=git-receive-pack"
-	if c := status(t, "GET", fetch, "alice", read); c != 200 {
-		t.Fatalf("read token fetch: %d", c)
+	if err := d.AddMembers("beta", "alice"); err != nil {
+		t.Fatal(err)
 	}
-	if c := status(t, "GET", push, "alice", read); c != 403 {
-		t.Fatalf("read token push: %d", c)
+	tk := auth.NewTokens(d)
+	token := func(s db.TokenSpec) string {
+		t.Helper()
+		pw, _, err := tk.Create("alice", "alice", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pw
 	}
-	if c := status(t, "POST", srv.URL+"/git/e/acme/git-receive-pack", "alice", read); c != 403 {
-		t.Fatalf("read token receive-pack: %d", c)
+	read := token(db.TokenSpec{Kind: db.TokenGit, Scopes: []string{db.ScopeRead}})
+	one := token(db.TokenSpec{Kind: db.TokenGit, Scopes: []string{"edit"}, Engagements: []string{"acme"}})
+	mcp := token(db.TokenSpec{Kind: db.TokenMCP, Scopes: []string{db.ScopeAll}})
+	beta := "/git/e/beta/info/refs?service=git-upload-pack"
+	for _, c := range []struct {
+		name, path, user, pw string
+		code                 int
+	}{
+		{"a token to read", acmeRefs, "alice", read, 200},
+		{"the same in another engagement", beta, "alice", read, 200},
+		{"a token for one engagement", acmeRefs, "alice", one, 200},
+		{"the same in another engagement", beta, "alice", one, 403},
+		{"a token under another name", acmeRefs, "pen2", read, 401},
+		{"an MCP token", acmeRefs, "alice", mcp, 401},
+	} {
+		if got := status(t, "GET", srv.URL+c.path, c.user, c.pw); got != c.code {
+			t.Errorf("%s: %d, want %d", c.name, got, c.code)
+		}
 	}
-	if c := status(t, "GET", push, "alice", edit); c != 200 {
-		t.Fatalf("edit token push: %d", c)
-	}
-	// a token of another account, or of the MCP kind, is not a password
-	if c := status(t, "GET", fetch, "pen2", read); c != 401 {
-		t.Fatalf("token under another name: %d", c)
-	}
-	if c := status(t, "GET", fetch, "alice", mcpTok); c != 401 {
-		t.Fatalf("mcp token on git: %d", c)
-	}
-	// a token limited to engagements can't reach the main repo
-	if c := status(t, "GET", srv.URL+"/git/yars/info/refs?service=git-upload-pack", "alice", edit); c != 403 {
-		t.Fatalf("restricted token on the main repo: %d", c)
-	}
-	// a real clone with a read token works; its push is refused
-	dst := filepath.Join(t.TempDir(), "clone")
-	url := strings.Replace(srv.URL, "http://", "http://alice:"+read+"@", 1) + "/git/e/acme"
-	cmd := exec.Command("git", "clone", "-q", url, dst)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("clone: %v %s", err, out)
-	}
-	os.WriteFile(filepath.Join(dst, "notes.txt"), []byte("hi\n"), 0o644)
-	gitCmd(t, dst, "add", "-A")
-	gitCmd(t, dst, "commit", "-qm", "note")
-	if out, err := gitTry(dst, "push", "-q", "origin", "HEAD"); err == nil {
-		t.Fatalf("read token pushed: %s", out)
-	}
+	gitCmd(t, t.TempDir(), "clone", "-q", strings.Replace(srv.URL, "http://", "http://alice:"+read+"@", 1)+"/git/e/acme", filepath.Join(t.TempDir(), "clone"))
 }

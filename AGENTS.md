@@ -1,6 +1,6 @@
 # For agents working on YARS
 
-YARS is one Go program: a web app, a git server, an MCP server and a command line over one data folder. A finding is a Markdown file in a git repository. Everything that is not text of a finding is in SQLite.
+YARS is one Go program: a web app, an MCP server and a command line over one data folder. A finding is a Markdown file in the git repository of its engagement, which people clone to read. The server takes no push. Everything that is not text of a finding is in SQLite.
 
 Read [README.md](README.md) for what it does and [CONTRIBUTING.md](CONTRIBUTING.md) for how a change gets in. This page is what the code does not tell you.
 
@@ -9,10 +9,10 @@ Read [README.md](README.md) for what it does and [CONTRIBUTING.md](CONTRIBUTING.
 | Folder | Holds |
 |---|---|
 | `cmd/yars` | The commands. `usageText` in `main.go` lists them, `serve.go` starts the server, the accounts are in `users.go`, and most others have a file of their name. |
-| `internal/store` | Every change to an engagement or a finding: rights, locks, commit and database in one place. The website, git, MCP and the commands all go through it. |
+| `internal/store` | Every change to an engagement or a finding: rights, locks, commit and database in one place. The website, MCP and the commands all go through it. |
 | `internal/workflow` | The states of a finding and who may move it. |
 | `internal/policy` | What a git push may change. |
-| `internal/gitserve`, `internal/gitrepo` | Git over HTTP, and the wrapper around the `git` command. |
+| `internal/gitserve`, `internal/gitrepo` | Clones over HTTP, and the wrapper around the `git` command. |
 | `internal/db` | SQLite and its migrations (`migrations.go`). |
 | `internal/finding`, `internal/index` | One `finding.md`, and the table of all of them in memory. |
 | `internal/web` | The website: handlers, `templates/`, `static/`. No build step, no framework but htmx. |
@@ -41,7 +41,7 @@ go test -run TestSaveShortcut ./internal/web/
 ## Rules of the code
 
 - **Change data through `internal/store`.** A handler, a tool or a command does not write a file, a commit or a row itself. The rights are checked there, and a second way in is a hole.
-- **A rule holds everywhere.** What the website refuses, a push and an MCP tool refuse too. Look at `internal/policy` and `internal/mcp` when you change `internal/store`.
+- **A rule holds everywhere.** What the website refuses, an MCP tool refuses too. Look at `internal/mcp` when you change `internal/store`.
 - **A new address or MCP tool says who may use it.** Add its line to `whoMay` in `internal/web/whomay_test.go` or `internal/mcp/whomay_test.go`. The test then calls it as everybody else.
 - **The state of a finding is in the database, its text is in the file.** Sign-offs and approvals belong to one version of the text.
 - **A schema change is a new migration** at the end of the list in `internal/db/migrations.go`. Never edit an old one. Name the new schema in `CHANGELOG.md`.

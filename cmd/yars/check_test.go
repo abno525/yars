@@ -241,10 +241,10 @@ func TestCheckFindsEachKind(t *testing.T) {
 		}, "engagement acme: report/order.yaml: F-001 is there twice"},
 		{"an engagement's targets", func(t *testing.T, dir string) {
 			writeScope(t, dir, "targets: marker7q\n")
-		}, "engagement acme: report/scope.yaml does not load; change it with git\n"},
+		}, "engagement acme: report/scope.yaml does not load; change it on the server\n"},
 		{"an engagement's test coverage", func(t *testing.T, dir string) {
 			writeCoverage(t, dir, "tests: marker7q\n")
-		}, "engagement acme: report/coverage.yaml does not load; change it with git\n"},
+		}, "engagement acme: report/coverage.yaml does not load; change it on the server\n"},
 		{"legacy files", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(dir, ".yars", "users.yaml"), "[]\n")
 		}, "data folder: run yars migrate: .yars/users.yaml"},

@@ -1,8 +1,8 @@
-// Package gitserve exposes the data repos over git smart HTTP (git
-// http-backend) behind YARS accounts, and installs the pre-receive hook that
-// enforces the push rules: the main repo at /git/yars (settings plus every
-// engagement as a submodule; an account that does not see all of them may get
-// a view of it, Server.View) and each engagement's own repo at /git/e/<id>.
+// Package gitserve gives out each engagement's repository, at /git/e/<id>, over
+// git smart HTTP (git http-backend) behind YARS accounts: to clone and to
+// fetch. Nothing is pushed: every commit is one of the store's. The main
+// repository, with the settings, is given to nobody. The package also puts the
+// repositories in order when the server starts.
 package gitserve
 
 import (
@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,37 +28,25 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/logs"
-	"github.com/abno525/yars/internal/policy"
 	"github.com/abno525/yars/internal/store"
 )
 
-// RepoName is the fixed name in the clone URL: http(s)://host/git/yars.
-const RepoName = "yars"
+// DefaultMaxBody is the largest request body accepted: the list of commits a
+// clone has and wants, 50 bytes for each.
+const DefaultMaxBody = 32 << 20
 
-// DefaultMaxBody is the largest request body (a push) accepted.
-const DefaultMaxBody = 2 << 30
+// What a git client shows who works as with an earlier version: NoPush answers
+// a push, NoMain a clone or a pull of everything at once.
+const (
+	NoPush = "YARS takes no pushes: make the change on the website or over MCP"
+	NoMain = "each engagement is cloned alone: /git/e/<id>"
+)
 
 type Server struct {
-	Repo *gitrepo.Repo
+	Repo *gitrepo.Repo // the main repository, whose folder has the engagements'
 	Auth *auth.Auth
-	// HookCmd is the command line the pre-receive hook execs (empty = no hook).
-	HookCmd string
-	// InheritEnv names extra environment variables passed to git and the
-	// hook (e.g. the AI key variable, so AI rules also run on pushes).
-	InheritEnv []string
-	// Sync, when set, brings the main repo's engagement pointers up to date;
-	// it runs before the main repo is fetched.
-	Sync func() error
-	// Invalidate, when set, is told after every push which repo it went to
-	// (an engagement id, "" for the main repo), so cached HEADs are dropped.
-	Invalidate func(eng string)
-	// Receive, when set, wraps each push (eng "" = the main repo): it must
-	// call serve (git receiving the push as u) once, and can hold off
-	// other writes meanwhile and tell what the push changed.
-	Receive func(eng string, u config.User, serve func())
 	// Tokens, when set, accepts git tokens (kind git) in place of the
-	// password: a read-only token can fetch but not push, and a token
-	// limited to engagements reaches only those (not the main repo).
+	// password; a token limited to engagements reaches only those.
 	Tokens *auth.Tokens
 	// CanSee, when set, decides who may reach an engagement's repo (its
 	// team, directors, admins); others get 404.
@@ -66,12 +54,8 @@ type Server struct {
 	// NeedsTwoFactor, when set, reports whether u has to set two-factor login
 	// up first: its password is refused with that, a token goes on working.
 	NeedsTwoFactor func(u config.User) bool
-	// View, when set, is the repository u gets for the main one (nil: the
-	// main one itself). refresh: a clone or a fetch begins.
-	View func(u config.User, refresh bool) (*gitrepo.Repo, error)
-	// MaxBody caps the body of a git request (a push, a fetch), with or
-	// without a length; each is spooled to a temporary file before git
-	// starts. 0 = DefaultMaxBody.
+	// MaxBody caps the body of a git request, with or without a length; each
+	// is spooled to a temporary file before git starts. 0 = DefaultMaxBody.
 	MaxBody int64
 	// IdleTimeout is how long a git request may send nothing while its body
 	// is read, and take nothing while its answer is written, before it is
@@ -85,35 +69,6 @@ type Server struct {
 	mu      sync.Mutex
 	cache   map[string]cached
 	flights map[string]*flight // credential checks running, keyed as cache
-	ready   map[string]string  // repos already configured for pushes: the hook each got ("" = none)
-
-	setupMu     sync.Mutex       // one repository setup at a time (git's config lock)
-	beforeSetup func(dir string) // tests: called as a repository's setup starts
-}
-
-// ensureSetup sets r up for pushes unless it is already: the first requests
-// to a new engagement repository wait for one setup instead of racing.
-func (s *Server) ensureSetup(r *gitrepo.Repo) error {
-	isReady := func() bool {
-		s.mu.Lock()
-		hook, ok := s.ready[r.Dir]
-		s.mu.Unlock()
-		if !ok {
-			return false
-		}
-		// a folder replaced while the server ran has lost its hook
-		_, err := os.Stat(hook)
-		return hook == "" || err == nil
-	}
-	if isReady() {
-		return nil
-	}
-	s.setupMu.Lock()
-	defer s.setupMu.Unlock()
-	if isReady() { // set up while this one waited
-		return nil
-	}
-	return s.setupRepo(r)
 }
 
 type cached struct {
@@ -129,27 +84,58 @@ type flight struct {
 	err  error
 }
 
-// Setup configures the main repo and every engagement repo for pushes and
-// (re)writes their pre-receive hooks. Engagement repos created later are
-// set up on their first request.
-func (s *Server) Setup() error {
-	if err := s.setupRepo(s.Repo); err != nil {
-		return err
+// DropOldSetup takes away what a server that took pushes and gave out the main
+// repository left in the data folder: the pre-receive hook of each repository,
+// which runs a command that is gone, the settings that let git take a push into
+// a work tree, and the views of the main repository that accounts cloned. A
+// hook that is not YARS's stays, with the settings beside it, and so does
+// what is no view. Run it on start.
+func DropOldSetup(main *gitrepo.Repo) error {
+	views := filepath.Join(main.Dir, ".yars", "views")
+	if fi, err := os.Lstat(views); err == nil && fi.IsDir() {
+		ents, err := os.ReadDir(views)
+		if err != nil {
+			return err
+		}
+		for _, e := range ents {
+			// a view's name is 16 bytes in hex; a link is no folder here
+			if e.IsDir() && len(e.Name()) == 32 && strings.Trim(e.Name(), "0123456789abcdef") == "" {
+				if err := os.RemoveAll(filepath.Join(views, e.Name())); err != nil {
+					return err
+				}
+			}
+		}
+		os.Remove(views) // it stays when something else is in it
 	}
-	ents, _ := os.ReadDir(filepath.Join(s.Repo.Dir, "engagements"))
+	dirs := []string{main.Dir}
+	ents, _ := os.ReadDir(filepath.Join(main.Dir, "engagements"))
 	for _, e := range ents {
-		if r, ok := s.engRepo(e.Name()); ok {
-			if err := s.setupRepo(r); err != nil {
+		if store.ValidID(e.Name()) {
+			dirs = append(dirs, filepath.Join(main.Dir, "engagements", e.Name()))
+		}
+	}
+	for _, dir := range dirs {
+		hook := filepath.Join(dir, ".git", "hooks", "pre-receive")
+		if b, err := os.ReadFile(hook); err != nil || !strings.Contains(string(b), " hook pre-receive --data ") {
+			continue // none, or somebody's own
+		}
+		r := &gitrepo.Repo{Dir: dir}
+		for _, key := range []string{"http.receivepack", "receive.denyCurrentBranch", "receive.denyNonFastForwards", "receive.denyDeletes", "receive.fsckObjects", "core.hooksPath"} {
+			if err := r.UnsetConfig(key); err != nil {
 				return err
 			}
+		}
+		// last: a start that is cut off before finds it, and does the rest
+		if err := os.Remove(hook); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 // RestoreTrees puts the main repo's and every engagement repo's work tree
-// back to HEAD. A push interrupted between git checking its tree out and
-// moving the branch leaves a tree that is not HEAD. Only tracked files are
+// back to HEAD: a change that was cut off, or an edit by hand that nobody
+// committed, leaves a tree that is not HEAD. Only tracked files are
 // put back; what a stop left untracked is CleanLeftovers' to remove. A
 // repository without a commit is left as it is. Run it on start, before the
 // config is loaded or anything is committed.
@@ -174,11 +160,10 @@ func RestoreTrees(main *gitrepo.Repo) error {
 }
 
 // RemoveStaleLocks removes git's stale lock files (gitrepo.RemoveStaleLocks)
-// from the main repository, every engagement's and the clone views
-// (store.MainView), and returns what it removed for the log (Eng "" is the
-// main repository or a view of it). waiting is told the engagement it waits
-// for. The error names what is left in any of them; it goes on to the next
-// one. Run it on start, before RestoreTrees.
+// from the main repository and every engagement's, and returns what it removed
+// for the log (Eng "" is the main repository). waiting is told the engagement
+// it waits for. The error names what is left in any of them; it goes on to the
+// next one. Run it on start, before RestoreTrees.
 func RemoveStaleLocks(main *gitrepo.Repo, stale time.Duration, waiting func(eng string)) ([]Cleaned, error) {
 	var out []Cleaned
 	var left []error
@@ -198,13 +183,6 @@ func RemoveStaleLocks(main *gitrepo.Repo, stale time.Duration, waiting func(eng 
 			continue
 		}
 		remove(e.Name(), filepath.Join(main.Dir, "engagements", e.Name()))
-	}
-	views := filepath.Join(main.Dir, ".yars", "views")
-	ents, _ = os.ReadDir(views)
-	for _, e := range ents {
-		if e.IsDir() {
-			remove("", filepath.Join(views, e.Name()))
-		}
 	}
 	return out, errors.Join(left...)
 }
@@ -248,62 +226,6 @@ func CleanLeftovers(main *gitrepo.Repo) ([]Cleaned, error) {
 		}
 	}
 	return out, nil
-}
-
-func (s *Server) setupRepo(r *gitrepo.Repo) error {
-	if s.beforeSetup != nil {
-		s.beforeSetup(r.Dir)
-	}
-	gd, err := r.GitDir()
-	if err != nil {
-		return err
-	}
-	hooks := filepath.Join(gd, "hooks")
-	hook := ""
-	for k, v := range map[string]string{
-		"http.receivepack":            "true",
-		"receive.denyCurrentBranch":   "updateInstead",
-		"receive.denyNonFastForwards": "true",
-		"receive.denyDeletes":         "true",
-		"receive.fsckObjects":         "true",
-		// a global/system core.hooksPath would silently skip our hook
-		"core.hooksPath": hooks,
-	} {
-		if err := r.SetConfig(k, v); err != nil {
-			return err
-		}
-	}
-	if s.HookCmd != "" {
-		cmd := s.HookCmd
-		// an engagement repo's hook names its engagement (ids are [A-Za-z0-9._-])
-		if filepath.Dir(r.Dir) == filepath.Join(s.Repo.Dir, "engagements") && store.ValidID(filepath.Base(r.Dir)) {
-			cmd += " --eng " + filepath.Base(r.Dir)
-		}
-		hook = filepath.Join(hooks, "pre-receive")
-		if err := makeHooks(gd); err != nil {
-			return err
-		}
-		if err := os.WriteFile(hook, []byte("#!/bin/sh\nexec "+cmd+"\n"), 0o700); err != nil {
-			return err
-		}
-	}
-	s.mu.Lock()
-	if s.ready == nil {
-		s.ready = map[string]string{}
-	}
-	s.ready[r.Dir] = hook
-	s.mu.Unlock()
-	return nil
-}
-
-// makeHooks makes the hooks folder of the repository gitDir, and nothing above
-// it: an engagement that was deleted meanwhile must not get a folder again.
-func makeHooks(gitDir string) error {
-	err := os.Mkdir(filepath.Join(gitDir, "hooks"), 0o700)
-	if errors.Is(err, fs.ErrExist) {
-		return nil
-	}
-	return err
 }
 
 // engRepo opens engagements/<id> when it is a repository of its own.
@@ -390,35 +312,11 @@ func (s *Server) checkOnce(key, user, pw string) (config.User, error) {
 	return f.u, f.err
 }
 
-// mainServicePath accepts only git's own request paths under the main
-// repo's URL, so nested repositories (engagements/<id>) can't be reached
-// through it.
-func mainServicePath(rest string) bool {
-	switch rest {
-	case "", "/info/refs", "/git-upload-pack", "/git-receive-pack", "/HEAD":
-		return true
-	}
-	return strings.HasPrefix(rest, "/objects/") && !strings.Contains(rest, "..")
-}
-
-// route maps a request path to its repository, URL root and engagement id
-// ("" for the main repo): /git/yars is the main repo, /git/e/<id> an
-// engagement repo.
-func (s *Server) route(p string) (*gitrepo.Repo, string, string, bool) {
-	root := "/git/" + RepoName
-	if rest, ok := strings.CutPrefix(p, root); ok && mainServicePath(rest) {
-		return s.Repo, root, "", true
-	}
-	rest, ok := strings.CutPrefix(p, "/git/e/")
-	if !ok {
-		return nil, "", "", false
-	}
-	id, _, _ := strings.Cut(rest, "/")
-	r, ok := s.engRepo(id)
-	if !ok {
-		return nil, "", "", false
-	}
-	return r, "/git/e/" + id, id, true
+// route maps a request path below /git/e/ to the engagement and its repository.
+func (s *Server) route(p string) (r *gitrepo.Repo, eng string, ok bool) {
+	eng, _, _ = strings.Cut(strings.TrimPrefix(p, "/git/e/"), "/")
+	r, ok = s.engRepo(eng)
+	return r, eng, ok
 }
 
 // noEngagement answers for an engagement that does not exist and for one the
@@ -446,7 +344,7 @@ func routeWord(p string) string {
 	return "git -"
 }
 
-// Handler serves /git/yars/... and /git/e/<id>/... via git http-backend.
+// Handler serves /git/e/<id>/... via git http-backend.
 func (s *Server) Handler() http.Handler {
 	gitPath, gitErr := exec.LookPath("git")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -490,72 +388,45 @@ func (s *Server) Handler() http.Handler {
 			refuseLogin(w, auth.ErrSetUpTwoFactor)
 			return
 		}
-		repo, root, eng, ok := s.route(r.URL.Path)
-		if !ok {
-			if strings.HasPrefix(r.URL.Path, "/git/e/") {
-				noEngagement(w)
-			} else {
+		if p := r.URL.Path; !strings.HasPrefix(p, "/git/e/") {
+			switch {
+			case !strings.HasPrefix(p+"/", "/git/yars/"): // the main repository's old address
 				http.NotFound(w, r)
+			case isPush(r):
+				http.Error(w, NoPush, http.StatusForbidden)
+			default:
+				http.Error(w, NoMain, http.StatusNotFound)
 			}
 			return
 		}
-		rq.SetTarget(eng, "") // an engagement that exists ("" = the main repo)
-		if eng != "" && s.CanSee != nil && !s.CanSee(u, eng) {
+		repo, eng, ok := s.route(r.URL.Path)
+		if !ok {
 			noEngagement(w)
 			return
 		}
-		if tok != nil {
-			if tok.Restricted() && (eng == "" || !tok.AllowsEng(eng)) {
-				http.Error(w, "this token is not valid for this repository", http.StatusForbidden)
-				return
-			}
-			if isPush(r) && !tok.Allows("create") && !tok.Allows("edit") {
-				http.Error(w, "this token can fetch but not push", http.StatusForbidden)
-				return
-			}
+		rq.SetTarget(eng, "") // an engagement that exists
+		if s.CanSee != nil && !s.CanSee(u, eng) {
+			noEngagement(w)
+			return
+		}
+		if tok != nil && !tok.AllowsEng(eng) {
+			http.Error(w, "this token is not valid for this repository", http.StatusForbidden)
+			return
+		}
+		if isPush(r) { // before its body is read
+			http.Error(w, NoPush, http.StatusForbidden)
+			return
 		}
 		if gitErr != nil {
 			http.Error(w, "git not available", http.StatusInternalServerError)
 			return
 		}
-		begins := strings.HasSuffix(r.URL.Path, "/info/refs")
-		if eng == "" && s.Sync != nil && begins {
-			// clones and fetches of the main repo see current engagement pointers
-			if err := s.Sync(); err != nil {
-				http.Error(w, "could not update engagement pointers", http.StatusInternalServerError)
-				return
-			}
-		}
-		var view *gitrepo.Repo
-		if eng == "" && s.View != nil {
-			// every request of an account that does not see all engagements
-			// goes to its own view: without one there is no answer
-			if view, err = s.View(u, begins); err != nil {
-				logs.Or(s.Logger).Error("git: the clone view could not be prepared", "user", u.Username, "err", err)
-				http.Error(w, "could not prepare the repository", http.StatusInternalServerError)
-				return
-			}
-		}
-		if view != nil {
-			if isPush(r) {
-				http.Error(w, "the settings are a director's to push; findings are pushed in engagements/<id>", http.StatusForbidden)
-				return
-			}
-			repo = view // no setup: it takes no push, so it gets no hook
-		} else if err := s.ensureSetup(repo); err != nil {
-			http.Error(w, "repository setup failed", http.StatusInternalServerError)
-			return
-		}
 		env := []string{
 			"GIT_PROJECT_ROOT=" + repo.Dir,
 			"GIT_HTTP_EXPORT_ALL=1",
-			"REMOTE_USER=" + u.Username,
-			fmt.Sprintf("GIT_COMMITTER_NAME=%s", u.Username),
-			"GIT_COMMITTER_EMAIL=" + u.GitAuthor().Email,
-		}
-		if tok != nil {
-			// the hook checks each change against the token's scopes
-			env = append(env, policy.TokenScopesEnv+"="+strings.Join(tok.Scopes, ","))
+			// a push does not come this far; git itself would refuse it too,
+			// whatever the repository's own settings say
+			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.receivepack", "GIT_CONFIG_VALUE_0=false",
 		}
 		// what git http-backend writes to stderr, and the CGI wrapper's own
 		// errors, are lines of the service log
@@ -563,26 +434,24 @@ func (s *Server) Handler() http.Handler {
 		defer stderr.Flush()
 		h := &cgi.Handler{
 			Path:       gitPath,
-			Root:       root,
+			Root:       "/git/e/" + eng,
 			Args:       []string{"http-backend"},
 			Dir:        repo.Dir,
 			Env:        env,
-			InheritEnv: s.inherit(),
+			InheritEnv: []string{"PATH", "HOME", "TMPDIR"},
 			Logger:     slog.NewLogLogger(logs.StdHandler(s.Logger, "git http-backend: CGI error"), slog.LevelWarn),
 			Stderr:     stderr,
 		}
-		// the identity travels as REMOTE_USER; don't leak the password into
-		// the environment of git and the hook (HTTP_AUTHORIZATION)
+		// don't leak the password into git's environment (HTTP_AUTHORIZATION)
 		r2 := r.Clone(r.Context())
 		r2.Header.Del("Authorization")
 		idle := s.idle()
 		rc := http.NewResponseController(w)
 		if r2.Method == http.MethodPost {
-			// every body is read whole into a temporary file before git starts
-			// and before a push takes its repository's lock: a client that
-			// stops sending holds neither. (A body without a length must be
-			// spooled anyway: git sends a pack bigger than its http.postBuffer
-			// chunked, and net/http/cgi refuses chunked bodies.)
+			// every body is read whole into a temporary file before git starts:
+			// a client that stops sending holds no process. (A body without a
+			// length must be spooled anyway: git sends one bigger than its
+			// http.postBuffer chunked, and net/http/cgi refuses chunked bodies.)
 			limit := s.MaxBody
 			if limit <= 0 {
 				limit = DefaultMaxBody
@@ -592,9 +461,9 @@ func (s *Server) Handler() http.Handler {
 				http.Error(w, tooBigMsg, http.StatusRequestEntityTooLarge)
 				return
 			}
-			// the read deadline moves ahead with each read: a large push on a
-			// slow line goes on as long as bytes arrive. After a whole body it
-			// is lifted (git may work for long); after a failed read it stays
+			// the read deadline moves ahead with each read: a body on a slow
+			// line goes on as long as bytes arrive. After a whole body it is
+			// lifted (git may work for long); after a failed read it stays
 			// and the body is closed, so net/http answers and drops the
 			// connection instead of waiting for the rest
 			body := &idleReader{r: http.MaxBytesReader(w, r2.Body, limit), idle: idle, set: rc.SetReadDeadline}
@@ -607,7 +476,7 @@ func (s *Server) Handler() http.Handler {
 				case errors.As(err, &tooBig):
 					http.Error(w, tooBigMsg, http.StatusRequestEntityTooLarge)
 				case errors.As(err, &ne) && ne.Timeout():
-					// said to the pusher (git: RPC failed; HTTP 408) and in the log
+					// said to the client (git: RPC failed; HTTP 408) and in the log
 					logs.Or(s.Logger).Warn("git: a request body stalled and was cut off", "eng", eng, "user", u.Username, "bytes", body.n, "idle", idle.String())
 					http.Error(w, fmt.Sprintf("no data for %s: the request was cut off", idle), http.StatusRequestTimeout)
 				default:
@@ -619,20 +488,8 @@ func (s *Server) Handler() http.Handler {
 			defer func() { f.Close(); os.Remove(f.Name()) }()
 			r2.Body, r2.ContentLength, r2.TransferEncoding = f, body.n, nil
 			// the body can have taken long: what let the request in is asked again
-			if u, ok = s.again(w, name, pw, u, tok, eng); !ok {
+			if !s.again(w, name, pw, u, tok, eng) {
 				return
-			}
-			if eng == "" && s.View != nil {
-				now, err := s.View(u, false)
-				if err != nil {
-					logs.Or(s.Logger).Error("git: the clone view could not be prepared", "user", u.Username, "err", err)
-					http.Error(w, "could not prepare the repository", http.StatusInternalServerError)
-					return
-				}
-				if (now == nil) != (view == nil) {
-					http.Error(w, "what your account sees changed: run the command again", http.StatusForbidden)
-					return
-				}
 			}
 		}
 		// an answer is written under an idle deadline too: a client that stops
@@ -640,37 +497,7 @@ func (s *Server) Handler() http.Handler {
 		// handler returns, within the same time.
 		out := &idleWriter{ResponseWriter: w, rc: rc, idle: idle}
 		defer func() { rc.SetWriteDeadline(time.Now().Add(idle)) }()
-		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/git-receive-pack") {
-			h.ServeHTTP(out, r2)
-			return
-		}
-		// a push: git's answer is kept in a file while the push runs under
-		// its repository's lock (Receive), and sent once the lock is free
-		ans, err := newAnswer()
-		if err != nil {
-			http.Error(w, "could not keep git's answer", http.StatusInternalServerError)
-			return
-		}
-		defer ans.close()
-		if s.Receive != nil {
-			s.Receive(eng, u, func() {
-				if _, err := os.Lstat(filepath.Join(repo.Dir, ".git")); err != nil {
-					noEngagement(ans) // deleted while this push waited for the lock
-					return
-				}
-				if _, ok := s.again(ans, name, pw, u, tok, eng); !ok {
-					return // taken off while it waited
-				}
-				h.ServeHTTP(ans, r2)
-			})
-		} else {
-			h.ServeHTTP(ans, r2)
-		}
-		if s.Invalidate != nil {
-			// the push (if the hook accepted it) has landed: HEAD may have moved
-			s.Invalidate(eng)
-		}
-		ans.send(out)
+		h.ServeHTTP(out, r2)
 	})
 }
 
@@ -692,13 +519,9 @@ func spool(body io.Reader) (*os.File, error) {
 	return f, nil
 }
 
-// isPush reports whether r is part of a push (receive-pack).
+// isPush reports whether r is part of a push (receive-pack). Of several
+// service parameters git takes the last: any one of them counts.
 func isPush(r *http.Request) bool {
 	return strings.HasSuffix(r.URL.Path, "/git-receive-pack") ||
-		(strings.HasSuffix(r.URL.Path, "/info/refs") && r.URL.Query().Get("service") == "git-receive-pack")
-}
-
-func (s *Server) inherit() []string {
-	env := []string{"PATH", "HOME", "TMPDIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"}
-	return append(env, s.InheritEnv...)
+		strings.HasSuffix(r.URL.Path, "/info/refs") && slices.Contains(r.URL.Query()["service"], "git-receive-pack")
 }

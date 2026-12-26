@@ -9,13 +9,12 @@ import (
 )
 
 // again asks once more whether a request that was let in may go on: its body can
-// take as long as bytes arrive, and a push waits for its repository's lock. The
-// token is still valid, or the password is still the one that logged in as u
-// and no second factor is missing now; the account is enabled and still
-// reaches eng. It returns the account as it is now, or false after it answered
+// take as long as bytes arrive. The token is still valid, or the password is
+// still the one that logged in as u and no second factor is missing now; the
+// account is enabled and still reaches eng. It returns false after it answered
 // as a new request would be answered. A password is not checked again: that is
 // no login attempt, and bcrypt is slow.
-func (s *Server) again(w http.ResponseWriter, name, pw string, u config.User, tok *db.TokenInfo, eng string) (config.User, bool) {
+func (s *Server) again(w http.ResponseWriter, name, pw string, u config.User, tok *db.TokenInfo, eng string) bool {
 	var now config.User
 	var err error
 	if tok != nil {
@@ -38,13 +37,13 @@ func (s *Server) again(w http.ResponseWriter, name, pw string, u config.User, to
 	}
 	if err != nil {
 		refuseLogin(w, err)
-		return now, false
+		return false
 	}
-	if eng != "" && s.CanSee != nil && !s.CanSee(now, eng) {
+	if s.CanSee != nil && !s.CanSee(now, eng) {
 		noEngagement(w)
-		return now, false
+		return false
 	}
-	return now, true
+	return true
 }
 
 // refuseLogin answers a login that err refuses: what the account has to do

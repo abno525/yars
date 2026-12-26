@@ -11,8 +11,7 @@ import (
 // upload, and git runs programs its folder names: hooks, and config keys
 // such as core.fsmonitor, core.hooksPath, include.path and filter drivers.
 // A restore therefore takes no hook and none of those files, and writes each
-// config again from the settings below. The server's own settings and its
-// push hook come back at its next start (gitserve's setup).
+// config again from the settings below.
 
 // gitConfigValues are the config settings a restore keeps, each with the
 // values it may have: what makes the repository readable as it was written.

@@ -74,7 +74,7 @@ func TestStatusCommand(t *testing.T) {
 	}
 	defer d.Close()
 	code := firstRunCode(d, cfg, dir, lg)
-	srv, err := serverParts(r, cfg, d, st, lg, "yars", false, code)
+	srv, err := serverParts(r, cfg, d, st, lg, false, code)
 	if err != nil {
 		t.Fatal(err)
 	}

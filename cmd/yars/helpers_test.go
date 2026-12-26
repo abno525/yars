@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -24,15 +23,4 @@ func write(t *testing.T, path, s string) {
 func gitT(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	testgit.As(t, dir, "alice", args...)
-}
-
-// withLogin puts user:pw into a server URL.
-func withLogin(t *testing.T, raw, user, pw string) string {
-	t.Helper()
-	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.User = url.UserPassword(user, pw)
-	return u.String()
 }

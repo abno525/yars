@@ -387,8 +387,8 @@ func (s *Server) flow() workflow.Flow {
 	return workflow.FlowOf(s.conf())
 }
 
-// applyConfig is a configuration the store took (Admin › Structure, or a
-// git push to the main repo) on the pages and the style rules.
+// applyConfig is a configuration the store took (Admin › Structure) on the
+// pages and the style rules.
 func (s *Server) applyConfig(c config.Config) {
 	s.cfgMu.Lock()
 	s.Cfg = c
@@ -403,15 +403,6 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, err)
 		return
-	}
-	if s.Git != nil {
-		all, err := s.clonesAll(p.User)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		p.CloneURL = s.gitBase(r) + "/git/yars"
-		p.CloneCmd = mainClone(p.CloneURL, all, p.Engagements)
 	}
 	if err = s.engList(p, r.URL.Query().Get("show")); err != nil {
 		s.fail(w, err)

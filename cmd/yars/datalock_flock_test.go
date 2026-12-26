@@ -12,7 +12,6 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
-	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/testgit"
 )
 
@@ -238,20 +237,5 @@ func TestCommandsBesideLockedServer(t *testing.T) {
 	}
 	if st := testgit.Run(t, dir, "status", "--porcelain"); st != "" {
 		t.Fatalf("git status with the lock file:\n%s", st)
-	}
-}
-
-// The push hook is a child of the server that holds the lock: a push goes
-// through while the lock is held.
-func TestPushWhileServerHoldsLock(t *testing.T) {
-	p := newPushEnv(t)
-	release, err := lockData(filepath.Dir(filepath.Dir(p.repo.Dir)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	p.editFinding(func(f *finding.Finding) { f.SetSection("Impact", "Full database read.") })
-	if out, err := p.git("push", "-q", "origin", "HEAD"); err != nil {
-		t.Fatalf("a push beside the lock: %v\n%s", err, out)
 	}
 }

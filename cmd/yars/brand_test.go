@@ -30,33 +30,6 @@ func brandData(t *testing.T) string {
 	return dir
 }
 
-// The hook opens the brand an engagement is pushed with among the server's:
-// the engagement's own repository holds none.
-func TestHookBrand(t *testing.T) {
-	dir := brandData(t)
-	brand := func(id string) func(string) {
-		return func(c string) { appendFile(t, filepath.Join(c, "engagement.yaml"), "brand: "+id+"\n") }
-	}
-	if code, out := hookPush(t, dir, "acme", "dora", brand("gone")); code != 1 || !strings.Contains(out, " engagement.yaml: brand gone: .yars/brands/gone.yaml not found\n") {
-		t.Errorf("a brand that is not there: code %d\n%s", code, out)
-	}
-	if code, out := hookPush(t, dir, "acme", "dora", brand("acme")); code != 0 {
-		t.Errorf("a brand that is there: code %d\n%s", code, out)
-	}
-	// one that would refuse every report is refused too
-	writeTestFile(t, filepath.Join(export.BrandsDir(dir), "german.yaml"), acmeBrand+"language: de\n")
-	german := func(c string) {
-		writeTestFile(t, filepath.Join(c, "engagement.yaml"), "name: ACME\ntype: pentest\nbrand: german\n")
-	}
-	if code, out := hookPush(t, dir, "acme", "dora", german); code != 1 || !strings.Contains(out, " engagement.yaml: brand german: language de: .yars/languages/de.yaml not found\n") {
-		t.Errorf("a brand whose language is not there: code %d\n%s", code, out)
-	}
-	languageIn(t, dir, "de", "")
-	if code, out := hookPush(t, dir, "acme", "dora", german); code != 0 {
-		t.Errorf("a brand whose language is there: code %d\n%s", code, out)
-	}
-}
-
 // yars export prints the pictures of the report sections.
 func TestExportCLIReportPicture(t *testing.T) {
 	dir := exportFixture(t)

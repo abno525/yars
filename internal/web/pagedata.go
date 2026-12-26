@@ -76,7 +76,6 @@ type homePart struct {
 	EngRows     []engRow
 	DeletedRows []deletedRow // the deleted engagements (directors and admins)
 	EngShow     string       // the filter: "", "active", "archived" or "deleted"
-	CloneCmd    string       // the main clone's command for this account (mainClone)
 }
 
 // engPart is what the tabs of an engagement have.

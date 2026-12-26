@@ -17,7 +17,6 @@ func TestServerSettingAuditFails(t *testing.T) {
 		change   func() error
 	}{
 		{db.AdminsSeeAllKey, "off", func() error { return s.SetAdminsSeeAll(true, uAdmin) }},
-		{db.HideEngagementsKey, "on", func() error { return s.SetHidesEngagements(false, uAdmin) }},
 		{db.RequireTwoFactorKey, FactorAdmins, func() error { return s.SetTwoFactorRule(FactorOff, uAdmin) }},
 		{db.BackupKeysKey, "a key", func() error { return s.SetBackupKeys(nil, uAdmin) }},
 		{RequireCheckKey, "off", func() error { return s.SetRequireCheck(true, uAdmin) }},

@@ -4,11 +4,11 @@
 
 <p align="center"><img src="docs/assets/screenshot.png" alt="An engagement's findings in YARS" width="100%"></p>
 
-## Three ways in
+## How it works
 
 <p align="center"><img src="docs/assets/paths.svg" alt="Git, MCP and Review" width="100%"></p>
 
-- **Git.** Each engagement is a repo. Clone it, write, push. The server checks every push. → [git.md](docs/git.md)
+- **Git.** Each engagement is a repo, each change a commit. Clone it to read it. → [git.md](docs/git.md)
 - **MCP.** AI agents write and fix findings. They follow the same rules as people. → [mcp.md](docs/mcp.md)
 - **Review.** Draft → verification → signed off → complete → reported. Reviewers sign off. A director approves.
 

@@ -22,7 +22,7 @@ func TestDeveloperDocs(t *testing.T) {
 		"mcp":       {"list_engagements", "start_check", "list_templates", "list_notifications", "Authorization: Bearer", "/mcp", "2025-06-18", "Required", "Optional", "tracker"},
 		"rules":     {"Script rules", "10 s", "1 MB", "Hits per rule", "stdin", "stdout", "quote", "target", "cvss_reasons", "no_internal_hosts.py"},
 		"exporters": {"How findings leave YARS", "120 s", "100 MB", "html_sections", "csv_summary.py", "mark_reported", "Data formats", "partialFingerprints", "sarif", "Jira attachments", "attachments: true", "Jira status"},
-		"git":       {"--recurse-submodules", "/git/e/acme", "/git/yars"},
+		"git":       {"git clone http://alice@example.com/git/e/acme</code>", "/git/e/"},
 		"config":    {"severities", "details_rows", "smtp", "password_env", "base_url"},
 		"webhooks":  {"finding.status_changed", "finding.created", "chat.posted", "export.sent", "check.finished", "X-YARS-Signature", "sha256="},
 		"templates": {"New template", "Save as template", "All reasons", ".yars/templates", "History"},
@@ -216,7 +216,7 @@ func TestDocsUseBaseURL(t *testing.T) {
 	if b := e.do(t, "alice", "GET", "/docs/mcp", nil, nil).Body.String(); !strings.Contains(b, "https://yars.example.com/mcp") {
 		t.Error("mcp page lacks the public URL")
 	}
-	if b := e.do(t, "alice", "GET", "/docs/git", nil, nil).Body.String(); !strings.Contains(b, "https://alice@yars.example.com/git/yars") {
+	if b := e.do(t, "alice", "GET", "/docs/git", nil, nil).Body.String(); !strings.Contains(b, "git clone https://alice@yars.example.com/git/e/acme</code>") {
 		t.Error("git page lacks the public URL")
 	}
 }

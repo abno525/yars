@@ -14,7 +14,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 )
 
-// cmdToken manages MCP API tokens: yars token add|list|revoke --data <dir> [<user>]
+// cmdToken manages MCP and Git tokens: yars token add|list|revoke --data <dir> [<user>]
 func cmdToken(args []string, out io.Writer) (int, error) {
 	if len(args) == 0 {
 		return 2, errors.New(tokenUsage)
@@ -27,7 +27,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 	fs := flag.NewFlagSet("token", flag.ContinueOnError)
 	data := dataFlag(fs)
 	kind := fs.String("kind", db.TokenMCP, "add: mcp (the /mcp endpoint) or git (git over HTTP, as the password)")
-	scopes := fs.String("scopes", db.ScopeAll, "add: all, read, or actions ("+strings.Join(db.TokenActions, ",")+"; the simple workflow has no submit, sign_off or reviewers)")
+	scopes := fs.String("scopes", db.ScopeAll, "add: all, read, or actions ("+strings.Join(db.TokenActions, ",")+"; the simple workflow has no submit, sign_off or reviewers); a git token only reads")
 	name := fs.String("name", "", "add: a name for the token")
 	engs := fs.String("engagements", "", "add: comma-separated engagement ids (default: all)")
 	days := fs.Int("days", tokenDays, "add: expires after this many days (0 = never)")
@@ -90,6 +90,9 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 			return 0, tk.Revoke("cli", user)
 		}
 		spec := db.TokenSpec{Name: *name, Kind: *kind, Scopes: splitList(*scopes)}
+		if spec.Kind == db.TokenGit {
+			spec.Scopes = []string{db.ScopeRead} // a clone is for reading
+		}
 		for _, sc := range []string{"reviewers", "submit", "sign_off"} {
 			if !slices.Contains(spec.Scopes, sc) {
 				continue

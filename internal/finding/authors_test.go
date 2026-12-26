@@ -150,7 +150,6 @@ var authorAlone = []struct{ folder, line, why string }{
 	{"internal/finding", `if m.Author == "" {`, "Authors of a file without an author"},
 	{"internal/workflow", `return u.Username == m.Author || manager(u)`, "only the author chooses the co-authors"},
 	{"internal/store", `if r.Name == m.Author && r.ClearedHash != "" || r.Name != m.Author && m.IsAuthor(r.Name) && slices.Contains(m.ClearedBy, r.Name) {`, "a co-author's sign-off is kept only while it counts"},
-	{"internal/store", `if s.db == nil && vs[0].Author == System.Name && vs[0].Subject == viewSubject {`, "a commit's author"},
 	{"internal/index", `(q.Author == "" || r.IsAuthor(q.Author)) && (q.Finder == "" || r.Meta.IsFinder(q.Finder)) && (text == "" || strings.Contains(r.hay, text))`, "a filter that is not set"},
 	{"internal/web", `if !ok && d != nil && row.Author != "" {`, "whose key a send uses"},
 	{"internal/history", `if bm.Author != am.Author {`, "the key changed"},

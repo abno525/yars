@@ -34,7 +34,7 @@ func TestShownAddressIgnoresClientHeaders(t *testing.T) {
 	}
 	proto := map[string]string{"X-Forwarded-Proto": "https"}
 	// a client's header does not make the address https
-	if b := get("/", "", proto); !strings.Contains(b, "git clone http://example.com/git/yars") || strings.Contains(b, "https://example.com") {
+	if b := get("/e/acme", "", proto); !strings.Contains(b, "git clone http://example.com/git/e/acme") || strings.Contains(b, "https://example.com") {
 		t.Fatal("the header decided the scheme")
 	}
 	if b := get("/docs/mcp", "", proto); !strings.Contains(b, "http://example.com/mcp") || strings.Contains(b, "https://example.com/mcp") {
@@ -51,10 +51,9 @@ func TestShownAddressIgnoresClientHeaders(t *testing.T) {
 	c.BaseURL = "https://yars.example.com"
 	e.srv.Store.SetConfig(c)
 	for path, want := range map[string]string{
-		"/":         "git clone https://yars.example.com/git/yars",
 		"/e/acme":   "git clone https://yars.example.com/git/e/acme",
 		"/docs/mcp": "https://yars.example.com/mcp",
-		"/docs/git": "https://alice@yars.example.com/git/yars",
+		"/docs/git": "git clone https://alice@yars.example.com/git/e/acme",
 	} {
 		b := get(path, "evil.example", proto)
 		if !strings.Contains(b, want) || strings.Contains(b, "evil.example") {

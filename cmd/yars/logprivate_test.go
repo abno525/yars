@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -39,17 +38,16 @@ func (b *lockedBuf) String() string {
 }
 
 // The service log holds IDs and usernames, never text, also for what
-// comes in over MCP and by push. A server built as yars serve builds it,
+// comes in over MCP and git. A server built as yars serve builds it,
 // logging at debug through the service log's own handler, gets a finding
 // over MCP with a marker in every text, an MCP call that fails inside the
-// server, a push with marked text and a marked file name, and a push the
-// hook refuses. No marker, password or token is in the log, in either
-// format; the setup code, the accounts and the IDs are.
-func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
+// server, a clone and a push of a marked file. No marker, password or token
+// is in the log, in either format; the setup code, the accounts and the IDs
+// are.
+func TestNoPrivateTextInLogMCPAndGit(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root writes into a read-only folder")
 	}
-	bin := hookBinary(t)
 	for _, format := range []string{logs.Text, logs.JSON} {
 		t.Run(format, func(t *testing.T) {
 			var out lockedBuf
@@ -63,7 +61,7 @@ func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
 				return m
 			}
 			pw := mark("password")
-			s := serveLogged(t, lg, bin, pw)
+			s := serveLogged(t, lg, pw)
 			tokens := auth.NewTokens(s.d)
 			tok := map[string]string{}
 			for _, u := range []string{"alice", "dora"} {
@@ -147,41 +145,15 @@ func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
 				t.Fatalf("a save and an upload into a read-only folder: %s %s", failed, failedUpload)
 			}
 
-			// a push with marked text and a marked file name, then one the hook refuses
+			// a clone, and a push from it, which is refused
 			clone := filepath.Join(t.TempDir(), "acme")
 			remote := strings.Replace(s.url, "http://", "http://alice:"+url.QueryEscape(pw)+"@", 1) + "/git/e/acme"
-			git := func(args ...string) (string, error) {
-				return testgit.TryAs(clone, "alice", args...)
-			}
-			if b, err := exec.Command("git", "clone", "-q", remote, clone).CombinedOutput(); err != nil {
-				t.Fatalf("clone: %v %s", err, b)
-			}
-			file := filepath.Join(clone, "findings", dir, "finding.md")
-			edit := func(old, new string) {
-				t.Helper()
-				b, err := os.ReadFile(file)
-				if err != nil || !strings.Contains(string(b), old) {
-					t.Fatalf("finding.md lacks %q: %v\n%s", old, err, b)
-				}
-				os.WriteFile(file, []byte(strings.Replace(string(b), old, new, 1)), 0o644)
-			}
-			os.MkdirAll(filepath.Join(clone, "findings", dir, "attachments"), 0o755)
-			os.WriteFile(filepath.Join(clone, "findings", dir, "attachments", mark("pushfile")+".txt"), []byte(mark("pushcontent")), 0o644)
-			b, _ := os.ReadFile(file)
-			os.WriteFile(file, append(b, []byte("\n"+mark("pushtext")+"\n")...), 0o644)
-			git("add", "-A")
-			if b, err := git("commit", "-qm", mark("commitmessage")); err != nil {
-				t.Fatalf("commit: %v %s", err, b)
-			}
-			if b, err := git("push", "-q", "origin", "HEAD:main"); err != nil {
-				t.Fatalf("push: %v %s", err, b)
-			}
-			edit("author: alice\n", "author: alice\nstatus: complete\n")
-			if b, err := git("commit", "-qam", mark("refusedmessage")); err != nil {
-				t.Fatalf("commit: %v %s", err, b)
-			}
-			if b, err := git("push", "origin", "HEAD:main"); err == nil || !strings.Contains(b, "remote: yars:") {
-				t.Fatalf("a push the hook refuses: %v %s", err, b)
+			testgit.Run(t, s.dir, "clone", "-q", remote, clone)
+			write(t, filepath.Join(clone, "findings", dir, mark("pushfile")+".txt"), mark("pushcontent"))
+			testgit.As(t, clone, "alice", "add", "findings")
+			testgit.As(t, clone, "alice", "commit", "-qm", mark("commitmessage"))
+			if b, err := testgit.TryAs(clone, "alice", "push", "origin", "HEAD:main"); err == nil {
+				t.Fatalf("a push went through: %s", b)
 			}
 
 			got := out.String()
@@ -192,13 +164,10 @@ func TestNoPrivateTextInLogMCPAndPush(t *testing.T) {
 				}
 			}
 			wants := []string{`setup_code=` + code, `msg=request `, `user=alice`, `user=dora`, `eng=acme`, `finding=F-001`, `tool=update_section`, `code=server_error`,
-				`msg="mcp: a tool failed"`, "permission denied", `route="git receive-pack"`,
-				// the two pushes, each with its one line
-				`msg="push accepted" eng=acme user=alice`, `msg="push refused" eng=acme user=alice`}
+				`msg="mcp: a tool failed"`, "permission denied", `route="git upload-pack"`}
 			if format == logs.JSON {
 				wants = []string{`"setup_code":"` + code + `"`, `"msg":"request"`, `"user":"alice"`, `"user":"dora"`, `"eng":"acme"`, `"finding":"F-001"`, `"tool":"update_section"`,
-					`"code":"server_error"`, `"msg":"mcp: a tool failed"`, "permission denied", `"route":"git receive-pack"`,
-					`"msg":"push accepted","eng":"acme","user":"alice"`, `"msg":"push refused","eng":"acme","user":"alice"`}
+					`"code":"server_error"`, `"msg":"mcp: a tool failed"`, "permission denied", `"route":"git upload-pack"`}
 			}
 			for _, want := range wants {
 				if !strings.Contains(got, want) {

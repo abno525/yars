@@ -9,6 +9,18 @@ import (
 	"github.com/abno525/yars/internal/db"
 )
 
+// theirs is an engagement the admin is not on.
+const theirs = "secret-client"
+
+var uAdmin = config.User{Username: "ann", Role: "pentester", IsAdmin: true}
+
+func member(t *testing.T, s *Store, eng, user string) {
+	t.Helper()
+	if err := s.DB().AddMembers(eng, user); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // sightFx is a store with the engagements acme, beta and theirs, an admin who
 // is no director on the team of acme, and the switch off.
 func sightFx(t *testing.T) *Store {
@@ -196,32 +208,6 @@ func TestAdminSightOffKeepsTwoFactor(t *testing.T) {
 	}
 	if on, err := s.RequiresTwoFactor(uAdmin); !on || err != nil {
 		t.Errorf("an admin is let off: %v %v", on, err)
-	}
-}
-
-// The main clone of an admin follows the switch.
-func TestAdminSightOffClone(t *testing.T) {
-	s, _ := viewFx(t)
-	member(t, s, "acme", "ann")
-	if v, err := s.MainView(uAdmin, true); v != nil || err != nil {
-		t.Fatalf("on: a view %v %v", v, err)
-	}
-	if err := s.SetAdminsSeeAll(false, uAdmin); err != nil {
-		t.Fatal(err)
-	}
-	tree := treeOf(t, fetchView(t, s, uAdmin))
-	if tree["engagements/acme"] == "" || tree["engagements/"+theirs] != "" {
-		t.Errorf("the admin's view has %v", tree)
-	}
-	if v, err := s.MainView(uDora, true); v != nil || err != nil {
-		t.Errorf("a director gets a view: %v %v", v, err)
-	}
-	// clones that show every engagement show them to the admin too
-	if err := s.SetHidesEngagements(false, uAdmin); err != nil {
-		t.Fatal(err)
-	}
-	if v, err := s.MainView(uAdmin, true); v != nil || err != nil {
-		t.Errorf("clones show all: a view %v %v", v, err)
 	}
 }
 

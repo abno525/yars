@@ -18,23 +18,6 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
-// The hook maps GIT_DIR to its engagement even when the data path goes
-// through a symlink (git hands the hook the physical path).
-func TestEngOfGitDirSymlink(t *testing.T) {
-	real := t.TempDir()
-	os.MkdirAll(filepath.Join(real, "engagements", "acme", ".git"), 0o755)
-	link := filepath.Join(t.TempDir(), "data")
-	if err := os.Symlink(real, link); err != nil {
-		t.Skip("no symlinks here")
-	}
-	if got := engOfGitDir(link, filepath.Join(real, "engagements", "acme", ".git")); got != "acme" {
-		t.Fatalf("got %q", got)
-	}
-	if got := engOfGitDir(link, filepath.Join(real, ".git")); got != "" {
-		t.Fatalf("main repo mapped to %q", got)
-	}
-}
-
 // init creates the database next to the config: private and never in git.
 func TestInitCreatesDatabase(t *testing.T) {
 	dir := t.TempDir()
@@ -68,7 +51,7 @@ func TestInitIgnoresEvidence(t *testing.T) {
 	if err := cmdInit([]string{dir}); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{".yars/evidence/acme/" + strings.Repeat("0a", 32), ".yars/issued/acme/1.0.pdf", ".yars/views/" + strings.Repeat("0a", 16) + "/.git/HEAD", ".yars/work/yars-backup-1/backup.zip"} {
+	for _, rel := range []string{".yars/evidence/acme/" + strings.Repeat("0a", 32), ".yars/issued/acme/1.0.pdf", ".yars/work/yars-backup-1/backup.zip"} {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(rel)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -82,34 +65,20 @@ func TestInitIgnoresEvidence(t *testing.T) {
 	}
 }
 
-// A new data folder hides the engagements of others in clones; the simple
-// workflow, where everyone sees all of them, has no such setting.
-func TestInitHidesEngagements(t *testing.T) {
-	for simple, want := range map[bool]string{false: "on", true: ""} {
-		dir := t.TempDir()
-		if err := initDataMode(dir, simple); err != nil {
-			t.Fatal(err)
-		}
-		d := openDB(t, dir)
-		if v, err := d.Setting(db.HideEngagementsKey); err != nil || v != want {
-			t.Errorf("simple %v: %q %v", simple, v, err)
-		}
-		if w, err := simpleData(d); err != nil || w != simple {
-			t.Errorf("simple %v: the workflow setting says %v %v", simple, w, err)
-		}
-	}
-}
-
 // In a new data folder an admin who is no director sees their own engagements;
-// the simple workflow has no such setting.
+// the simple workflow, where everyone sees all of them, has no such setting.
 func TestInitAdminSight(t *testing.T) {
 	for simple, want := range map[bool]string{false: "off", true: ""} {
 		dir := t.TempDir()
 		if err := initDataMode(dir, simple); err != nil {
 			t.Fatal(err)
 		}
-		if v, err := openDB(t, dir).Setting(db.AdminsSeeAllKey); err != nil || v != want {
+		d := openDB(t, dir)
+		if v, err := d.Setting(db.AdminsSeeAllKey); err != nil || v != want {
 			t.Errorf("simple %v: %q %v", simple, v, err)
+		}
+		if w, err := simpleData(d); err != nil || w != simple {
+			t.Errorf("simple %v: the workflow setting says %v %v", simple, w, err)
 		}
 	}
 }
@@ -120,7 +89,7 @@ func TestInitAdminSight(t *testing.T) {
 func TestInitKeepsGitignore(t *testing.T) {
 	// a line that changes is added to the file of every server at its next start
 	if want := "# accounts, tokens, chat and workflow state stay on the server\n.yars/yars.db*\n.yars/users.yaml\n.yars/tokens.yaml\n.yars/secret.key\n" +
-		".yars/evidence/\n.yars/issued/\n.yars/views/\n.yars/work/\n"; serverIgnore != want {
+		".yars/evidence/\n.yars/issued/\n.yars/work/\n"; serverIgnore != want {
 		t.Errorf("the lines YARS writes:\n%s", serverIgnore)
 	}
 	for _, simple := range []bool{false, true} {
@@ -307,6 +276,21 @@ func TestTokenCommandScopes(t *testing.T) {
 	if left, _ := d.UserTokens("bob"); len(left) != 1 || left[0].ID == ts[0].ID || left[0].Kind != "mcp" {
 		t.Fatalf("after revoke --id %+v", left)
 	}
+	// a git token reads: also without --scopes, and when a script asks for more
+	for _, args := range [][]string{{"add", "--data", dir, "--kind", "git", "bob"}, {"add", "--data", dir, "--kind", "git", "--scopes", "edit", "bob"}} {
+		if code, err := cmdToken(args, &out); code != 0 {
+			t.Fatal(code, err)
+		}
+	}
+	all, _ := d.UserTokens("bob")
+	for _, tk := range all {
+		if tk.Kind == "git" && !tk.ReadOnly() {
+			t.Errorf("a git token may do more than read: %+v", tk)
+		}
+	}
+	if len(all) != 3 {
+		t.Fatalf("tokens %+v", all)
+	}
 }
 
 // Revoking the tokens of an account that does not exist is an error (a
@@ -358,9 +342,8 @@ func TestIgnoreReplacesOldComment(t *testing.T) {
 	}
 }
 
-// The next start of a data folder made before evidence, issued reports, clone
-// views and the work folder adds their lines, in one commit, after the lines
-// that are there.
+// The next start of a data folder made before evidence, issued reports and the
+// work folder adds their lines, in one commit, after the lines that are there.
 func TestIgnoreAddsNewLines(t *testing.T) {
 	dir := t.TempDir()
 	r, err := gitrepo.Init(dir)
@@ -376,7 +359,7 @@ func TestIgnoreAddsNewLines(t *testing.T) {
 		if err := ensureIgnored(r); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got+"\n" != before+".yars/evidence/\n.yars/issued/\n.yars/views/\n.yars/work/\n" {
+		if got, err := gitIn(dir, "show", "HEAD:.gitignore"); err != nil || got+"\n" != before+".yars/evidence/\n.yars/issued/\n.yars/work/\n" {
 			t.Fatalf("%s start: .gitignore %v:\n%s", start, err, got)
 		}
 		if n, err := gitIn(dir, "rev-list", "--count", "HEAD"); err != nil || n != "2" {

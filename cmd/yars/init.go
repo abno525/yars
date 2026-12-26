@@ -169,12 +169,11 @@ func initData(dir string) error { return initDataMode(dir, false) }
 // example exporters, database. It writes no rules: the owner adds the ones
 // they want (Admin › Rules, or files in .yars/rules/). With simple it sets
 // up the simple workflow: config.yaml's workflow key and the database's
-// workflow setting. The standard workflow writes neither; it sets that a
-// clone lists the account's own engagements only (db.HideEngagementsKey) and
-// that an admin who is no director sees no others (db.AdminsSeeAllKey), which
-// a data folder from before 1.1 has not. When it fails, for example because
-// the project's own hook refuses the commit, it takes back what it wrote
-// (initUndo).
+// workflow setting. The standard workflow writes neither; it sets that an
+// admin who is no director sees their own engagements only
+// (db.AdminsSeeAllKey), which a data folder from before 1.1 has not. When it
+// fails, for example because the project's own hook refuses the commit, it
+// takes back what it wrote (initUndo).
 func initDataMode(dir string, simple bool) (err error) {
 	made := !exists(filepath.Join(dir, ".git"))
 	r, err := gitrepo.Init(dir)
@@ -238,19 +237,15 @@ func initDataMode(dir string, simple bool) (err error) {
 	if err != nil {
 		return err
 	}
-	// a clone lists the account's own engagements, and an admin who is no
-	// director sees no others
-	settings := [][2]string{{db.HideEngagementsKey, "on"}, {db.AdminsSeeAllKey, "off"}}
+	key, value := db.AdminsSeeAllKey, "off"
 	if simple { // everyone sees every engagement
-		settings = [][2]string{{workflowSetting, config.WorkflowSimple}}
+		key, value = workflowSetting, config.WorkflowSimple
 	}
-	for _, s := range settings {
-		if err := d.SetSetting(s[0], s[1]); err != nil {
-			d.Close()
-			return err
-		}
-	}
+	err = d.SetSetting(key, value)
 	d.Close()
+	if err != nil {
+		return err
+	}
 	// the key that encrypts personal and AI keys in the database (git-ignored)
 	if err := secret.EnsureKey(dir); err != nil {
 		return err

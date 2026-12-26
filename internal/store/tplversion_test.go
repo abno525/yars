@@ -166,18 +166,6 @@ func TestFindingFromTemplateMovedHead(t *testing.T) {
 	}
 }
 
-// A clone view's commits are the view's own: the server knows none of them,
-// so a finding made in a clone of one records no version.
-func TestFindingOnViewCloneRecordsNoVersion(t *testing.T) {
-	s, _ := viewFx(t)
-	newTemplate(t, s, "hsts", "HSTS")
-	c := cloneStore(t, fetchView(t, s, uAlice).Dir)
-	raw, commit, err := c.TemplateSource("hsts")
-	if err != nil || commit != "" || !strings.Contains(string(raw), "The server does not send HSTS.") {
-		t.Fatalf("commit %q, %v\n%s", commit, err, raw)
-	}
-}
-
 // cloneStore is a store over a fresh clone of the repository at dir, as yars
 // mcp has one: no database.
 func cloneStore(t *testing.T, dir string) *Store {

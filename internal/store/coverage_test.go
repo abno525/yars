@@ -346,7 +346,7 @@ func TestUpdateCoverageKeepsTheFile(t *testing.T) {
 		commitCoverage(t, dir, text)
 		n := commitCount(t, dir)
 		err := s.UpdateCoverage(eng, "ATHN", []CoverageRow{tested("WSTG-ATHN-01")}, "", uDora)
-		if !errors.Is(err, ErrInvalidValue) || !strings.HasSuffix(err.Error(), ": report/coverage.yaml has a comment at the first column inside the list, or is not written one key per line, each at the first column; change it with git") {
+		if !errors.Is(err, ErrInvalidValue) || !strings.HasSuffix(err.Error(), ": report/coverage.yaml has a comment at the first column inside the list, or is not written one key per line, each at the first column; change it on the server") {
 			t.Errorf("%q: %v", text, err)
 		}
 		if got := coverageNow(t, dir); got != text || commitCount(t, dir) != n {

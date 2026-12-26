@@ -61,7 +61,7 @@ func Skip(rel string, withKey bool) bool {
 	case rel == metaEntry:
 		// Write makes this entry itself; a file of that name on disk is not it
 		return true
-	case inWork(rel):
+	case leftOut(rel):
 		return true
 	case rel == ".yars/secret.key":
 		return !withKey
@@ -76,16 +76,20 @@ const (
 	issuedDir   = ".yars/issued"
 )
 
-// viewsDir holds the clone views, a repository each (store.MainView).
-const viewsDir = ".yars/views"
-
 // WorkDir is where yars backup keeps its working copies while backups are
 // encrypted: clear text, as all of the data folder is. No backup holds it, and
 // git ignores it.
 const WorkDir = ".yars/work"
 
-// inWork reports whether rel is WorkDir or in it.
-func inWork(rel string) bool { return rel == WorkDir || strings.HasPrefix(rel, WorkDir+"/") }
+// viewsDir is where YARS 1.1 kept a copy of the main repository for each
+// account that cloned it. Nothing reads them, and the start removes them.
+const viewsDir = ".yars/views"
+
+// leftOut reports whether rel is one of these two folders or in it. The backup
+// of an older YARS can hold them; a restore leaves them out.
+func leftOut(rel string) bool {
+	return rel == WorkDir || strings.HasPrefix(rel, WorkDir+"/") || rel == viewsDir || strings.HasPrefix(rel, viewsDir+"/")
+}
 
 // metaEntry is the ZIP entry that holds the commit each repository was at
 // when the database snapshot was taken.
