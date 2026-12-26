@@ -7,6 +7,6 @@
   <use xlink:href="#yars" href="#yars" fill="#0A1426" transform="translate(359 109) scale(1.2)"/>
   <use xlink:href="#yars" href="#yars" fill="#F26B1D" transform="translate(352 102) scale(1.2)"/>
   <text x="480" y="160" text-anchor="middle" fill="#FFFFFF" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="25" font-weight="600">Write, review and deliver pentest reports.</text>
-  <text x="480" y="193" text-anchor="middle" fill="#C9D2E3" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="17">For pentest teams. On your own server.</text>
+  <text x="480" y="193" text-anchor="middle" fill="#C9D2E3" font-family="IBM Plex Sans, Segoe UI, Helvetica, Arial, sans-serif" font-size="17">For teams and solo testers. On your own server.</text>
   <rect y="226" width="960" height="4" fill="#F26B1D"/>
 </svg>

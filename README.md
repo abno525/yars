@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/assets/hero.svg" alt="YARS: write, review and deliver pentest reports" width="100%"></p>
 
-YARS is a web app for penetration testers. Your team writes its findings in the browser, reviews them, and gives the client a finished report.
+YARS is a web app for penetration testers. Write your findings in the browser, have them reviewed, and give the client a finished report.
 
-It runs on your own server, and it is free and open source.
+It works for a team or for one person. It runs on your own server, and it is free and open source.
 
 <p align="center"><img src="docs/assets/findings.png" alt="The findings of one pentest, with severity, status, author and reviewer" width="100%"></p>
 
@@ -14,7 +14,7 @@ Each problem you find gets its own page: what is wrong, what it means for the cl
 
 ### 2. Review
 
-A colleague reads the finding, comments next to the text and signs it off. Then the person in charge, the director, approves it. Only approved findings go into the report.
+A colleague, the reviewer, reads the finding, comments next to the text and signs it off. Then the person in charge, the director, approves it. Only approved findings go into the report.
 
 <p align="center"><img src="docs/assets/workflow.svg" alt="Draft, verification, signed off, complete, reported" width="100%"></p>
 
@@ -22,7 +22,7 @@ A colleague reads the finding, comments next to the text and signs it off. Then 
 
 ### 3. Report
 
-Press **Export** and download the report as PDF or Word, with your logo, your colours and your language. Or send the findings to Jira or Confluence. [All formats](docs/exporters.md)
+Press **Export** and download the report as PDF or Word, with your logo and your colours. Or send the findings to Jira or Confluence. [All formats](docs/exporters.md)
 
 <p align="center"><img src="docs/assets/report.png" alt="Three pages of a report: cover, summary and a finding" width="100%"></p>
 
@@ -30,7 +30,7 @@ Press **Export** and download the report as PDF or Word, with your logo, your co
 
 - **Your text stays yours.** Every finding is a Markdown file in git. Clone it whenever you like. [Git](docs/git.md)
 - **AI agents can help.** They connect over MCP and follow the same rules as people. [MCP](docs/mcp.md)
-- **It checks your style.** Your own rules look for missing parts, wrong words and secrets. [Rules](docs/rules.md)
+- **It can check your style.** Set up rules that find missing parts, wrong words and secrets. [Rules](docs/rules.md)
 - **It does retests.** Copy the old findings into a new test and mark what is fixed.
 
 ## Install
@@ -45,16 +45,18 @@ YARS runs on Linux and needs git. PDF reports also need pandoc and XeLaTeX, Word
 go install github.com/abno525/yars/cmd/yars@latest
 ```
 
+It lands in `~/go/bin`. Have that folder on your `PATH`.
+
 **Or use Docker**, from a clone of this repository. The image has no pandoc, so it makes no PDF or Word reports until you [add it](docs/deploy.md#docker).
 
 ```sh
 docker build -t yars .
-docker run --rm -v yars-data:/data yars init /data
-docker run -d --name yars --stop-timeout 75 -p 8080:8080 -v yars-data:/data yars
+docker run --rm -v yars-data:/data yars init /data   # working alone? init --simple /data
+docker run -d --name yars --stop-timeout 75 -p 127.0.0.1:8080:8080 -v yars-data:/data yars
 docker logs yars   # shows the setup code
 ```
 
-Open <http://localhost:8080>, enter the setup code and make your account.
+Now YARS runs, and you can skip Start. Open <http://localhost:8080>, enter the setup code and make your account.
 
 For a team, set up a service, HTTPS and backups: [the deploy guide](docs/deploy.md#install).
 
@@ -69,23 +71,16 @@ yars serve --data demo
 
 Open <http://localhost:8080> and log in as `dir1`. The first command printed the password.
 
-**For real:** make an empty folder and your account.
+**For real:**
 
 ```sh
 yars init data
-echo 'change-me-now' | yars useradd --data data --role director --admin alice
 yars serve --data data
 ```
 
-Log in as `alice`. YARS asks you for a new password.
+The second command prints a setup code. Open <http://localhost:8080>, enter it and make your account.
 
-**Working alone?** Use the simple mode. It has no reviewers and no roles: you write a finding, complete it and report it. Choose it now, you cannot change it later.
-
-```sh
-yars init --simple data
-echo 'change-me-now' | yars useradd --data data --admin alice
-yars serve --data data
-```
+**Working alone?** Use `yars init --simple data` instead. You need no reviewer: you write a finding, complete it and report it. Choose now, you cannot change it later.
 
 `yars help` lists all commands.
 
