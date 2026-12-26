@@ -52,7 +52,7 @@ author: pen1
 co_authors: [pen2, pen3]
 ```
 
-A co-author has the author's rights and cannot review the finding. The author and directors choose them, while the finding is in draft or verification.
+A co-author edits the finding as the author does and cannot review it. The author, a director or a lead of the engagement chooses the co-authors, while the finding is in draft or verification.
 
 `found_by` names who found it, when that is not the author alone. It is a list of up to 8 usernames too:
 
@@ -390,20 +390,29 @@ Delete is off while the file has to stay, and says why:
 | Delete says | Do this first |
 |---|---|
 | `The text uses old.png` | Take the picture or the link out of the section |
-| `An earlier version of old.png is in the history` | A director's Purge: without the file no page could purge that version any more |
-| `The server holds r.pdf` | A director's Purge. It is the last pointer to that [evidence](#evidence) |
+| `An earlier version of old.png is in the history` | Purge, by a director or a lead of the engagement: without the file no page could purge that version any more |
+| `The server holds r.pdf` | Purge, by a director or a lead of the engagement. It is the last pointer to that [evidence](#evidence) |
 
 The history and every clone keep the deleted file. When a file must be gone from there too, **Redact** it, **Purge** the original, then delete it.
 
 ### Purge and redaction
 
-A director's Purge from history (an attachment's Purge on the finding page, a report picture's on the Report tab) rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original, and so do clones. So can the files of issued reports: the purge page names the versions with the finding, and for a report picture every version. When the same file is uploaded again later, the server holds those bytes again.
+Purge from history, by a director or a lead of the engagement (an attachment's Purge on the finding page, a report picture's on the Report tab), rewrites the engagement's history: every commit from the first one that held an earlier version gets a new id, so existing clones must be cloned again, and the main repository's older commits point at engagement commits that no longer exist. Backups made before the purge still hold the original, and so do clones. So can the files of issued reports: the purge page names the versions with the finding, and for a report picture every version. When the same file is uploaded again later, the server holds those bytes again.
 
 A redaction also reaches the retests made from the engagement, and their retests: each copy of the file that still holds an earlier version of it (the original, or one an earlier redaction did not reach) gets the redacted file, in a commit of its own there, as the redactor's change. A copy changed since is left as it is. So is a copy in an archived retest, one that only a director may edit there (complete or reported), and one in a retest the redactor is not on the team of. The redaction names the first two, and a copy it could not change, and counts the last. A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since. A lead sees only the number of the retests they are not on, such as `1 hidden`: a director purges there.
 
 ### Moved findings
 
 A director, or a lead of both engagements, can move a finding to another engagement (**More › Move to** on its page, or `move_finding` over [MCP](mcp.md)). In the old engagement that is one commit, `F-003: moved to another engagement`, which deletes the finding's folder. Its number is used up. The old text and files stay in that engagement's history. In the new engagement it is one commit too, `F-007: moved here`, with a new number and none of the old history. Neither commit names the other engagement.
+
+A finding cannot move while:
+
+- it is a copy in a retest, or has one;
+- a check or a fix of it runs;
+- one of its files was redacted and the original is still in the history: purge it first;
+- one of its files was purged from the history of the new engagement;
+- AI is off in the old engagement and on in the new one;
+- the new engagement is archived.
 
 The text goes along as it is, also the names of the old client and the old engagement that a template put in. The Move page lists where they stand, as **Client name** and **Engagement name**: change them after the move. The values kept in `template_fields` are the new engagement's from then on, so a later version of the template is compared and filled with the right names. An engagement without a client has no name to give: `{{client}}` stays in that text until the finding moves to one that has a client.
 
@@ -421,6 +430,6 @@ The hash and the size name the file. A clone has the pointer, not the file: pres
 
 Add evidence on the website, or over MCP up to 10 MB ([mcp.md](mcp.md)).
 
-A director's **Purge from the server** (the file's Purge on the finding page) deletes the bytes for every finding of the engagement that has the same file, under any name. Its page lists the file's names in this finding and the other findings. It makes no commit. The pointers stay, and the file can no longer be downloaded. Deleting a pointer does not delete the file, so the last one can go only after the purge. Backups made before the purge still hold the file. When the same file is uploaded again, its pointers work again.
+**Purge from the server**, by a director or a lead of the engagement (the file's Purge on the finding page), deletes the bytes for every finding of the engagement that has the same file, under any name. Its page lists the file's names in this finding and the other findings. It makes no commit. The pointers stay, and the file can no longer be downloaded. Deleting a pointer does not delete the file, so the last one can go only after the purge. Backups made before the purge still hold the file. When the same file is uploaded again, its pointers work again.
 
 A retest holds its own copy. A purge leaves the copies in other engagements; its page lists the retests that have one. The one exception is a finding that was moved from another engagement: the purge also deletes the file there, unless another finding there has the same file. When that fails, nothing is deleted here, and Purge can be pressed again.
