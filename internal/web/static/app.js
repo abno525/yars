@@ -152,14 +152,16 @@ function yarsPickCountAll() {
 document.addEventListener('DOMContentLoaded', yarsPickCountAll);
 window.addEventListener('pageshow', yarsPickCountAll);
 
-// The New token form: a Git token only reads, so Access and Actions are off
-// while Git is picked. The ticks stay for a change back to MCP.
+// The New token form: a Git token only reads, so Access stands on Read only
+// and is off while Git is picked, and so are Actions, with none ticked.
 function yarsTokenKind() {
   var form = document.querySelector('form[action="/settings/tokens/new"]');
   if (!form) return;
   var git = form.querySelector('[name=kind][value=git]').checked;
-  form.querySelectorAll('[name=access], [name=action]').forEach(function (f) { f.disabled = git; });
-  if (git) form.querySelector('[name=access][value=read]').checked = true;
+  form.querySelectorAll('[name=access], [name=action]').forEach(function (f) {
+    f.disabled = git;
+    if (git) f.checked = f.value === 'read';
+  });
 }
 document.addEventListener('change', function (evt) { if (evt.target.name === 'kind') yarsTokenKind(); });
 document.addEventListener('DOMContentLoaded', yarsTokenKind);

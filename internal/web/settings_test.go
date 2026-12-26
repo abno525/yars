@@ -202,8 +202,9 @@ func TestGitTokenReadsOnly(t *testing.T) {
 	js := script(t, "app.js")
 	for _, want := range []string{
 		`var git = form.querySelector('[name=kind][value=git]').checked;`,
-		`form.querySelectorAll('[name=access], [name=action]').forEach(function (f) { f.disabled = git; });`,
-		`if (git) form.querySelector('[name=access][value=read]').checked = true;`,
+		`form.querySelectorAll('[name=access], [name=action]').forEach(function (f) {`,
+		`f.disabled = git;`,
+		`if (git) f.checked = f.value === 'read';`,
 	} {
 		if !strings.Contains(js, want) {
 			t.Errorf("app.js lacks %s", want)
