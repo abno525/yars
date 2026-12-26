@@ -163,9 +163,8 @@ func attachmentsPanel(t *testing.T, b string) string {
 	return b[i : i+strings.Index(b[i:], "</section>")]
 }
 
-// D4: the finding page lists its attachments: name, type, size, Open, and a
-// slot kept for Purge, before Delete; the panel sits after the text, before
-// Checks.
+// D4: the finding page lists its attachments: name, type, size, Open, Delete,
+// and a slot kept for Purge; the panel sits after the text, before Checks.
 func TestAttachmentsPanelListsFiles(t *testing.T) {
 	e := setup(t)
 	e.rules(t, styleRules, nil)
@@ -175,7 +174,7 @@ func TestAttachmentsPanelListsFiles(t *testing.T) {
 	b := e.do(t, "bob", "GET", fpath, nil, nil).Body.String()
 	p := attachmentsPanel(t, b)
 	for _, want := range []string{`<span class="qcnt">1</span>`, `<th>Name</th><th class="c-kind">Type</th><th class="c-size">Size</th><th class="c-act">Action</th>`,
-		`title="shot.png"><span class="attn"><span class="clip">shot.png</span></span></td>`, "<td>PNG</td>", `<a class="btn ghost sm w96" href="/e/acme/f/001/attachments/shot.png">Open</a><span class="slot w96"></span>`} {
+		`title="shot.png"><span class="attn"><span class="clip">shot.png</span></span></td>`, "<td>PNG</td>", `<a class="btn ghost sm w96" href="/e/acme/f/001/attachments/shot.png">Open</a><button `, `>Delete</button>` + slot96 + `</div></td>`} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("panel lacks %s:\n%s", want, p)
 		}

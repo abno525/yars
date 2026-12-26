@@ -42,8 +42,8 @@ func (e *env) bothKinds(t *testing.T) {
 	}
 }
 
-// The first place of an evidence row is Download, the second a director's
-// Purge, the third Delete, which waits for the purge. A place without a button
+// The first place of an evidence row is Download, the second Delete, which waits
+// for the third, a director's Purge. A place without a button
 // stays, so the columns of every row line up; a purged file has Delete alone,
 // and no size.
 func TestEvidenceRowActions(t *testing.T) {
@@ -60,18 +60,18 @@ func TestEvidenceRowActions(t *testing.T) {
 	}
 	download, purge := base+`cap.pcap" download>Download</a>`, red+`cap.pcap/purge">Purge</a>`
 	off := delOff("The server holds cap.pcap; purge it first")
-	row("dora", "cap.pcap", "5 KB", download, purge, off)
-	row("alice", "cap.pcap", "5 KB", download, slot96, off)
-	row("bob", "cap.pcap", "5 KB", download, slot96, off)
+	row("dora", "cap.pcap", "5 KB", download, off, purge)
+	row("alice", "cap.pcap", "5 KB", download, off, slot96)
+	row("bob", "cap.pcap", "5 KB", download, off, slot96)
 	if err := e.srv.Store.PurgeEvidence("acme", fdir, "cap.pcap", wDora); err != nil {
 		t.Fatal(err)
 	}
 	del := delBtn(fshort+"/attachments", "cap.pcap", true)
-	row("dora", "cap.pcap", "—", slot96, slot96, del)
-	row("alice", "cap.pcap", "—", slot96, slot96, del)
+	row("dora", "cap.pcap", "—", slot96, del, slot96)
+	row("alice", "cap.pcap", "—", slot96, del, slot96)
 	// the other file is as it was; on an archived engagement nothing is purged
 	// or deleted
-	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, red+`r.pdf/purge">Purge</a>`, delOff("The server holds r.pdf; purge it first"))
+	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, delOff("The server holds r.pdf; purge it first"), red+`r.pdf/purge">Purge</a>`)
 	if rec := e.do(t, "dora", "POST", "/e/acme/archive", url.Values{}, nil); rec.Code >= 400 {
 		t.Fatalf("archive %d", rec.Code)
 	}
@@ -85,16 +85,16 @@ func TestEvidenceRowWithHistory(t *testing.T) {
 	e.bothKinds(t)
 	purge := `<a class="btn danger sm w96" href="` + fshort + `/attachments/shot.png/purge">Purge</a>`
 	off := delOff("An earlier version of shot.png is in the history; purge it first")
-	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, ` download>Download</a>`+purge+off+`</div></td>`) {
+	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, ` download>Download</a>`+off+purge+`</div></td>`) {
 		t.Errorf("held: %s", got)
 	}
 	if err := e.srv.Store.PurgeEvidence("acme", fdir, "shot.png", wDora); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, `<td class="mono">—</td><td class="acts"><div class="actions">`+slot96+purge+off+`</div></td>`) {
+	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, `<td class="mono">—</td><td class="acts"><div class="actions">`+slot96+off+purge+`</div></td>`) {
 		t.Errorf("purged: %s", got)
 	}
-	if got := e.evRow(t, "alice", "shot.png"); !strings.HasSuffix(got, `<div class="actions">`+slot96+slot96+off+`</div></td>`) {
+	if got := e.evRow(t, "alice", "shot.png"); !strings.HasSuffix(got, `<div class="actions">`+slot96+off+slot96+`</div></td>`) {
 		t.Errorf("purged, alice: %s", got)
 	}
 }

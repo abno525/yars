@@ -25,8 +25,9 @@ func delOff(why string) string {
 	return `<button type="button" class="btn danger sm w96" disabled title="` + why + `">Delete</button>`
 }
 
-// The last place of a row is Delete, for whoever may edit the finding: off
+// The second place of a row is Delete, for whoever may edit the finding: off
 // with the reason while the file has to stay, an empty place for the others.
+// Purge is the last, so who has none sees no gap between two buttons.
 func TestAttachmentDeleteButton(t *testing.T) {
 	e := setup(t)
 	redacted(t, e) // shot.png, with its original in the history, and other.png
@@ -44,15 +45,21 @@ func TestAttachmentDeleteButton(t *testing.T) {
 		}
 	}
 	for _, u := range []string{"alice", "bob", "dora"} {
-		ends(u, "other.png", slot96+delBtn(fshort+"/attachments", "other.png", false))
-		ends(u, "used.png", slot96+delOff("The text uses used.png; take it out first"))
-		ends(u, "shot.png", delOff("An earlier version of shot.png is in the history; purge it first"))
-		ends(u, "cap.pcap", delOff("The server holds cap.pcap; purge it first"))
+		purge := func(name string) string {
+			if u != "dora" {
+				return slot96
+			}
+			return `<a class="btn danger sm w96" href="` + fshort + `/attachments/` + name + `/purge">Purge</a>`
+		}
+		ends(u, "other.png", `>Open</a>`+delBtn(fshort+"/attachments", "other.png", false)+slot96)
+		ends(u, "used.png", `>Open</a>`+delOff("The text uses used.png; take it out first")+slot96)
+		ends(u, "shot.png", `>Open</a>`+delOff("An earlier version of shot.png is in the history; purge it first")+purge("shot.png"))
+		ends(u, "cap.pcap", `>Download</a>`+delOff("The server holds cap.pcap; purge it first")+purge("cap.pcap"))
 	}
 	if err := e.srv.Store.PurgeEvidence("acme", fdir, "cap.pcap", wDora); err != nil {
 		t.Fatal(err)
 	}
-	ends("alice", "cap.pcap", slot96+slot96+delBtn(fshort+"/attachments", "cap.pcap", true))
+	ends("alice", "cap.pcap", slot96+delBtn(fshort+"/attachments", "cap.pcap", true)+slot96)
 	noInline(t, "the panel", attachmentsPanel(t, e.do(t, "alice", "GET", fpath, nil, nil).Body.String()))
 
 	if err := e.srv.Store.Archive("acme", wDora); err != nil {
@@ -98,7 +105,7 @@ func TestReportPictureDelete(t *testing.T) {
 	used := delOff("The text uses shot.png; take it out first")
 	row := func(what, b, want string) {
 		t.Helper()
-		if got := rowOf(t, attachmentsPanel(t, b), "shot.png"); !strings.HasSuffix(got, slot96+want+`</div></td>`) {
+		if got := rowOf(t, attachmentsPanel(t, b), "shot.png"); !strings.HasSuffix(got, `>Open</a>`+want+slot96+`</div></td>`) {
 			t.Errorf("%s: %s\nlacks %s", what, got, want)
 		}
 	}

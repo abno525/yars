@@ -43,7 +43,7 @@ func TestReportPictureUpload(t *testing.T) {
 	}
 	wantAll(t, "the strip", b, `<span class="mono" title="shot.png">shot.png</span>`, `data-redact="/e/acme/report/attachments/shot.png/redact" data-src="/e/acme/report/attachments/shot.png"`,
 		`accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple data-file`)
-	if row := rowOf(t, attachmentsPanel(t, b), "shot.png"); !strings.Contains(row, `href="/e/acme/report/attachments/shot.png">Open</a><span class="slot w96"></span>`) {
+	if row := rowOf(t, attachmentsPanel(t, b), "shot.png"); !strings.Contains(row, `href="/e/acme/report/attachments/shot.png">Open</a><button `) {
 		t.Errorf("the row:\n%s", row)
 	}
 	noInline(t, "the answer", b)
@@ -374,8 +374,8 @@ func TestFindingAttachmentsMarkup(t *testing.T) {
   <table class="table stable atttable flush">
     <thead><tr><th>Name</th><th class="c-kind">Type</th><th class="c-size">Size</th><th class="c-act">Action</th></tr></thead>
     <tbody>
-      ` + row("other.png", "", slot96+delBtn(fshort+"/attachments", "other.png", false), len(testPNG(t, color.Gray{Y: 128}))) + `
-      ` + row("shot.png", `<span class="histdot" title="An earlier version is in git history"></span>`, purgeLink+delOff("An earlier version of shot.png is in the history; purge it first"), len(testPNG(t, color.Black))) + "\n      " + `
+      ` + row("other.png", "", delBtn(fshort+"/attachments", "other.png", false)+slot96, len(testPNG(t, color.Gray{Y: 128}))) + `
+      ` + row("shot.png", `<span class="histdot" title="An earlier version is in git history"></span>`, delOff("An earlier version of shot.png is in the history; purge it first")+purgeLink, len(testPNG(t, color.Black))) + "\n      " + `
     </tbody>
   </table>
 `
