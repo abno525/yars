@@ -153,12 +153,6 @@ var authorAlone = []struct{ folder, line, why string }{
 	{"internal/index", `(q.Author == "" || r.IsAuthor(q.Author)) && (q.Finder == "" || r.Meta.IsFinder(q.Finder)) && (text == "" || strings.Contains(r.hay, text))`, "a filter that is not set"},
 	{"internal/web", `if !ok && d != nil && row.Author != "" {`, "whose key a send uses"},
 	{"internal/history", `if bm.Author != am.Author {`, "the key changed"},
-	{"internal/policy", `case u.Username != was.Author && !manager(u): // not IsAuthor: a co-author does not choose`, "only the author chooses the co-authors"},
-	{"internal/policy", `if n.Author != u.Username {`, "who pushes a new finding"},
-	{"internal/policy", `ps = append(ps, problem{"author must be you (" + u.Username + ")", !ok || was.Author == n.Author})`, "who pushes a new finding"},
-	{"internal/policy", `if n.ID == of.Meta.ID && n.Author == of.Meta.Author {`, "the key cannot change"},
-	{"internal/policy", `own := !had || was.ID == n.ID && was.Author == n.Author`, "the key cannot change"},
-	{"internal/policy", `if n.Author != of.Meta.Author {`, "the key cannot change"},
 }
 
 // Who is asked for as the author of a finding can be a co-author: code that
