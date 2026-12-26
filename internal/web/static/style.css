@@ -1681,8 +1681,10 @@ form.addrow { padding: 12px 20px; gap: 32px; border-top: 1px solid var(--line); 
 .rp-cover .rp-meta { margin-top: auto; padding-top: calc(5 * var(--mm)); display: grid; grid-template-columns: repeat(4, 23%); column-gap: 2%; border-top: 1px solid var(--rp-rule, var(--head-field-line)); font-size: calc(9 * var(--pt)); }
 .rp-m { min-width: 0; overflow-wrap: anywhere; }
 .rp-m::before { content: attr(data-k); display: block; margin-bottom: calc(1.5 * var(--mm)); font-size: calc(7 * var(--pt)); text-transform: uppercase; color: var(--rp-faint, var(--cover-faint)); }
-/* a finding's head. A link to it shows the top of its page */
+/* a finding's head. A link to it shows the top of its page; below another
+   finding, when the brand has no page for each, it stands apart from that */
 .rp-fhead { margin-bottom: calc(14 * var(--pt)); border-left: calc(2 * var(--mm)) solid var(--sev-info); scroll-margin-top: calc(28 * var(--mm)); }
+.rp-body > :not(h1) + .rp-fhead { margin-top: calc(12 * var(--mm)); scroll-margin-top: 24px; }
 .rp-fhead.sevbar-critical { border-left-color: var(--sev-critical); }
 .rp-fhead.sevbar-high { border-left-color: var(--sev-high); }
 .rp-fhead.sevbar-medium { border-left-color: var(--sev-medium); }
@@ -2013,25 +2015,26 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 /* without Merge the severity ends the row: 16 + 120, and the panel's 20 */
 .side .dtable:not(:has(.c-go)) th:nth-child(4) { width: 156px; }
 .side .dups { flex: none; }
-/* the finding's attachments: Name | Type 96 | Size 96 | Action 236, two
-   96 px slots 8 apart (Open or Download, then Purge; either may be empty) */
+/* the finding's attachments: Name | Type 96 | Size 96 | Action 340, three
+   96 px slots 8 apart (Open or Download, Delete, Purge; each may be empty) */
 .atttable th.c-kind, .atttable th.c-size { width: 96px; }
-.atttable th.c-act { width: 236px; }
+.atttable th.c-act { width: 340px; }
 /* beside the chat the fixed columns would leave the name nothing: they get
-   narrower, a long name takes two lines, and in a window of 1024 the type
-   goes (the name ends in it) */
+   narrower, a long name takes two lines, then the type goes (the name ends in
+   it), and in a window of 1024 the size too */
 #attachments { container-type: inline-size; }
-@container (width < 640px) {
+@container (width < 736px) {
   .atttable th.c-kind { width: 64px; }
   .atttable th.c-size { width: 80px; }
-  .atttable th.c-act { width: 196px; }
-  .atttable .acts .w96 { width: 80px; }
+  .atttable th.c-act { width: 260px; }
+  .atttable .acts .w96 { width: 76px; }
   .atttable .acts .btn { padding: 0 4px; }
   .atttable th:not(:first-child), .atttable td:not(:first-child) { padding-left: 8px; padding-right: 8px; }
   .atttable th:first-child, .atttable td:first-child { padding-right: 8px; }
   .atttable .clip { white-space: normal; word-break: break-all; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
-@container (width < 440px) { .atttable th:nth-child(2), .atttable td:nth-child(2) { display: none; } }
+@container (width < 512px) { .atttable th:nth-child(2), .atttable td:nth-child(2) { display: none; } }
+@container (width < 440px) { .atttable th:nth-child(3), .atttable td:nth-child(3) { display: none; } }
 
 /* merge */
 .table.mtable { border: 0; table-layout: fixed; }

@@ -66,6 +66,9 @@ func (s *Store) RedactAttachmentAt(engID, dir, name, base string, data []byte, a
 	if err != nil {
 		return Redaction{}, err
 	}
+	if data == nil {
+		data = []byte{} // an empty text: nil would remove the file
+	}
 	if !attachmentRe.MatchString("attachments/" + name) {
 		return Redaction{}, ErrNotFound
 	}

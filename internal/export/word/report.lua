@@ -238,8 +238,8 @@ end
 
 -- a finding's head: a bar in the severity's colour beside its number and title
 -- and, below, the severity and the vector; the score in a box at the right.
--- more: a page starts here.
-local function fhead(div, more)
+-- newpage: a page starts here; gap: the space after the finding before it.
+local function fhead(div, newpage, gap)
   local s = spans(div)
   local bg, fg = hex(attr(div, 'bg')), hex(attr(div, 'fg'))
   local number, title, score, sev = first(s, 'rp-fid'), first(s, 'rp-ftitle'), first(s, 'rp-score'), attr(div, 'sev')
@@ -251,7 +251,7 @@ local function fhead(div, more)
     text = par('FindingScore', run(score)) .. par('FindingScore', run('CVSS', nil, '<w:b w:val="0"/><w:bCs w:val="0"/><w:sz w:val="10"/><w:szCs w:val="10"/>')),
   })
   return raw(heading('Heading2', 2, run(number, 'FindingID') .. run('<w:tab/>') .. run(title), run(number) .. run('<w:tab/>') .. run(title),
-      (more or '') .. bar ..'<w:tabs><w:tab w:val="left" w:pos="907"/></w:tabs><w:spacing w:after="120"/>' .. room)
+      (newpage or '') .. bar ..'<w:tabs><w:tab w:val="left" w:pos="907"/></w:tabs><w:spacing' .. (gap or '') .. ' w:after="120"/>' .. room)
     .. par('FindingRating', box .. (sev ~= '' and tag(sev, bg, fg) .. run('  ') or '') .. run(first(s, 'rp-vec'), 'CVSSVector'), bar .. room))
 end
 
@@ -278,14 +278,14 @@ local function lastIn(b)
 end
 
 -- A list whose points stand close ends without the space a paragraph has after
--- it. What follows gets it, but for a heading, which has its own, and the end of
--- the page.
+-- it. What follows gets it, but for a heading and a later finding, which have
+-- their own, and the end of the page.
 local function gaps(list)
   local out = pandoc.List()
   for i, b in ipairs(list) do
     out:insert(b)
     local after, tail = list[i + 1], lastIn(b)
-    local own = after and (after.t == 'Header' or after.t == 'Div' and (after.classes:includes('rp-fhead') or after.classes:includes('rp-newpage')))
+    local own = after and (after.t == 'Header' or after.t == 'Div' and (after.classes:includes('rp-fhead') or after.classes:includes('rp-newpage') or after.classes:includes('rp-gap')))
     if after and tail ~= b and tail and tail.t == 'Plain' and not own then
       out:insert(raw(par('ListGap')))
     end
@@ -316,15 +316,18 @@ function Pandoc(doc)
   for _, k in ipairs({ 'logo', 'contents' }) do C[k] = pandoc.utils.stringify(doc.meta['yars-' .. k] or '') end
   local out, front = pandoc.List(), 0
   local newpage -- the next chapter or finding starts a page
+  local gap -- the next finding stands 12 mm below the one before it
   for _, b in ipairs(pandoc.Div(doc.blocks):walk({ Blocks = gaps }).content) do
     if b.t == 'Div' and b.classes:includes('rp-cover') then
       out:extend(cover(b))
       front = #out
     elseif b.t == 'Div' and b.classes:includes('rp-fhead') then
-      out:insert(fhead(b, newpage))
-      newpage = nil
+      out:insert(fhead(b, newpage, gap))
+      newpage, gap = nil, nil
     elseif b.t == 'Div' and b.classes:includes('rp-newpage') then
       newpage = '<w:pageBreakBefore/>'
+    elseif b.t == 'Div' and b.classes:includes('rp-gap') then
+      gap = ' w:before="680"'
     elseif b.t == 'Header' and b.level == 1 then
       out:insert(chapter(b, newpage))
       newpage = nil

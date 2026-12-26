@@ -179,6 +179,7 @@ GET /e/{eng}/report/attachments team
 GET /e/{eng}/report/attachments/{name} team
 POST /e/{eng}/report/attachments team
 POST /e/{eng}/report/attachments/{name}/redact team
+POST /e/{eng}/report/attachments/{name}/delete team
 GET /e/{eng}/report/attachments/{name}/purge lead
 POST /e/{eng}/report/attachments/{name}/purge lead
 GET /e/{eng}/settings team
@@ -252,6 +253,7 @@ GET /e/{eng}/f/{fid}/attachments team
 GET /e/{eng}/f/{fid}/attachments/{name} team
 POST /e/{eng}/f/{fid}/attachments team *
 POST /e/{eng}/f/{fid}/attachments/{name}/redact team *
+POST /e/{eng}/f/{fid}/attachments/{name}/delete team *
 GET /e/{eng}/f/{fid}/attachments/{name}/purge lead
 POST /e/{eng}/f/{fid}/attachments/{name}/purge lead
 GET /e/{eng}/f/{fid}/chat team

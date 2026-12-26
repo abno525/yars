@@ -57,26 +57,30 @@ func TestCVSSAndAssetsFitBesideTheChat(t *testing.T) {
 	css.wantIn(t, narrow, ".mrow > :nth-child(2)", "grid-row: 2", "grid-column: 1 / -1")
 }
 
-// The attachments beside the chat: the fixed columns take 416px of a panel that
+// The attachments beside the chat: the fixed columns take 532px of a panel that
 // is 376px wide in the narrowest window (1024), which left the name nothing.
-// They get narrower, the type goes last (the name ends in it), and a long name
-// takes two lines. The widths on the screen are checked in a browser.
+// They get narrower, a long name takes two lines, the type goes (the name ends
+// in it), and last the size. The widths on the screen are checked in a browser.
 func TestAttachmentsFitBesideTheChat(t *testing.T) {
 	css := styleSheet(t)
 	narrow, at := css.under(t, ".atttable th.c-kind", "@container")
-	least, last := css.under(t, ".atttable th:nth-child(2)", "@container")
+	less, noKind := css.under(t, ".atttable th:nth-child(2)", "@container")
+	least, noSize := css.under(t, ".atttable th:nth-child(3)", "@container")
 	kind, size, act := css.pxIn(t, narrow, ".atttable th.c-kind", "width"), css.pxIn(t, narrow, ".atttable th.c-size", "width"), css.pxIn(t, narrow, ".atttable th.c-act", "width")
 	slot, pad := css.pxIn(t, narrow, ".atttable .acts .w96", "width"), css.pxIn(t, narrow, ".atttable td:not(:first-child)", "padding-left")
-	if act < 2*slot+8+2*pad {
-		t.Errorf("two buttons of %gpx in %gpx", slot, act)
+	if act < 3*slot+2*8+2*pad {
+		t.Errorf("three buttons of %gpx in %gpx", slot, act)
 	}
-	if name := at - 416; name < 200 {
+	if name := at - 532; name < 200 {
 		t.Errorf("the columns keep their widths down to %gpx, where the name has %gpx", at, name)
 	}
-	if name := last - kind - size - act; name < 100 {
-		t.Errorf("the type stays down to %gpx, where the name has %gpx", last, name)
+	if name := noKind - kind - size - act; name < 100 {
+		t.Errorf("the type stays down to %gpx, where the name has %gpx", noKind, name)
 	}
-	if name := 374 - size - act; name < 98 {
+	if name := noSize - size - act; name < 100 {
+		t.Errorf("the size stays down to %gpx, where the name has %gpx", noSize, name)
+	}
+	if name := 374 - act; name < 98 {
 		t.Errorf("the name has %gpx in the narrowest window", name)
 	}
 	css.wantIn(t, narrow, ".atttable .acts .btn", "padding: 0 4px")
@@ -86,14 +90,15 @@ func TestAttachmentsFitBesideTheChat(t *testing.T) {
 		}
 		css.pxIn(t, narrow, sel, "padding-right")
 	}
-	for _, sel := range []string{".atttable th:nth-child(2)", ".atttable td:nth-child(2)"} {
-		css.wantIn(t, least, sel, "display: none")
-	}
+	css.wantIn(t, less, ".atttable th:nth-child(2)", "display: none")
+	css.wantIn(t, less, ".atttable td:nth-child(2)", "display: none")
+	css.wantIn(t, least, ".atttable th:nth-child(3)", "display: none")
+	css.wantIn(t, least, ".atttable td:nth-child(3)", "display: none")
 
-	css.want(t, ".atttable th.c-act", "width: 236px")
+	css.want(t, ".atttable th.c-act", "width: 340px") // 16 + 3 of 96 + 2 gaps of 8 + 20
 	afterWide(t, css, narrow, ".atttable th.c-kind", ".atttable th.c-size", ".atttable th.c-act")
-	if css.first(t, least, ".atttable th:nth-child(2)") < css.last(t, narrow, ".atttable th.c-kind") {
-		t.Error("the narrowest panel's rule stands before the narrow one's")
+	if css.first(t, less, ".atttable th:nth-child(2)") < css.last(t, narrow, ".atttable th.c-kind") {
+		t.Error("the narrower panel's rule stands before the narrow one's")
 	}
 	css.want(t, "#attachments", "container-type: inline-size")
 	css.wantIn(t, narrow, ".atttable .clip", "white-space: normal", "word-break: break-all", "display: -webkit-box", "-webkit-box-orient: vertical", "-webkit-line-clamp: 2")

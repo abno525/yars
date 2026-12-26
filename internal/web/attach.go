@@ -24,6 +24,7 @@ type attachView struct {
 	Max       int64  // the largest file an upload takes, in bytes
 	Accept    string // what Add file offers
 	Live      bool   // the panel refreshes itself: its page has the event stream
+	OutOfBand bool   // the panel is sent beside a section's answer
 	Pictures  bool   // only pictures: the page refuses any other file at once
 	Items     []attachItem
 }
@@ -40,6 +41,8 @@ type attachItem struct {
 	RedactURL             string
 	HasOriginal           bool   // an earlier version is in git history
 	PurgeURL              string // a director's Purge, of the evidence or of that version
+	DeleteURL             string // "": the viewer changes nothing here
+	Kept                  string // why Delete is off
 }
 
 // attachVer tells versions of an attachment apart: a redacted copy gets a
@@ -53,6 +56,7 @@ func (s *Server) routesAttach(mux *http.ServeMux) {
 	mux.HandleFunc("GET /e/{eng}/f/{fid}/attachments/{name}", s.attachmentGet)
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/attachments", s.attachmentAdd)
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/attachments/{name}/redact", s.attachmentRedact)
+	mux.HandleFunc("POST /e/{eng}/f/{fid}/attachments/{name}/delete", s.attachmentDelete)
 	mux.HandleFunc("GET /e/{eng}/f/{fid}/attachments/{name}/purge", s.purgePage)
 	mux.HandleFunc("POST /e/{eng}/f/{fid}/attachments/{name}/purge", s.purgePost)
 }
@@ -81,15 +85,32 @@ func (s *Server) attachFor(r *http.Request, ref store.FindingRef) (*attachView, 
 	if err != nil {
 		return nil, err
 	}
-	purge := s.canPurge(r, ref.EngID)
+	purge, edit := s.canPurge(r, ref.EngID), !s.locked(r, ref)
+	kept := map[string]string{}
+	if edit {
+		if kept, err = s.Store.KeptAttachments(ref, as); err != nil {
+			return nil, err
+		}
+	}
 	for _, a := range as {
 		it := attachItemOf(base, a)
 		if purge && (a.Evidence && !a.Purged || a.HasOriginal) {
 			it.PurgeURL = purgeURL(ref, a.Name)
 		}
+		if edit {
+			it.deletable(kept[a.Name])
+		}
 		v.Items = append(v.Items, it)
 	}
 	return v, nil
+}
+
+// deletable gives the item its Delete; why is the store's reason against it.
+func (it *attachItem) deletable(why string) {
+	it.DeleteURL = it.URL + "/delete"
+	if why != "" {
+		it.Kept = strings.ToUpper(why[:1]) + why[1:]
+	}
 }
 
 // attachItemOf is the item of a, whose route is under base, without a Purge.
@@ -427,6 +448,31 @@ func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Yars-Unredacted", url.PathEscape(left))
 	}
 	s.exec(w, "finding.html", "attach_strip", v)
+}
+
+// attachmentDelete deletes a file and answers the Attachments panel.
+func (s *Server) attachmentDelete(w http.ResponseWriter, r *http.Request) {
+	ref, ok := s.editRef(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Store.DeleteAttachment(ref.EngID, ref.Dir, r.PathValue("name"), auth.UserFrom(r.Context())); err != nil {
+		s.fail(w, err)
+		return
+	}
+	v, err := s.attachFor(r, ref)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	fileDeleted(w, r)
+	s.exec(w, "finding.html", "attachments_panel", v)
+}
+
+// fileDeleted names the deleted file for the page: the strips of its open
+// editors have it still.
+func fileDeleted(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Yars-Deleted", r.PathValue("name"))
 }
 
 // unredacted names the retests whose copy a redaction left holding an

@@ -157,6 +157,17 @@ function yarsUpload(host, url, blob, name, insert, say, save) {
   });
 }
 
+// A file deleted in the Attachments panel leaves the strips of the open
+// editors: its Insert there would link nothing.
+function yarsFileDeleted(evt) {
+  var name = evt.detail.xhr && evt.detail.xhr.getResponseHeader('X-Yars-Deleted');
+  if (!name) return;
+  document.querySelectorAll('.attstrip .att').forEach(function (a) {
+    if (a.getAttribute('data-file-name') === name) a.remove();
+  });
+}
+document.addEventListener('htmx:afterRequest', yarsFileDeleted);
+
 // Several files at once (picked, pasted or dropped) wait in a queue and go
 // one after the other, each as one file went before: the size and type
 // checks, Redact for an image or a text, one request. Each upload is a

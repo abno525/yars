@@ -112,18 +112,30 @@ func TestStayKeepsTheFormUsable(t *testing.T) {
 	}
 }
 
-// While the page's dialog asks, the pressed form stays in the page: a live
-// refresh of the workflow bar waits and comes once the dialog closed, unless
-// the page is left. A press in the dialog does not close the reviewer picker
+// While the page's dialog asks, the pressed button stays in the page: a live
+// refresh of the workflow bar, the attachments or the chat waits and comes once
+// the dialog closed, unless the page is left. That of the attachments waits for
+// the answer to Delete too: from a button that is gone, the page would not hear
+// that the file is. A press in the dialog does not close the reviewer picker
 // under it. A pin: no click is run here.
-func TestTheBarWaitsForTheDialog(t *testing.T) {
+func TestTheRefreshWaitsForTheDialog(t *testing.T) {
 	app := script(t, "app.js")
 	wantAll(t, "app.js", app,
 		"  yarsAsking = true;\n  d.querySelector('[data-confirm-text]').textContent = text;",
-		"  if (t.id === 'workflow' && yarsAsking) yarsBarHeld = busy = true;\n  if (busy) evt.detail.shouldSwap = false;",
-		"  if (evt.target.id !== 'confirm') return;\n  yarsAsking = false;\n  if (!yarsBarHeld) return;\n  yarsBarHeld = false;",
-		"    if (bar && !yarsLeaving) htmx.trigger(bar, 'sse:resync');",
+		"var yarsAsks = ['workflow', 'attachments', 'chat-list'];",
+		"  if (yarsAsks.indexOf(t.id) >= 0 && (yarsAsking || t.id === 'attachments' && t.querySelector('.htmx-request'))) {\n    busy = true;\n    if (yarsHeld.indexOf(t.id) < 0) yarsHeld.push(t.id);\n  }\n  if (busy) evt.detail.shouldSwap = false;",
+		"  if (evt.target.id !== 'confirm') return;\n  yarsAsking = false;\n  setTimeout(yarsHeldAgain, 0);",
+		"    if (el && !yarsLeaving) htmx.trigger(el, 'sse:resync');",
+		"  if (!yarsAsking && evt.detail.requestConfig && evt.detail.requestConfig.verb !== 'get') yarsHeldAgain();",
 		"  if (evt.target.closest('dialog')) return;\n  var inPop = evt.target.closest('details.pop');")
+	e := setup(t)
+	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
+	for _, id := range []string{"workflow", "attachments", "chat-list"} {
+		_, tag, _ := strings.Cut(b, ` id="`+id+`"`)
+		if tag, _, _ = strings.Cut(tag, ">"); !strings.Contains(tag, "sse:resync") {
+			t.Errorf("#%s does not listen for a resync: %s", id, tag)
+		}
+	}
 }
 
 // A double click sends one request. Plain forms: app.js marks a sent form,

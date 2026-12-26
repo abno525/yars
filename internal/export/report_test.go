@@ -575,6 +575,58 @@ func TestFindingsPages(t *testing.T) {
 	}
 }
 
+// A brand without a page per finding has the findings follow each other. The
+// chapter still starts a page; before each later finding is a gap, and its head
+// is not left alone at the foot of a page.
+func TestFindingsFollowEachOther(t *testing.T) {
+	in := input(t)
+	in.Findings[0].SetSection("Impact", "- one\n- two") // a finding that ends with a list
+	in.Brand.PagePerFinding = new(bool)
+	const gap = `<div class="rp-gap"></div>` + "\n"
+	more := len(in.Findings) - 1
+	x := Report(in)
+	if n := strings.Count(x, "rp-newpage"); n != 1 {
+		t.Errorf("%d pages are started", n)
+	}
+	if n, before := strings.Count(x, "rp-gap"), strings.Count(x, gap+`<div class="rp-fhead `); n != more || before != more {
+		t.Errorf("%d gaps, %d of them before a finding, want %d", n, before, more)
+	}
+
+	dir := t.TempDir()
+	_, tex, _ := strings.Cut(themeTeX(t, dir, x), `\begin{document}`)
+	if n, gaps := strings.Count(tex, `\clearpage`), strings.Count(tex, `\yarsgap`); n != 1 || gaps != more {
+		t.Errorf("the PDF starts %d pages and has %d gaps", n, gaps)
+	}
+	if got := tooWide(t, dir, x); len(got) != 0 { // fails the test when xelatex does
+		t.Errorf("too wide: %q", got)
+	}
+
+	doc := wordParts(t, in)["word/document.xml"]
+	if n := strings.Count(doc, "<w:pageBreakBefore/>"); n != 1 {
+		t.Errorf("Word starts %d pages", n)
+	}
+	heads := 0
+	pars := wordPar.FindAllString(doc, -1)
+	for i, p := range pars {
+		if strings.Contains(p, `<w:pStyle w:val="Heading2"/>`) {
+			if heads++; strings.Contains(p, `<w:spacing w:before="680" w:after="120"/>`) != (heads > 1) {
+				t.Errorf("Word's finding %d:\n%s", heads, p)
+			}
+			if strings.Contains(pars[i-1], "ListGap") {
+				t.Error("Word has two gaps after a list")
+			}
+		}
+	}
+	if heads != len(in.Findings) {
+		t.Errorf("Word has %d findings", heads)
+	}
+
+	pages := sheetsOf(t, Preview(in))
+	if len(pages) != 3 || strings.Count(pages[2], `<div class="rp-fhead `) != len(in.Findings) || !strings.Contains(pages[2], `<h1 id="rp-findings">`) {
+		t.Errorf("the preview has %d pages", len(pages))
+	}
+}
+
 // A report without a finding says so, in its language, and has no table with a
 // head alone.
 func TestReportSaysNoFindings(t *testing.T) {

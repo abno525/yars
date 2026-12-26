@@ -42,17 +42,17 @@ func rowOf(t *testing.T, panel, name string) string {
 
 const purgeLink = `<a class="btn danger sm w96" href="/e/acme/f/001/attachments/shot.png/purge">Purge</a>`
 
-// D28: a director sees Purge in the second slot of a marked row; other rows
-// and other roles keep the empty slot.
+// D28: a director sees Purge in the last slot of a marked row; other rows and
+// other roles keep the empty slot.
 func TestPurgeLinkOnlyForDirectorOnMarkedRow(t *testing.T) {
 	e := setup(t)
 	redacted(t, e)
 	for _, b := range []string{e.do(t, "dora", "GET", fpath, nil, nil).Body.String(), e.do(t, "dora", "GET", fpath+"/attachments", nil, nil).Body.String()} {
 		p := attachmentsPanel(t, b)
-		if row := rowOf(t, p, "shot.png"); !strings.Contains(row, `>Open</a>`+purgeLink+`</div>`) {
+		if row := rowOf(t, p, "shot.png"); !strings.HasSuffix(row, `>Delete</button>`+purgeLink+`</div></td>`) {
 			t.Fatalf("no Purge on the marked row:\n%s", row)
 		}
-		if row := rowOf(t, p, "other.png"); strings.Contains(row, "/purge") || !strings.Contains(row, `>Open</a><span class="slot w96"></span>`) {
+		if row := rowOf(t, p, "other.png"); strings.Contains(row, "/purge") || !strings.HasSuffix(row, `>Delete</button>`+slot96+`</div></td>`) {
 			t.Fatalf("the unmarked row:\n%s", row)
 		}
 	}

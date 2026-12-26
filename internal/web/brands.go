@@ -29,7 +29,8 @@ type brandForm struct {
 	ID, Name, Cover, Accent, Classification string
 	Language, DateFormat                    string   // as export.Brand has them: "" is the first of each list
 	Languages, DateFormats                  []option // what a brand can have
-	Ask                                     string   // what Delete asks
+	PagePerFinding                          bool
+	Ask                                     string // what Delete asks
 	Error                                   string
 }
 
@@ -177,7 +178,7 @@ func (s *Server) formOfBrand(id string) (brandForm, bool) {
 		return brandForm{}, false
 	}
 	return brandForm{ID: id, Name: b.Name, Cover: b.Cover, Accent: b.Accent, Classification: b.Classification,
-		Language: b.Language, DateFormat: b.DateFormat, Base: export.BrandHash(data, open.Logo), HasLogo: open.Logo != nil}, true
+		Language: b.Language, DateFormat: b.DateFormat, PagePerFinding: b.OwnPages(), Base: export.BrandHash(data, open.Logo), HasLogo: open.Logo != nil}, true
 }
 
 // hasLogo reports whether brand id has a logo.
@@ -201,7 +202,7 @@ func (s *Server) brandPage(w http.ResponseWriter, r *http.Request) {
 // newBrand is the editor of a new brand, in YARS's own colours; the first is
 // every engagement's.
 func (s *Server) newBrand() brandForm {
-	f := brandForm{New: true, Cover: "#13233F", Accent: "#F26B1D", Classification: "CONFIDENTIAL"}
+	f := brandForm{New: true, Cover: "#13233F", Accent: "#F26B1D", Classification: "CONFIDENTIAL", PagePerFinding: true}
 	if ents, _ := os.ReadDir(s.brandsDir()); len(ents) == 0 {
 		f.ID = export.DefaultBrand
 	}
@@ -213,7 +214,7 @@ func brandFromForm(r *http.Request) (brandForm, []byte, error) {
 	v := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
 	f := brandForm{New: v("new") == "1", NoLogo: v("nologo") == "1", Base: v("base"),
 		ID: v("id"), Name: v("name"), Cover: v("cover"), Accent: v("accent"), Classification: v("classification"),
-		Language: v("language"), DateFormat: v("date_format")}
+		Language: v("language"), DateFormat: v("date_format"), PagePerFinding: v("page_per_finding") == "1"}
 	_, logo, err := formFile(r, "logo")
 	return f, logo, err
 }
@@ -229,7 +230,7 @@ func (s *Server) brandSave(w http.ResponseWriter, r *http.Request) {
 	f, logo, err := brandFromForm(r)
 	if err == nil {
 		err = export.SaveBrand(s.Store, export.BrandSave{Brand: export.Brand{ID: f.ID, Name: f.Name, Cover: f.Cover, Accent: f.Accent,
-			Classification: f.Classification, Language: f.Language, DateFormat: f.DateFormat, Logo: logo}, New: f.New, NoLogo: f.NoLogo, Base: f.Base}, p.User)
+			Classification: f.Classification, Language: f.Language, DateFormat: f.DateFormat, PagePerFinding: &f.PagePerFinding, Logo: logo}, New: f.New, NoLogo: f.NoLogo, Base: f.Base}, p.User)
 	}
 	var no *export.Refused
 	var changed *export.BrandChanged

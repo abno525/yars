@@ -535,7 +535,7 @@ func putBackSignOffs(d *db.DB, eng, fid string, prior []db.Reviewer) error {
 
 // changeFiles loads a finding under its engagement's lock, lets fn decide
 // which files of the engagement to write (data-dir paths; the finding's
-// own file included when it changed), and commits them as one commit
+// own file included when it changed; nil removes one), and commits them as one commit
 // "<ID>: <msg>". A config.User must be allowed to edit the finding.
 func (s *Store) changeFiles(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error)) (FindingRef, error) {
 	return s.changeFilesThen(engID, dir, who, fn, nil, nil)
@@ -580,9 +580,9 @@ func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref Findin
 	return ref, err
 }
 
-// writeFiles writes files, making their folders, and returns what they held
-// before (nil = did not exist) and the folders it made. When one of them
-// fails, all are as they were.
+// writeFiles writes files (nil: removes the file), making their folders, and
+// returns what they held before (nil = did not exist) and the folders it made.
+// When one of them fails, all are as they were.
 func (s *Store) writeFiles(files map[string][]byte) (prev map[string][]byte, made []string, err error) {
 	prev = map[string][]byte{}
 	defer func() {
@@ -596,6 +596,12 @@ func (s *Store) writeFiles(files map[string][]byte) (prev map[string][]byte, mad
 			return prev, made, err
 		}
 		prev[p] = old
+		if b == nil {
+			if err := s.root.Remove(p); err != nil {
+				return prev, made, err
+			}
+			continue
+		}
 		if dirp := path.Dir(p); old == nil {
 			if _, err := s.root.Lstat(dirp); err != nil {
 				if err := s.root.MkdirAll(dirp, 0o700); err != nil {

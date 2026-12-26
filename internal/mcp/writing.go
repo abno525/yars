@@ -26,6 +26,24 @@ var writingTools = []tool{
 		required: []param{pEng, pFinding, {"name", "file name, e.g. login-page.png"}, {"content", "the file in standard base64 with = padding, without line breaks: at most the base64 of 10 MB"}},
 		optional: []param{pKey},
 		run:      addAttachment},
+	{name: "delete_attachment", action: "edit", destructive: true, desc: "Delete one file of the finding's attachments, as the website's Delete does. The git history keeps it. Refused (not_allowed) while a section uses the file: take its link out with update_section first. Refused too while an earlier version is in the history, or while the server holds the file outside git and nothing else points at it: it has to be purged on the website first.",
+		required: []param{pEng, pFinding, {"name", "file name from list_attachments"}},
+		run:      deleteAttachment},
+}
+
+func deleteAttachment(s *Server, ctx context.Context, u config.User, a args) (string, error) {
+	ref, err := s.ref(a)
+	if err != nil {
+		return "", err
+	}
+	if err := a.need("name"); err != nil {
+		return "", err
+	}
+	name := a.str("name")
+	if err := s.Store.DeleteAttachment(ref.EngID, ref.Dir, name, u); err != nil {
+		return "", err
+	}
+	return okMsg("deleted " + name)
 }
 
 // addAttachment stores one file sent as base64. Its length is checked

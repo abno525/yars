@@ -34,8 +34,10 @@ type Brand struct {
 	// omitempty: a save writes no key for what a report has without it
 	Language   string `yaml:"language,omitempty"`    // "" is English
 	DateFormat string `yaml:"date_format,omitempty"` // "" is YYYY-MM-DD
-	Logo       []byte `yaml:"-"`                     // PNG, nil: the name is printed
-	Words      Words  `yaml:"-"`                     // of Language, nil for English
+	// PagePerFinding is false when the findings follow each other; nil is true
+	PagePerFinding *bool  `yaml:"page_per_finding,omitempty"`
+	Logo           []byte `yaml:"-"` // PNG, nil: the name is printed
+	Words          Words  `yaml:"-"` // of Language, nil for English
 }
 
 // DefaultBrand is the brand of an engagement that names none.
@@ -62,6 +64,9 @@ func (b Brand) class() string {
 	}
 	return b.Classification
 }
+
+// OwnPages reports whether each finding starts a page.
+func (b Brand) OwnPages() bool { return b.PagePerFinding == nil || *b.PagePerFinding }
 
 // ParseBrand reads one brand file (<id>.yaml), without its logo. An error names
 // the key it is about.
@@ -101,6 +106,9 @@ func ParseBrand(file string, b []byte) (Brand, error) {
 		out.DateFormat = ""
 	} else if out.DateFormat != "" && !slices.Contains(DateFormats, out.DateFormat) {
 		return Brand{}, errors.New("date_format: one of " + strings.Join(DateFormats, ", "))
+	}
+	if out.OwnPages() {
+		out.PagePerFinding = nil
 	}
 	return out, nil
 }

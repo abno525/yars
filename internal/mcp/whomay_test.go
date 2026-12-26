@@ -68,6 +68,7 @@ list_history team read
 diff_finding team read
 list_attachments team read
 add_attachment team edit
+delete_attachment team edit
 
 lint_finding team read
 lint_finding:all=true team checks

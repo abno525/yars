@@ -42,36 +42,40 @@ func (e *env) bothKinds(t *testing.T) {
 	}
 }
 
-// The first place of an evidence row is Download, the second a director's
-// Purge. A place without a button stays, so the columns of every row line up;
-// a purged file has neither, and no size.
+// The first place of an evidence row is Download, the second Delete, which waits
+// for the third, a director's Purge. A place without a button
+// stays, so the columns of every row line up; a purged file has Delete alone,
+// and no size.
 func TestEvidenceRowActions(t *testing.T) {
 	e := setup(t)
 	e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
 	e.addEvidence(t, "r.pdf", fileWith(pdfHead, 5000))
 	base, red := `<a class="btn ghost sm w96" href="`+fshort+`/attachments/`, `<a class="btn danger sm w96" href="`+fshort+`/attachments/`
-	row := func(user, name, size, first, second string) {
+	row := func(user, name, size string, places ...string) {
 		t.Helper()
-		want := `<td class="mono">` + size + `</td><td class="acts"><div class="actions">` + first + second + `</div></td>`
+		want := `<td class="mono">` + size + `</td><td class="acts"><div class="actions">` + strings.Join(places, "") + `</div></td>`
 		if got := e.evRow(t, user, name); !strings.HasSuffix(got, want) {
 			t.Errorf("%s: %s\nlacks %s", user, got, want)
 		}
 	}
 	download, purge := base+`cap.pcap" download>Download</a>`, red+`cap.pcap/purge">Purge</a>`
-	row("dora", "cap.pcap", "5 KB", download, purge)
-	row("alice", "cap.pcap", "5 KB", download, slot96)
-	row("bob", "cap.pcap", "5 KB", download, slot96)
+	off := delOff("The server holds cap.pcap; purge it first")
+	row("dora", "cap.pcap", "5 KB", download, off, purge)
+	row("alice", "cap.pcap", "5 KB", download, off, slot96)
+	row("bob", "cap.pcap", "5 KB", download, off, slot96)
 	if err := e.srv.Store.PurgeEvidence("acme", fdir, "cap.pcap", wDora); err != nil {
 		t.Fatal(err)
 	}
-	row("dora", "cap.pcap", "—", slot96, slot96)
-	row("alice", "cap.pcap", "—", slot96, slot96)
+	del := delBtn(fshort+"/attachments", "cap.pcap", true)
+	row("dora", "cap.pcap", "—", slot96, del, slot96)
+	row("alice", "cap.pcap", "—", slot96, del, slot96)
 	// the other file is as it was; on an archived engagement nothing is purged
-	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, red+`r.pdf/purge">Purge</a>`)
+	// or deleted
+	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, delOff("The server holds r.pdf; purge it first"), red+`r.pdf/purge">Purge</a>`)
 	if rec := e.do(t, "dora", "POST", "/e/acme/archive", url.Values{}, nil); rec.Code >= 400 {
 		t.Fatalf("archive %d", rec.Code)
 	}
-	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, slot96)
+	row("dora", "r.pdf", "5 KB", base+`r.pdf" download>Download</a>`, slot96, slot96)
 }
 
 // Purged evidence whose name has an earlier version in history still has its
@@ -80,16 +84,17 @@ func TestEvidenceRowWithHistory(t *testing.T) {
 	e := setup(t)
 	e.bothKinds(t)
 	purge := `<a class="btn danger sm w96" href="` + fshort + `/attachments/shot.png/purge">Purge</a>`
-	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, ` download>Download</a>`+purge+`</div></td>`) {
+	off := delOff("An earlier version of shot.png is in the history; purge it first")
+	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, ` download>Download</a>`+off+purge+`</div></td>`) {
 		t.Errorf("held: %s", got)
 	}
 	if err := e.srv.Store.PurgeEvidence("acme", fdir, "shot.png", wDora); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, `<td class="mono">—</td><td class="acts"><div class="actions">`+slot96+purge+`</div></td>`) {
+	if got := e.evRow(t, "dora", "shot.png"); !strings.HasSuffix(got, `<td class="mono">—</td><td class="acts"><div class="actions">`+slot96+off+purge+`</div></td>`) {
 		t.Errorf("purged: %s", got)
 	}
-	if got := e.evRow(t, "alice", "shot.png"); !strings.HasSuffix(got, `<div class="actions">`+slot96+slot96+`</div></td>`) {
+	if got := e.evRow(t, "alice", "shot.png"); !strings.HasSuffix(got, `<div class="actions">`+slot96+off+slot96+`</div></td>`) {
 		t.Errorf("purged, alice: %s", got)
 	}
 }
@@ -136,7 +141,7 @@ func TestStripEvidence(t *testing.T) {
 			t.Errorf("the strip lacks %s:\n%s", want, s)
 		}
 	}
-	if p := attTile(t, s, "cap.pcap"); !strings.Contains(p, `<div class="att">`) || !strings.Contains(p, `<div class="thumb"><span class="mono">PCAP</span></div>`) ||
+	if p := attTile(t, s, "cap.pcap"); !strings.Contains(p, `<div class="att" data-file-name="cap.pcap">`) || !strings.Contains(p, `<div class="thumb"><span class="mono">PCAP</span></div>`) ||
 		!strings.Contains(p, `<span class="mono">5 KB</span>`) || !strings.Contains(p, `data-insert="[cap.pcap](attachments/cap.pcap)"`) || strings.Contains(p, "data-redact") {
 		t.Errorf("the tile:\n%s", p)
 	}
@@ -152,7 +157,7 @@ func TestStripEvidence(t *testing.T) {
 	if !strings.Contains(s, ` data-max="10485760">`) {
 		t.Errorf("a limit of 10 MB:\n%s", s)
 	}
-	if p := attTile(t, s, "cap.pcap"); !strings.Contains(p, `<div class="att muted">`) || !strings.Contains(p, ">PCAP</span>") || !strings.Contains(p, `<span class="mono">—</span>`) {
+	if p := attTile(t, s, "cap.pcap"); !strings.Contains(p, `<div class="att muted" data-file-name="cap.pcap">`) || !strings.Contains(p, ">PCAP</span>") || !strings.Contains(p, `<span class="mono">—</span>`) {
 		t.Errorf("the purged tile:\n%s", p)
 	}
 	css := styleSheet(t)

@@ -43,6 +43,9 @@ func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (st
 		}
 		ad := attachDir(engID, ref.Dir)
 		safe = s.freeAttachment(ad, safe)
+		if data == nil {
+			data = []byte{} // an empty file: nil would remove it
+		}
 		return map[string][]byte{path.Join(ad, safe): data}, "attach " + safe, nil
 	})
 	return safe, err

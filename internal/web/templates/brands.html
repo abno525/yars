@@ -48,6 +48,7 @@
         <label class="rf">Language<select name="language">{{range .Languages}}<option value="{{.Value}}"{{if and .Value (eq .Value $.ExportV.Brands.Form.Language)}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
         <label class="rf">Date format<select name="date_format">{{range .DateFormats}}<option value="{{.Value}}"{{if eq .Value $.ExportV.Brands.Form.DateFormat}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
       </div>
+      <label class="chk"><input type="checkbox" name="page_per_finding" value="1"{{if .PagePerFinding}} checked{{end}}>Page per finding</label>
       <div class="rf"><span>Logo</span>
         <div class="scriptrow"><span class="mono scriptname" title="{{if .HasLogo}}{{.ID}}.png{{end}}">{{if .HasLogo}}{{.ID}}.png{{end}}</span><input type="file" name="logo" accept="image/png" aria-label="Logo"></div>
       </div>
