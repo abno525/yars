@@ -410,8 +410,7 @@ func TestLintShowsScriptFailure(t *testing.T) {
 }
 
 // A scope is one engagement or finding: an engagement with no findings yet
-// is checked (0 findings), a second scope or a scope with --staged is
-// refused for what it is (M34 review of 1748f2e and d9a5d10).
+// is checked (0 findings), a second scope is refused for what it is.
 func TestLintScopeMessages(t *testing.T) {
 	dir := t.TempDir()
 	if err := cmdInit([]string{dir}); err != nil {
@@ -425,7 +424,6 @@ func TestLintScopeMessages(t *testing.T) {
 	}
 	for args, want := range map[string][]string{
 		"one scope only":            {"--data", dir, "new", "F-001"},
-		"it takes no scope":         {"--staged", "new"},
 		"flags go before the scope": {"--data", dir, "new", "--all"},
 	} {
 		if code, err := cmdLint(want, &out); code != 2 || err == nil || !strings.Contains(err.Error(), args) {

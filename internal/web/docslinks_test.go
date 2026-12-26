@@ -72,9 +72,9 @@ func TestGuideLinks(t *testing.T) {
 		}
 	}
 	for page, want := range map[string]string{
-		"git":    `href="#cloning-and-pulling"`,
-		"mcp":    `href="/docs/git#moved-findings"`,
-		"config": `href="` + guideRepo + `docs/deploy.md#logs"`,
+		"git":       `href="#cloning-and-pulling"`,
+		"exporters": `href="/docs/git#evidence"`,
+		"config":    `href="` + guideRepo + `docs/deploy.md#logs"`,
 	} {
 		if !strings.Contains(bodies[page], want) {
 			t.Errorf("%s lacks %s", page, want)
