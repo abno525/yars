@@ -164,7 +164,8 @@ func attachmentsPanel(t *testing.T, b string) string {
 }
 
 // D4: the finding page lists its attachments: name, type, size, Open, and a
-// slot kept for Purge; the panel sits after the text, before Checks.
+// slot kept for Purge, before Delete; the panel sits after the text, before
+// Checks.
 func TestAttachmentsPanelListsFiles(t *testing.T) {
 	e := setup(t)
 	e.rules(t, styleRules, nil)
@@ -195,7 +196,7 @@ func TestAttachmentsPanelListsFiles(t *testing.T) {
 	css := styleSheet(t)
 	css.want(t, ".atttable th.c-kind", "width: 96px")
 	css.want(t, ".atttable th.c-size", "width: 96px")
-	css.want(t, ".atttable th.c-act", "width: 236px")
+	css.want(t, ".atttable th.c-act", "width: 340px")
 }
 
 // D4: without attachments the panel keeps its header and one empty row.

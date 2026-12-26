@@ -366,16 +366,16 @@ func TestFindingAttachmentsMarkup(t *testing.T) {
 	e := setup(t)
 	redacted(t, e)
 	b := e.do(t, "dora", "GET", fshort, nil, nil).Body.String()
-	row := func(name, dot, purge string, size int) string {
-		return `<tr><td class="mono" title="` + name + `"><span class="attn"><span class="clip">` + name + `</span>` + dot + `</span></td><td>PNG</td><td class="mono">` + strconv.Itoa(size) + ` B</td><td class="acts"><div class="actions"><a class="btn ghost sm w96" href="/e/acme/f/001/attachments/` + name + `">Open</a>` + purge + `</div></td></tr>`
+	row := func(name, dot, last string, size int) string {
+		return `<tr><td class="mono" title="` + name + `"><span class="attn"><span class="clip">` + name + `</span>` + dot + `</span></td><td>PNG</td><td class="mono">` + strconv.Itoa(size) + ` B</td><td class="acts"><div class="actions"><a class="btn ghost sm w96" href="/e/acme/f/001/attachments/` + name + `">Open</a>` + last + `</div></td></tr>`
 	}
 	panel := `<section class="panel compact" id="attachments" data-kpanel hx-get="/e/acme/f/001/attachments" hx-trigger="sse:content, sse:resync, sse:poll" hx-swap="outerHTML" data-sse>
   <div class="panelhead"><h2>Attachments <span class="qcnt">2</span></h2></div>
   <table class="table stable atttable flush">
     <thead><tr><th>Name</th><th class="c-kind">Type</th><th class="c-size">Size</th><th class="c-act">Action</th></tr></thead>
     <tbody>
-      ` + row("other.png", "", `<span class="slot w96"></span>`, len(testPNG(t, color.Gray{Y: 128}))) + `
-      ` + row("shot.png", `<span class="histdot" title="An earlier version is in git history"></span>`, purgeLink, len(testPNG(t, color.Black))) + "\n      " + `
+      ` + row("other.png", "", slot96+delBtn(fshort+"/attachments", "other.png", false), len(testPNG(t, color.Gray{Y: 128}))) + `
+      ` + row("shot.png", `<span class="histdot" title="An earlier version is in git history"></span>`, purgeLink+delOff("An earlier version of shot.png is in the history; purge it first"), len(testPNG(t, color.Black))) + "\n      " + `
     </tbody>
   </table>
 `

@@ -49,7 +49,10 @@ func (s *Server) reportEditor(r *http.Request, eng, name string) (panel, error) 
 		return panel{}, err
 	}
 	p, err := s.reportPanel(eng, name, as)
-	p.Attach = s.reportAttachFor(r, eng, as)
+	if err != nil {
+		return p, err
+	}
+	p.Attach, err = s.reportAttachFor(r, eng, as)
 	return p, err
 }
 
@@ -64,7 +67,10 @@ func (s *Server) engReport(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	p.Report.Attach = s.reportAttachFor(r, p.Eng.ID, as)
+	if p.Report.Attach, err = s.reportAttachFor(r, p.Eng.ID, as); err != nil {
+		s.fail(w, err)
+		return
+	}
 	for _, n := range s.conf().ReportSections {
 		pn, err := s.reportPanel(p.Eng.ID, n, as)
 		if err != nil {
@@ -169,5 +175,7 @@ func (s *Server) reportSectionSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "eng_report.html", "panel", pn)
+	// the page has no live refresh, and the text says which pictures can go
+	pn.Attach.OutOfBand = true
+	s.execAll(w, http.StatusOK, "eng_report.html", drawn{"panel", pn}, drawn{"attachments_panel", pn.Attach})
 }
