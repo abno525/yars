@@ -720,7 +720,7 @@ func TestIssueFinalFromTheWebsite(t *testing.T) {
 		t.Errorf("the file:\n%s", between(b, `id="rp-control"`, "</table>"))
 	}
 	panel, rows := issuedPanel(t, e.onExport(t, "dora"))
-	if len(rows) != 2 || !strings.Contains(rows[0], `<span class="tag status-complete">final</span>`) || !strings.Contains(rows[0], `<td class="clip" title="Final &lt;b&gt;report&lt;/b&gt;">Final &lt;b&gt;report&lt;/b&gt;</td>`) {
+	if len(rows) != 2 || !strings.Contains(rows[0], `<span class="tag status-complete">final</span>`) || !strings.Contains(rows[0], `<td title="Final &lt;b&gt;report&lt;/b&gt;"><span class="chg">Final &lt;b&gt;report&lt;/b&gt;</span></td>`) {
 		t.Errorf("the panel:\n%s", panel)
 	}
 
