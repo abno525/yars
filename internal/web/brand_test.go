@@ -292,7 +292,7 @@ func TestBrandsPage(t *testing.T) {
 	wantAll(t, "the page without a brand", b, newLink, "<h1>Brands</h1>", "<h2>New brand</h2>", `<input type="hidden" name="new" value="1">`,
 		`name="id" value="default" required>`, `name="cover" value="#13233F" required>`, `name="accent" value="#F26B1D" required>`, `name="classification" value="CONFIDENTIAL">`,
 		`<input type="file" name="logo" accept="image/png" aria-label="Logo">`, `<div class="errslot"></div>`, `<span class="slot w112"></span>`)
-	if strings.Contains(b, "nologo") || strings.Contains(b, ">Delete</button>") {
+	if strings.Contains(b, "nologo") || strings.Contains(b, "brand-delete") {
 		t.Error("a new brand has a logo to remove or can be deleted")
 	}
 
@@ -323,16 +323,19 @@ func TestBrandsPage(t *testing.T) {
 	for _, m := range regexp.MustCompile(`(?s)<tr[ >].*?</tr>`).FindAllString(between(b, "<tbody>", "</tbody>"), -1) {
 		rows = append(rows, regexp.MustCompile(`\s*\n\s*`).ReplaceAllString(m, ""))
 	}
-	colour := func(hex string) string {
-		return `<td class="mono"><svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="` + hex + `"></rect></svg>` + hex + `</td>`
+	colour := func(name, hex string) string {
+		return `<span class="mono" title="` + name + ` ` + hex + `"><svg class="swatch" viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="` + hex + `"></rect></svg>` + hex + `</span>`
+	}
+	colours := func(cover, accent string) string {
+		return `<td class="stack">` + colour("Cover", cover) + colour("Accent", accent) + `</td>`
 	}
 	const english = `<td class="stack"><span class="mono">en</span><span class="muted">&nbsp;</span></td>`
 	want := []string{
 		`<tr class="editing" data-rowkeys><td class="stack"><span class="strong" title="ACME Security">ACME Security</span><span class="mono" title="acme.yaml">acme.yaml</span></td>` +
-			colour("#102A43") + colour("#F2C230") + `<td title="ACME RESTRICTED">ACME RESTRICTED</td>` + english + `<td class="num">1</td>` +
+			colours("#102A43", "#F2C230") + `<td title="ACME RESTRICTED">ACME RESTRICTED</td>` + english + `<td class="num">1</td>` +
 			`<td><span class="btn save sm w96" aria-current="true" tabindex="0" data-nav id="row-brand-acme">Editing</span></td></tr>`,
 		`<tr data-rowkeys><td class="stack"><span class="strong" title="The firm">The firm</span><span class="mono" title="default.yaml">default.yaml</span></td>` +
-			colour("#FFFFFF") + colour("#0A0B0C") + `<td title="">—</td>` + english + `<td class="num">3</td>` +
+			colours("#FFFFFF", "#0A0B0C") + `<td title="">—</td>` + english + `<td class="num">3</td>` +
 			`<td><a class="btn ghost sm w96" href="` + brandsPath + `?edit=default" data-nav id="row-brand-default" aria-keyshortcuts="E">Edit</a></td></tr>`,
 	}
 	if strings.Join(rows, "\n") != strings.Join(want, "\n") {
@@ -340,7 +343,7 @@ func TestBrandsPage(t *testing.T) {
 	}
 	const broken = `broken.yaml: cover: six hex digits, like &#34;#102A43&#34;`
 	wantAll(t, "the page", b, newLink, `<p class="checkerr" title="`+broken+`">`+broken+`</p>`,
-		`<th>Brand</th><th class="c-colour">Cover</th><th class="c-colour">Accent</th><th>Classification</th><th class="c-lang">Language</th><th class="c-num">Engagements</th><th class="c-act">Action</th>`,
+		`<th>Brand</th><th class="c-colour">Colours</th><th>Classification</th><th class="c-lang">Language</th><th class="c-num">Engagements</th><th class="c-act">Action</th>`,
 		"<h2>Edit brand</h2>", `name="id" value="acme" required readonly>`, `name="name" value="ACME Security" required autofocus>`, `name="cover" value="#102A43" required>`,
 		`name="accent" value="#F2C230" required>`, `name="classification" value="ACME RESTRICTED">`, `name="base" value="`+store.BodyHash(acmeBrand+logo)+`">`,
 		`<span class="mono scriptname" title="acme.png">acme.png</span>`, `<input type="checkbox" name="nologo" value="1">Remove logo`,
