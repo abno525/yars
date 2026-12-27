@@ -129,6 +129,58 @@ func TestDocumentNamesUnreadableFinding(t *testing.T) {
 	made("a CSV once it is mended", press("download", "csv", fdir, f2, f3))
 }
 
+// A finding whose folder cannot be entered, or whose file is a link that leads out
+// of the data folder, is one that cannot be read too: it has its row on Export,
+// and what would lack it is refused and names it.
+func TestExportNamesFindingOutOfReach(t *testing.T) {
+	for name, hide := range map[string]func(t *testing.T, folder string){
+		"a closed folder": func(t *testing.T, folder string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root enters every folder")
+			}
+			if err := os.Chmod(folder, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(folder, 0o755) })
+		},
+		"a link that leads out": func(t *testing.T, folder string) {
+			file, out := filepath.Join(folder, "finding.md"), filepath.Join(t.TempDir(), "finding.md")
+			if err := os.Rename(file, out); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(out, file); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setupSerial(t)
+			e.toComplete(t)
+			f2 := e.secondComplete(t)
+			e.exporters(t, fakePandoc)
+			hide(t, filepath.Join(e.srv.Store.Repo().Dir, "engagements", "acme", "findings", f2))
+			if _, err := e.srv.Index.Rebuild(); err != nil { // no commit tells of it
+				t.Fatal(err)
+			}
+			panel := between(e.onExport(t, "dora"), "<h2>Findings</h2>", "</section>")
+			inOrder(t, "the panel", panel, `data-of="1">1 of 1</span>`, `id="pick-`+f2+`" disabled aria-label="F-002">`, `id="state-`+f2+`">Unreadable</span>`)
+			const why = "F-002 cannot be read"
+			for what, rec := range map[string]*httptest.ResponseRecorder{
+				"the preview": e.do(t, "dora", "GET", "/e/acme/export/preview?finding="+fdir, nil, nil),
+				"the CSV":     e.do(t, "dora", "POST", "/e/acme/export", url.Values{"download": {"csv"}, "finding": {fdir}}, nil),
+				"an issue":    e.pressIssue(t, "dora", "0.1 draft", issueNote, fdir),
+			} {
+				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `title="`+why+`">`) {
+					t.Errorf("%s: %d, want %q", what, rec.Code, why)
+				}
+			}
+			if _, err := e.srv.MCPExports().Start(wDora, "acme", "download:csv", []string{fdir}); err != mcp.Refuse("invalid", why) {
+				t.Errorf("over MCP: %v", err)
+			}
+		})
+	}
+}
+
 // A finding whose file breaks while its report waits in the queue refuses the
 // report, and the job says which.
 func TestJobNamesUnreadableFinding(t *testing.T) {
