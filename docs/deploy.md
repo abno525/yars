@@ -211,7 +211,7 @@ YARS sends to a self-hosted Confluence or Jira (Data Center, Server) and to Atla
 | `confluence upload of F-003-shot.png failed: HTTP 404` | the size limit of attachments: Confluence answers a larger one so |
 | `redirect to <host> refused` | `base_url`: set it to the final address |
 
-A destination sends its key and the findings to its own address only. A redirect to another host, another port or from `https` to `http` is refused.
+A destination sends its key and the findings to its own address only. A redirect to another host, another port or from `https` to `http` is refused. So is one on the same address that turns a write into a GET (status 301, 302 or 303), as the text would not arrive: `redirect to <host> refused: it turns the PUT into a GET`.
 
 With the server's key of a Jira destination set, the server asks that Jira every 15 minutes for the status of the issues it made, also when nobody sends ([exporters.md](exporters.md#jira-status)). It asks only for issues that were sent.
 
@@ -754,6 +754,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `webhook switched off after failed deliveries` | five deliveries of a webhook in a row were given up and the server turned it off: the webhook's ID and the count (`warn`) |
 | `notification email sent`, `notification email not sent` | one mail: the notice's engagement, finding and event, or `notices` for a mail that joins several; `err` is the SMTP code of a refusal, `TLS required`, `TLS`, `timeout` or `not delivered` (`warn`) |
 | `notification email dropped` | the queue of mails was full: the account and the event (`warn`) |
+| `notification email left out` | the account was disabled, deleted, without an address or off the engagement's team when the mail was to go, or the server could not read the accounts or the team then: the notice's engagement, finding and event, or `notices` for several |
 | `notification emails dropped at the stop` | mails still waiting when the stop's 10 s were over, or made after them: the count (`warn`) |
 | `smtp: mail goes to the relay on this machine without TLS (smtp.plain_local_relay)` | at the start, while the setting is on (`warn`) |
 | `the engagement is reopened, but its workflow.yaml is not removed` | the commit that deletes the file failed: the engagement (`error`). It is open all the same, and the old file stays until the next Archive |

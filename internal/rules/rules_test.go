@@ -308,7 +308,7 @@ func TestRunSectionSeesSavedBody(t *testing.T) {
 
 func TestErrors(t *testing.T) {
 	vs := []Violation{{Level: "error", Message: "a"}, {Level: "warning", Message: "b"}}
-	if e := Errors(vs); len(e) != 1 || e[0] != "a" {
+	if e := Errors(vs); len(e) != 1 || e[0].Message != "a" {
 		t.Fatalf("got %v", e)
 	}
 }

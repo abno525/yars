@@ -380,6 +380,13 @@ func (s *Server) templateOf(ref store.FindingRef) (from *madeFrom, other string,
 	return from, "", nil
 }
 
+// allowedAction is one action of read_finding's allowed_actions. The messages
+// of the check results that hold it back are other people's.
+type allowedAction struct {
+	workflow.Allowed
+	Theirs *theirDetail `json:"untrusted,omitempty"`
+}
+
 // allowedActions are the actions of the finding's status as u could take
 // them over MCP now, with the reason transition would give, checked in its
 // order: the token, the archive, the role, status and content gate, and for
@@ -387,8 +394,11 @@ func (s *Server) templateOf(ref store.FindingRef) (from *madeFrom, other string,
 // rules (script and AI rules run at the transition itself). The actions are those
 // of the data folder's workflow (AllowedActions reads it from the config).
 // A sign-off, an approval and a completion need base.
-func (s *Server) allowedActions(ctx context.Context, u config.User, ref store.FindingRef) []workflow.Allowed {
-	out := workflow.AllowedActions(u, ref.F.Meta, s.conf())
+func (s *Server) allowedActions(ctx context.Context, u config.User, ref store.FindingRef) []allowedAction {
+	var out []allowedAction
+	for _, al := range workflow.AllowedActions(u, ref.F.Meta, s.conf()) {
+		out = append(out, allowedAction{Allowed: al})
+	}
 	tk, hasTok := tokenFrom(ctx)
 	// the transition tool as the gate sees it (its own entry would make an
 	// initialization cycle: read_finding is in the same table)
@@ -406,8 +416,11 @@ func (s *Server) allowedActions(ctx context.Context, u config.User, ref store.Fi
 		case s.Store.Archived(ref.EngID):
 			why = store.ErrArchived.Error()
 		case al.Enabled:
-			var err error
-			if why, err = s.Store.BlockingNow(ref.EngID, ref.Dir, act, u); err != nil {
+			held, err := s.Store.BlockingNow(ref.EngID, ref.Dir, act, u)
+			if held != nil {
+				why, al.Theirs = ownReason(held), messagesOf(held)
+			}
+			if err != nil {
 				// the transition would fail the same way, and say the same
 				if codeOf(err) == "server_error" {
 					s.log().Error("mcp: a finding's allowed action is not worked out", "req", logs.ReqID(ctx), "tool", "read_finding", "user", u.Username,

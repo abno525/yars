@@ -216,8 +216,8 @@ func TestGateAIFailedNeverBlocks(t *testing.T) {
 		if err != nil || len(gates) != 0 {
 			t.Fatalf("provider %v: Ready to approve's gates: %v %v", configured, gates, err)
 		}
-		if msg, err := s.BlockingNow(eng, fd, workflow.Clear, uBob); err != nil || msg != "" {
-			t.Fatalf("provider %v: allowed actions: %q %v", configured, msg, err)
+		if msg := blockedNow(t, s, fd, workflow.Clear, uBob); msg != "" {
+			t.Fatalf("provider %v: allowed actions: %q", configured, msg)
 		}
 		// reading the gate writes no line, however often
 		if len(logged.With(aiOpenLine)) != 0 {
@@ -390,7 +390,7 @@ func TestRequireCheckSkippedWithoutRules(t *testing.T) {
 	if g, err := s.CheckGate(load(t, s, fd)); err != nil || g != "" {
 		t.Fatalf("gate with only a broken rules file: %q %v", g, err)
 	}
-	if errs := rules.Errors(s.Linter.Lint(context.Background(), load(t, s, fd).F, rules.Fast)); len(errs) != 1 || !strings.Contains(errs[0], "rule invalid") {
+	if errs := rules.Errors(s.Linter.Lint(context.Background(), load(t, s, fd).F, rules.Fast)); len(errs) != 1 || !strings.Contains(errs[0].Message, "rule invalid") {
 		t.Fatalf("the broken file's error: %v", errs)
 	}
 	// a rule on: Approve waits for a run

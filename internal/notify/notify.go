@@ -8,11 +8,13 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/smtp"
 	"net/textproto"
@@ -245,6 +247,7 @@ type outMail struct {
 	notices       int
 	subject, body string
 	mailer        Mailer
+	parts         []outMail // a joined mail's notices (none: m is one notice's)
 }
 
 // window is the notices of one account waiting to go as one mail.
@@ -503,30 +506,71 @@ func (n *Notifier) sendAll() {
 	}
 }
 
-// sendMail sends m and writes its one line: the account, and the engagement,
-// finding and event of one notice or the count of a joined mail.
+// sendMail sends what m's account may still have of it and writes its one
+// line: the account, and the engagement, finding and event of one notice or
+// the count of a joined mail. What is left out has a line of its own.
 func (n *Notifier) sendMail(m outMail) {
+	keep, gone := n.still(m)
+	if len(gone) > 0 {
+		// no fault: an admin or a lead changed the account or the team
+		n.log().Info("notification email left out", joined(gone).attrs()...)
+	}
+	if len(keep) == 0 {
+		return
+	}
+	m = joined(keep)
 	start := time.Now()
 	err := m.mailer.Send(m.to, m.subject, m.body)
-	attrs := []any{"user", m.user}
-	if m.notices > 1 {
-		attrs = append(attrs, "notices", m.notices)
-	} else {
-		// a token's notice has no engagement and no finding
-		if m.eng != "" {
-			attrs = append(attrs, "eng", m.eng)
-		}
-		if m.fid != "" {
-			attrs = append(attrs, "finding", m.fid)
-		}
-		attrs = append(attrs, "event", m.event)
-	}
-	attrs = append(attrs, "ms", time.Since(start).Milliseconds())
+	attrs := append(m.attrs(), "ms", time.Since(start).Milliseconds())
 	if err != nil {
 		n.log().Warn("notification email not sent", append(attrs, "err", mailErr(err))...)
 		return
 	}
 	n.log().Info("notification email sent", attrs...)
+}
+
+// attrs is what a log line says of m.
+func (m outMail) attrs() []any {
+	out := []any{"user", m.user}
+	if m.notices > 1 {
+		return append(out, "notices", m.notices)
+	}
+	// a token's notice has no engagement and no finding
+	if m.eng != "" {
+		out = append(out, "eng", m.eng)
+	}
+	if m.fid != "" {
+		out = append(out, "finding", m.fid)
+	}
+	return append(out, "event", m.event)
+}
+
+// still parts m's notices into those its account may have now, to the address
+// it has now, and the rest. A mail can wait for minutes, in its window and in
+// the queue behind a slow mail server, and what Handle asked of the account can
+// be out of date by then: it was disabled or deleted, or left the engagement.
+// Nothing goes to an account that cannot be read.
+func (n *Notifier) still(m outMail) (keep, gone []outMail) {
+	var accounts []config.User
+	if n.Users != nil {
+		accounts = n.Users()
+	}
+	i := slices.IndexFunc(accounts, func(u config.User) bool { return u.Username == m.user })
+	ok := i >= 0 && !accounts[i].Disabled && accounts[i].Email != ""
+	parts := m.parts
+	if len(parts) == 0 {
+		parts = []outMail{m}
+	}
+	for _, x := range parts {
+		// a token's notice is about no engagement
+		if ok && (x.eng == "" || n.CanSee == nil || n.CanSee(accounts[i], x.eng)) {
+			x.to = accounts[i].Email
+			keep = append(keep, x)
+		} else {
+			gone = append(gone, x)
+		}
+	}
+	return keep, gone
 }
 
 // joined is the mail of a window's notices: the notice's own when it holds
@@ -541,7 +585,7 @@ func joined(ms []outMail) outMail {
 	for i, m := range ms {
 		bodies[i] = strings.TrimRight(m.body, "\n")
 	}
-	return outMail{user: last.user, to: last.to, notices: len(ms), mailer: last.mailer,
+	return outMail{user: last.user, to: last.to, notices: len(ms), mailer: last.mailer, parts: ms,
 		subject: "[YARS] " + strconv.Itoa(len(ms)) + " notices",
 		body:    strings.Join(bodies, "\n\n"+strings.Repeat("-", 40)+"\n\n") + "\n"}
 }
@@ -1052,8 +1096,35 @@ func messageAt(from, to, subject, body string, at time.Time, id string) []byte {
 	b.WriteString("Message-ID: " + oneLine(id) + "\r\n")
 	b.WriteString("From: " + oneLine(from) + "\r\n")
 	b.WriteString("To: " + oneLine(to) + "\r\n")
-	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", oneLine(subject)) + "\r\n")
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n")
-	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n"))
+	b.WriteString("Subject: " + subjectText(subject) + "\r\n")
+	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+	// lines of 76 characters, all ASCII, whatever the text is: a paragraph can
+	// be longer than a line of a mail may be (998 bytes, RFC 5322 2.1.1), and
+	// not every server takes text beyond ASCII as it is. It writes CRLF line
+	// ends. A strings.Builder does not fail
+	q := quotedprintable.NewWriter(&b)
+	q.Write([]byte(body))
+	q.Close()
 	return []byte(b.String())
+}
+
+// subjectText is subject as its header holds it: as it is when it is ASCII and
+// fits a line of a mail, else in encoded words, each on a line of its own. In
+// one line those of a long title are more than a line may have.
+func subjectText(subject string) string {
+	s := oneLine(subject)
+	enc := mime.QEncoding.Encode("utf-8", s)
+	if enc != s {
+		return strings.ReplaceAll(enc, "?= =?", "?=\r\n =?")
+	}
+	if len("Subject: "+s) <= 998 {
+		return s
+	}
+	// the mime package leaves ASCII as it is, however long. 45 bytes are 60 in
+	// base64, and an encoded word has 75 at most (RFC 2047, 2)
+	var words []string
+	for part := range slices.Chunk([]byte(s), 45) {
+		words = append(words, "=?utf-8?b?"+base64.StdEncoding.EncodeToString(part)+"?=")
+	}
+	return strings.Join(words, "\r\n ")
 }

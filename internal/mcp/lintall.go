@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/abno525/yars/internal/config"
@@ -27,7 +28,8 @@ const lintPoll = 100 * time.Millisecond
 // LintWait allow. When the run is not finished by then it lists nothing and
 // says the run's state: get_check_results reads it later. A run someone
 // cancelled meanwhile (Store.CancelRun) lists nothing either, with the state
-// cancelled.
+// cancelled. When the finding or the rules changed after the run began, the
+// results are of what it read then: stale says so, as get_check_results does.
 func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config.User) (string, error) {
 	run, err := s.Store.StartCheck(ref.EngID, ref.Dir, u)
 	if err != nil {
@@ -62,7 +64,9 @@ func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config
 		Next    string      `json:"next"`
 		RunID   int64       `json:"run_id"`
 		State   string      `json:"state"`
+		Stale   bool        `json:"stale,omitempty"`
 		Message string      `json:"message,omitempty"`
+		Theirs  *theirError `json:"untrusted,omitempty"`
 	}{Items: []violation{}, RunID: run.ID, State: run.State}
 	if !st.HasRun || st.Run.ID < run.ID {
 		// its run is gone and an earlier one is the finding's latest again:
@@ -78,15 +82,21 @@ func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config
 		return ok(out)
 	}
 	for _, x := range st.Results {
-		m := violationOf(rules.Violation{Rule: x.Rule, Level: x.Level, Message: x.Message, Target: x.Target, Quote: x.Quote})
+		m := s.violationOf(rules.Violation{Rule: x.Rule, Level: x.Level, Message: x.Message, Target: x.Target, Quote: x.Quote})
 		if d, ok := db.Covering(st.Dismissed, x.Rule, x.Target, x.Quote, x.Matches); ok {
 			m.Dismissed, m.DismissedBy = true, d.By
 		}
 		out.Items = append(out.Items, m)
 	}
+	var says []string
 	if st.HasRun && st.Run.Error != "" {
-		// a run that was cut off (the server stopped, say): its state says so
-		out.Message = "the check run ended early: " + st.Run.Error
+		// a rule that failed, or a run cut off (the server stopped, say): its
+		// state says so
+		says, out.Theirs = append(says, "the check run failed: untrusted.error says why"), errorOf(st.Run)
 	}
+	if out.Stale = st.Stale; out.Stale {
+		says = append(says, "the finding or the rules changed since this check run began: call lint_finding again to check them as they are")
+	}
+	out.Message = strings.Join(says, "; ")
 	return ok(out)
 }

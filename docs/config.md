@@ -73,6 +73,8 @@ Notification email needs `smtp.host`, `smtp.from` and `base_url`. Without one of
 - The connection has 10 s, and each step of the conversation 30 s. A server that stops answering ends the mail with `timeout`.
 - A request never waits for the mail server. Mails wait in a queue of 100; a mail past it is dropped, with a `notification email dropped` line.
 - An account's notices within one minute go as one mail, `[YARS] 3 notices`, which holds each notice as its own mail would. A window ends early at 20 notices. One notice in a window is its own mail.
+- Right before a mail goes, YARS looks at the account again, and the mail goes to the address it has then. An account that is disabled, deleted or without an address gets none. A notice of an engagement the account no longer sees is left out, with a `notification email left out` line.
+- A mail is plain text in UTF-8, sent as quoted-printable, so no line is longer than a mail server takes.
 - A mail that fails is not sent again.
 - `smtp.link_only: true` keeps the client's words out of mail. The subject is `[YARS]` and the event, such as `[YARS] Returned to me`. The body is the event and a link. There is no engagement, finding, title, reason, chat text, team board text, token name or account. The link opens the notice in YARS (`/notifications/<id>`). A notice you take by email only has no such page: its link is the page it is about, which names the engagement ID.
 - The Notifications page, the Inbox, MCP and webhooks keep their text. Webhooks have their own Metadata payload ([webhooks.md](webhooks.md)).

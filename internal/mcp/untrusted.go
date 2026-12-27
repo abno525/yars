@@ -1,8 +1,11 @@
 package mcp
 
 import (
+	"context"
 	"slices"
+	"strings"
 
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
@@ -14,8 +17,9 @@ import (
 // under a key named "untrusted", in the object it belongs to: an agent reads
 // it as data. What the server says itself and what the agent sends back
 // (ids, folder names, the configured section and details row names, hashes,
-// bases, statuses, allowed_actions) stays outside it. A section name the
-// configuration does not name is a heading written by hand: under the key.
+// bases, statuses, allowed_actions without the messages of check results)
+// stays outside it. A section name the configuration does not name is a heading
+// written by hand: under the key.
 // JSON's own string encoding keeps a text inside its field; no text is marked
 // inside the string.
 
@@ -102,19 +106,78 @@ func withdrawalOf(w *finding.Withdrawal) *theirWithdrawal {
 // (an AI rule's is the provider's answer to the finding's text) and the
 // quoted words are other people's.
 type violation struct {
-	Rule        string `json:"rule"`
-	Level       string `json:"level"`
-	Target      string `json:"target"`
-	Dismissed   bool   `json:"dismissed,omitempty"`
-	DismissedBy string `json:"dismissed_by,omitempty"`
-	Theirs      struct {
-		Message string `json:"message"`
-		Quote   string `json:"quote,omitempty"`
-	} `json:"untrusted"`
+	Rule        string      `json:"rule"`
+	Level       string      `json:"level"`
+	Target      string      `json:"target,omitempty"`
+	Dismissed   bool        `json:"dismissed,omitempty"`
+	DismissedBy string      `json:"dismissed_by,omitempty"`
+	Theirs      theirResult `json:"untrusted"`
 }
 
-func violationOf(v rules.Violation) violation {
-	out := violation{Rule: v.Rule, Level: v.Level, Target: v.Target}
-	out.Theirs.Message, out.Theirs.Quote = v.Message, v.Quote
+// theirResult is what of a result is not the server's words. Target is its
+// place when that is not the server's name for one (targetOf).
+type theirResult struct {
+	Target  string `json:"target,omitempty"`
+	Message string `json:"message"`
+	Quote   string `json:"quote,omitempty"`
+}
+
+// theirError is why a check run failed: a script's own words, when one did.
+type theirError struct {
+	Error string `json:"error"`
+}
+
+// errorOf is run's error as an answer holds it, nil without one.
+func errorOf(run db.CheckRun) *theirError {
+	if run.Error == "" {
+		return nil
+	}
+	return &theirError{run.Error}
+}
+
+// targetOf splits a result's target as sectionOf splits a section's name:
+// outside "untrusted" when it is the server's own word for a place, a configured
+// section or details row among them. A heading or a row written by hand, and
+// what a script calls a place, go under it; the agent names the result by it
+// all the same.
+func (s *Server) targetOf(target string) (own, theirs string) {
+	kind, name, _ := strings.Cut(target, ":")
+	mine := false
+	switch kind {
+	case "section":
+		mine = s.ownSection(name)
+	case "details":
+		mine = slices.Contains(s.conf().DetailsRows, name)
+	default:
+		_, counts := rules.More(rules.Violation{Target: target}) // more:<n>
+		mine = counts || slices.Contains([]string{"title", "cvss", "finding", "rules", "ai"}, target)
+	}
+	if mine {
+		return target, ""
+	}
+	return "", target
+}
+
+// fastViolations are the results of the pattern and built-in rules on ref now,
+// the dismissed ones marked: they no longer block submit or approve.
+func (s *Server) fastViolations(ctx context.Context, ref store.FindingRef) ([]violation, error) {
+	ds, err := s.Store.Dismissals(ref.EngID, ref.F.Meta.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []violation{}
+	for _, v := range s.Rules.Lint(ctx, ref.F, rules.Fast) {
+		m := s.violationOf(v)
+		if d, ok := db.Covering(ds, v.Rule, v.Target, v.Quote, v.Matches()); ok {
+			m.Dismissed, m.DismissedBy = true, d.By
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func (s *Server) violationOf(v rules.Violation) violation {
+	out := violation{Rule: v.Rule, Level: v.Level, Theirs: theirResult{Message: v.Message, Quote: v.Quote}}
+	out.Target, out.Theirs.Target = s.targetOf(v.Target)
 	return out
 }

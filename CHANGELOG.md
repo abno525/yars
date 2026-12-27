@@ -21,6 +21,12 @@ What changed for people who run or use YARS. Newest first.
 - A Confluence page that has a picture under the wrong ending gets it under the new name at the next send. The old one is deleted.
 - A section has at most 128 KB of text, in a finding, a report and a template. A longer one is refused, on the website and over MCP, and the editor keeps what you typed. Put a long output into an attached file. A section that is longer already stays in the reports, and everything else of its finding can be saved. Its page shows it as it was typed, and it can be saved or merged once it is shorter ([docs/known-limits.md](docs/known-limits.md#website)).
 - The tables of one text have at most 50,000 cells together. A table that goes past them shows as it was typed, on the page and in the reports ([docs/known-limits.md](docs/known-limits.md#website)).
+- A webhook receiver that answers with a redirect 301, 302 or 303 counts as failed. The event never reached the page behind such a redirect. Answer with a 2xx status, or give the webhook the address behind the redirect. 307 and 308 are followed as before ([docs/webhooks.md](docs/webhooks.md)).
+- A client that reads MCP answers finds some texts in another place ([docs/mcp.md](docs/mcp.md#other-peoples-text)):
+  - The reason of an action in `allowed_actions` and the refusal of `transition` count the check results and name their rules: `cannot sign off: 2 open check results (no-sql, style)`. The messages of the results are in `untrusted.detail`.
+  - The `target` of a check result is under `untrusted` when YARS does not name the place, such as a heading written by hand or a script's own word. `dismiss_check` and `restore_check` take it as it is.
+  - Why a check run failed is `untrusted.error` in `get_check_results`, not `error`, and `lint_finding` with `all: true` has it there too.
+- A notification mail looks at its account again right before it goes. An account that is disabled, deleted or without an address gets none, a notice of an engagement it no longer sees is left out, and the mail goes to the address the account has then. The log has a line `notification email left out` ([docs/config.md](docs/config.md)).
 
 ### Fixed
 
@@ -38,6 +44,12 @@ What changed for people who run or use YARS. Newest first.
 - Two pictures of one finding that get one name in the HTML ZIP or on a Confluence page, such as `shot.bmp` and `shot.bmp.png`, both showed the first.
 - A clone on Windows or macOS could not have every attachment, because of its name.
 - SARIF had a score of the new rating beside a severity that was kept from before YARS read CVSS 4.0. It has no score there.
+- A send to Jira or Confluence whose address redirects with 301, 302 or 303 could be reported as done although the text had not arrived. It fails now and says why. So does an AI rule whose provider redirects this way, which could give results without having read the finding: `AI check failed: redirect refused: it turns the POST into a GET`. Test on **Admin › AI** names the host too.
+- `set_field assets` and `create_finding` over MCP refuse a list that is `null`, has a key that an asset does not have, or has a row without a host and an address. Such a list emptied the finding's assets, or dropped the row, and the answer was `ok`. `[]` still clears.
+- `set_field` over MCP answers `conflict` for a `base` that cannot be read, for every field. For the title, the severity, the people and the retest result it wrote over the newer value.
+- `read_finding` marks a dismissed check result with `dismissed` and `dismissed_by`, as `lint_finding` does. `violations` is `null` when the server cannot read the dismissals.
+- `lint_finding` with `all: true` says with `stale` when the finding or the rules changed since the check run began.
+- A notification mail with a long paragraph had a line longer than mail servers must take, and one with letters beyond ASCII did not name its encoding. Mails are sent as quoted-printable, and a long subject stands on several lines.
 - Over MCP, `transition` now says that it can send text outside YARS (`openWorldHint`): while Require Check is off, Approve and Complete run the AI rules, which send the finding to the AI provider. An assistant's program may ask you before such a call ([docs/mcp.md](docs/mcp.md)).
 
 ## 1.3.0 (2026-12-26)

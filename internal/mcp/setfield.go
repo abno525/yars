@@ -126,10 +126,11 @@ func setField(s *Server, ctx context.Context, u config.User, a args) (string, er
 	// own: the base of a field that is one value (title, severity, reviewers,
 	// co_authors, found_by, retest_result), its field_bases entry. A group's token (details_base,
 	// cvss_base, sent with every edit) holds no entry for these: not checked.
-	// The token a cvss edit answers holds the severity's.
+	// The token a cvss edit answers holds the severity's. One that cannot be
+	// read stays as it was sent: a stale base, as in rowBase.
 	own := base
-	if strings.HasPrefix(base, rowsPrefix) {
-		own = rowsOf(base)[field]
+	if rows := rowsOf(base); rows != nil {
+		own = rows[field]
 	}
 	reason := strings.TrimSpace(a.str("reason"))
 	if reason != "" && field != "severity" {
