@@ -109,7 +109,8 @@ func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, 
 // arrived are marked reported when the destination says so, but none that changed
 // since it was read for the send. A service can take minutes for many findings,
 // so each is read again when its turn comes (sendable), and one that may not
-// leave any more is not sent. It returns the
+// leave any more is not sent. One that another send has at this moment waits for
+// that (sendLocks), and then updates what became of it. It returns the
 // history row with the file, or with how many findings a service got, and why
 // the file was not made. A file a stop of the server cut off (a job's) is no
 // failure of the account's: nothing is marked or recorded, and the error is
@@ -136,19 +137,29 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 		out.sent = &sentCount{total: len(refs)}
 		pause := false    // the service asked for one: more requests only make it longer
 		noStatus := false // Jira gave none: another read could take as long
-		for i, ref := range refs {
+		one := func(i int, ref store.FindingRef) {
 			if stopping(ctx) {
 				items[i].Error = "not sent: the server stopped"
-				continue
+				return
 			}
 			if pause {
 				items[i].Error = "not sent: the service asked for a pause"
-				continue
+				return
 			}
+			// before the finding is read: what the wait changed goes out
+			release, free := s.sends.take(ctx, ex, eng.ID, ref.F.Meta.ID)
+			if !free {
+				items[i].Error = "not sent: another send of it was not done"
+				if stopping(ctx) {
+					items[i].Error = "not sent: the server stopped"
+				}
+				return
+			}
+			defer release()
 			now, msg := s.sendable(u, eng.ID, ref.Dir, ex.Statuses)
 			if msg != "" {
 				items[i].Error = "not sent: " + msg
-				continue
+				return
 			}
 			ref, refs[i] = now, now
 			readFiles(i)
@@ -163,7 +174,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 					// nothing reaches the service: not with the server's login either
 					s.log().Warn("export: a personal key can't be read; the finding is not sent", "user", ref.F.Meta.Author, "eng", eng.ID, "finding", fid, "destination", ex.ID)
 					items[i].Error = failed
-					continue
+					return
 				}
 			}
 			if d != nil {
@@ -205,6 +216,9 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 					}
 				}
 			}
+		}
+		for i, ref := range refs {
+			one(i, ref)
 		}
 	} else {
 		for i := range refs {

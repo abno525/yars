@@ -131,6 +131,7 @@ type Server struct {
 	jobSlots  chan struct{}
 	sendSlot  chan struct{}
 	sendGrace time.Duration // tests; 0 = sendStop
+	sends     sendLocks     // the findings being sent to a service
 	inboxes   inboxCache
 	openCache openCache // Ready to approve and the bulk bar: which findings have open checks
 	md        *render.Markdown
