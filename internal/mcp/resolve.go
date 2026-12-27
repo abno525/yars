@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -28,7 +29,7 @@ func explain(err error) string {
 	case errors.Is(err, store.ErrBoardLocked):
 		return "not allowed: the lead is a finding now (read only)"
 	case errors.As(err, &d):
-		return "not allowed: " + d.Reason
+		return "not allowed: " + ownReason(d)
 	case errors.Is(err, store.ErrNotFound):
 		return "not found"
 	case errors.Is(err, store.ErrArchived):
@@ -39,6 +40,19 @@ func explain(err error) string {
 		return store.Refusal(err)
 	}
 	return err.Error()
+}
+
+// ownReason is d's reason in the server's own words: without the messages of
+// check results, which messagesOf has.
+func ownReason(d *workflow.Denied) string { return cmp.Or(d.Own, d.Reason) }
+
+// messagesOf are the messages of the check results that d is refused for, nil
+// for a refusal without one.
+func messagesOf(d *workflow.Denied) *theirDetail {
+	if d.Theirs == "" {
+		return nil
+	}
+	return &theirDetail{d.Theirs}
 }
 
 var (

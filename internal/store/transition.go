@@ -227,6 +227,54 @@ func reasonTooLong(reason string) string {
 	return fmt.Sprintf("the reason is longer than %d characters", MaxReason)
 }
 
+// hold is one thing that holds an action back, in the words its refusal has
+// for it. of is the check result whose message the words are; nil: they are
+// YARS's own (the check gate's).
+type hold struct {
+	text string
+	of   *rules.Violation
+}
+
+// deniedBy is the refusal of act by held (at least one), each text once: a rule
+// may find a quote twice. It is worded a second time with the messages of the
+// results apart (workflow.Denied): a message is the text of a rule, a script or
+// the AI model, and can repeat what the finding says.
+func deniedBy(act workflow.Action, held []hold) *workflow.Denied {
+	var all, own, theirs, by []string
+	results := map[[3]string]bool{}
+	for _, h := range held {
+		if h.of != nil {
+			results[[3]string{h.of.Rule, h.of.Target, h.of.Quote}] = true
+			if h.of.Rule != "" && !slices.Contains(by, h.of.Rule) {
+				by = append(by, h.of.Rule)
+			}
+		}
+		switch {
+		case slices.Contains(all, h.text):
+			continue
+		case h.of == nil:
+			own = append(own, h.text)
+		default:
+			theirs = append(theirs, h.text)
+		}
+		all = append(all, h.text)
+	}
+	cannot := "cannot " + strings.ToLower(workflow.Label(act)) + ": "
+	d := &workflow.Denied{Reason: cannot + strings.Join(all, "; ")}
+	if len(theirs) > 0 {
+		what := "1 open check result"
+		if n := len(results); n > 1 {
+			what = fmt.Sprintf("%d open check results", n)
+		}
+		if len(by) > 0 { // a rule file that cannot be read has no rule to name
+			what += " (" + strings.Join(by, ", ") + ")"
+		}
+		own = append(own, what)
+		d.Own, d.Theirs = cannot+strings.Join(own, "; "), strings.Join(theirs, "\n")
+	}
+	return d
+}
+
 // transition applies act. as is what a Withdraw is; nil names no type, and a
 // Withdraw without one is refused (Withdraw is the way to it).
 func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawAs, reason, seen, files string, u config.User, check func(finding.Meta) error) error {
@@ -278,12 +326,12 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 		if err := check(ref.F.Meta); err != nil {
 			return err
 		}
-		var errs []string
-		if errs, aiOpen, err = s.blocking(act, ref, full, u, rules.All); err != nil {
+		var held []hold
+		if held, aiOpen, err = s.blocking(act, ref, full, u, rules.All); err != nil {
 			return err
 		}
-		if len(errs) > 0 {
-			return &workflow.Denied{Reason: "cannot " + strings.ToLower(workflow.Label(act)) + ": " + strings.Join(errs, "; ")}
+		if len(held) > 0 {
+			return deniedBy(act, held)
 		}
 		linted = full
 	}

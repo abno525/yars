@@ -65,6 +65,7 @@ func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config
 		State   string      `json:"state"`
 		Stale   bool        `json:"stale,omitempty"`
 		Message string      `json:"message,omitempty"`
+		Theirs  *theirError `json:"untrusted,omitempty"`
 	}{Items: []violation{}, RunID: run.ID, State: run.State}
 	if !st.HasRun || st.Run.ID < run.ID {
 		// its run is gone and an earlier one is the finding's latest again:
@@ -80,7 +81,7 @@ func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config
 		return ok(out)
 	}
 	for _, x := range st.Results {
-		m := violationOf(rules.Violation{Rule: x.Rule, Level: x.Level, Message: x.Message, Target: x.Target, Quote: x.Quote})
+		m := s.violationOf(rules.Violation{Rule: x.Rule, Level: x.Level, Message: x.Message, Target: x.Target, Quote: x.Quote})
 		if d, ok := db.Covering(st.Dismissed, x.Rule, x.Target, x.Quote, x.Matches); ok {
 			m.Dismissed, m.DismissedBy = true, d.By
 		}
@@ -88,8 +89,9 @@ func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config
 	}
 	switch out.Stale = st.Stale; {
 	case st.HasRun && st.Run.Error != "":
-		// a run that was cut off (the server stopped, say): its state says so
-		out.Message = "the check run ended early: " + st.Run.Error
+		// a rule that failed, or a run cut off (the server stopped, say): its
+		// state says so
+		out.Message, out.Theirs = "the check run failed: untrusted.error says why", errorOf(st.Run)
 	case st.Stale:
 		out.Message = "the finding or the rules changed since this check run began: call lint_finding again to check them as they are"
 	}

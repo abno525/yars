@@ -182,11 +182,11 @@ Text that people wrote is in an answer only under a key named `untrusted`, insid
 | `list_engagements` | each item's `name`, `client` |
 | `list_findings`, `list_templates` | each item's `title` |
 | `search` | each item's `title`, `name` (the engagement's) and `text`, and its `section` when the configuration does not name it |
-| `read_finding` | `title`, `details`, `cvss_reasons`, `severity_reason`, `template_fields` (left out without one), `assets`, `references` (the texts under the file's key that are no CWE, OWASP or CVE ID; left out without one), `template` when the file has a text there that is no template name, and `finding_md` with `raw: true`; each section's `body`, and its `name` when the configuration does not name the section; each open thread's and reply's `text`, and a thread's `section` when it is such a section; each violation's `message`, `quote`; the `reason` of `state.returned` and `state.withdrawn`; the `status` of each issue in `tracker` |
+| `read_finding` | `title`, `details`, `cvss_reasons`, `severity_reason`, `template_fields` (left out without one), `assets`, `references` (the texts under the file's key that are no CWE, OWASP or CVE ID; left out without one), `template` when the file has a text there that is no template name, and `finding_md` with `raw: true`; each section's `body`, and its `name` when the configuration does not name the section; each open thread's and reply's `text`, and a thread's `section` when it is such a section; each violation's `message`, `quote`, and its `target` when YARS does not name the place; `detail` of an action in `allowed_actions` that check results hold back: their messages, one on each line; the `reason` of `state.returned` and `state.withdrawn`; the `status` of each issue in `tracker` |
 | `read_report` | each section's `body`; `targets` and `out_of_scope` of `scope` |
 | `read_coverage` | each test's `note` (left out without one) |
 | `read_template` | `title`, `markdown` |
-| `lint_finding`, `get_check_results` | each result's `message`, `quote` |
+| `lint_finding`, `get_check_results` | each result's `message`, `quote`, and its `target` when YARS does not name the place; `error`, why the run failed (left out without one) |
 | `list_notifications` | each item's `title`, `text` |
 | `read_chat` | each item's and reply's `text`; a thread's `section` when the configuration does not name it |
 | `list_history` | each item's `author` (the name the commit carries), `subject`, `changed` |
@@ -195,11 +195,15 @@ Text that people wrote is in an answer only under a key named `untrusted`, insid
 | `read_lead` | `title`, `host`, `dismiss_reason`; the `text` of each message and each dismissal |
 | `list_destinations` | each item's `name` |
 | `get_export` | `reason`, why the job failed; the `url` of each finding of `sent`, which can hold a page's title, and its `error`, why it did not arrive or is not marked reported |
+| `transition`, refused by check results | `detail`, their messages, one on each line. The `message` counts the results and names their rules |
+| `dismiss_check`, `restore_check`, refused without a `target` | `detail`, the places that YARS does not name, one on each line; left out without one. The `message` has the others |
 | a finding file that does not parse | `detail`, the parser's words |
 | `merge_finding`, and `create_finding` from a template, refused for a section that the configuration does not name | `detail`, the section's name |
 | `update_section`, refused for a section the finding does not have, and `create_finding`, for one that neither the configuration nor the template has | `detail`, the names of its sections (or the template's) that the configuration does not name, one on each line; left out without one. The `message` has the configured ones |
 
-A list item looks like `{"id": "F-001", "dir": "F-001-sql-injection", "status": "draft", …, "untrusted": {"title": "SQL injection"}}`. What you send back stays outside: IDs, folder names, the configured section names, attachment names, `hash`, the bases, `status`, `allowed_actions`.
+A list item looks like `{"id": "F-001", "dir": "F-001-sql-injection", "status": "draft", …, "untrusted": {"title": "SQL injection"}}`. What you send back stays outside: IDs, folder names, the configured section names, attachment names, `hash`, the bases, `status`, and the `action` of each of the `allowed_actions`.
+
+A check result's `target` is outside when YARS names the place: `title`, `cvss`, `finding`, `rules`, `ai`, `more:<number>`, `section:` with a configured section, `details:` with a configured row. Any other is under `untrusted`: a heading or a row that the configuration does not name, or what a script calls the place. Pass it to `dismiss_check` and `restore_check` as you read it.
 
 A `finding.md` can have a section or a details row that the configuration does not name, such as one pushed to an earlier version of YARS. Such a section's `name` is under `untrusted`; pass it to `update_section` as you read it. Such a details row is in `untrusted.details` only: `field_bases` has the configured rows, and `set_field` takes no other.
 
@@ -256,6 +260,7 @@ Some refusals and their messages:
 | `invalid` | `invalid section body: a section can have at most 128 KB of text` | `update_section` or `update_report_section` with a longer `body`. `create_finding` names the section too, and so does `merge_finding` when the two sections together are longer |
 | `invalid` | `you have no sign-off of another version of this finding` | `diff_finding` with `since`: you never signed it off, you are no longer a reviewer of it, or its text is the one you signed |
 | `invalid` | `use the transition tool to change the status` | `set_field status` |
+| `not_allowed` | `not allowed: cannot sign off: 2 open check results (no-sql, style)` | `transition` while check results hold the action back; `untrusted.detail` has their messages, `get_check_results` the results |
 | `not_allowed` | `nothing to revert: the finding is draft` | `transition revert` on a finding that is not complete or reported |
 | `not_allowed` | `not allowed: Approve is not part of the simple workflow (draft → complete → reported)` | `transition` with a step of the standard workflow on a server of the simple one |
 | `invalid` | `unknown status "open"; valid statuses: draft, verification, complete, reported, withdrawn` | `list_findings` with a status (or severity) that does not exist, and `search` with such a status |

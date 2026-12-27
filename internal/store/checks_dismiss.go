@@ -155,6 +155,29 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	return nil
 }
 
+// PlacesError refuses a violation named without its place when the rule finds
+// the quote in several (placeOf). A place can have a heading somebody wrote by
+// hand in it, or be what a script calls it.
+type PlacesError struct {
+	Rule, Quote string
+	Places      []string
+}
+
+func (e *PlacesError) Error() string {
+	return ErrInvalidValue.Error() + ": " + e.Text(e.Places)
+}
+
+func (e *PlacesError) Unwrap() error { return ErrInvalidValue }
+
+// Text is the refusal with places for the places.
+func (e *PlacesError) Text(places []string) string {
+	what := "that quote"
+	if e.Quote == "" {
+		what = "a violation without a quote"
+	}
+	return e.Rule + " finds " + what + " in " + strings.Join(places, ", ") + "; name the place"
+}
+
 // noViolation refuses a dismissal or a restore of a violation that is not
 // there. When the finding changed since its last check the refusal says so:
 // that check's results, which MCP lists as stale, are not of this text.

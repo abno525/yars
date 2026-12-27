@@ -52,7 +52,7 @@ func missingBase(f workflow.Flow) string {
 // readFindingRest is what read_finding gives besides the workflow state, as
 // both workflows word it. The numbers are maxOpenThreads and
 // maxThreadReplies.
-const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), found_by (who found it, when that is not the author alone: credit, no rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations (one that somebody dismissed is marked dismissed and blocks nothing), tracker (the Jira issues it was sent to, the latest first: destination, key, url, category (new, indeterminate, done, unknown, or notfound: the issue is gone or not visible to the server), read (when the server read it) and, under untrusted, status; it says nothing about the finding's own status), and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + theirNote
+const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), found_by (who found it, when that is not the author alone: credit, no rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations (one that somebody dismissed is marked dismissed and blocks nothing), tracker (the Jira issues it was sent to, the latest first: destination, key, url, category (new, indeterminate, done, unknown, or notfound: the issue is gone or not visible to the server), read (when the server read it) and, under untrusted, status; it says nothing about the finding's own status), and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason; the messages of check results that hold it back are its untrusted.detail) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + theirNote
 
 // retestOutcome is how a finished retest of a finding ended: the copy and its
 // result.
@@ -284,33 +284,33 @@ var coreTools = []tool{
 			}
 			known, other := store.ReferencesOf(m)
 			out := struct {
-				Engagement  string             `json:"engagement"`
-				Dir         string             `json:"dir"`
-				ID          string             `json:"id"`
-				Author      string             `json:"author"`
-				CoAuthors   []string           `json:"co_authors,omitempty"` // usernames only
-				FoundBy     []string           `json:"found_by,omitempty"`   // the same
-				Severity    string             `json:"severity"`
-				Rating      string             `json:"cvss_rating,omitempty"` // the severity of a valid vector
-				CVSS        string             `json:"cvss"`
-				Refs        []refs.Ref         `json:"references"` // of a known form, with YARS's own names: not people's text
-				Template    *madeFrom          `json:"template,omitempty"`
-				State       state              `json:"state"`
-				Hash        string             `json:"hash"`             // the file's as stored, its full SHA-256: transition's base
-				Files       string             `json:"attachments_hash"` // the attachments' as they are: transition's attachments_base
-				Sections    []sec              `json:"sections"`
-				CVSSBase    string             `json:"cvss_base"`
-				DetailsBase string             `json:"details_base"`
-				Bases       map[string]string  `json:"field_bases"`
-				AssetsBase  string             `json:"assets_base"`
-				RefsBase    string             `json:"references_base"`
-				CanEdit     bool               `json:"can_edit"`
-				Threads     []thread           `json:"open_threads"`      // the first maxOpenThreads
-				ThreadsMore int                `json:"open_threads_more"` // open threads left out
-				Violations  []violation        `json:"violations"`
-				Allowed     []workflow.Allowed `json:"allowed_actions"`
-				Tracker     []trackerIssue     `json:"tracker"`
-				Theirs      theirs             `json:"untrusted"`
+				Engagement  string            `json:"engagement"`
+				Dir         string            `json:"dir"`
+				ID          string            `json:"id"`
+				Author      string            `json:"author"`
+				CoAuthors   []string          `json:"co_authors,omitempty"` // usernames only
+				FoundBy     []string          `json:"found_by,omitempty"`   // the same
+				Severity    string            `json:"severity"`
+				Rating      string            `json:"cvss_rating,omitempty"` // the severity of a valid vector
+				CVSS        string            `json:"cvss"`
+				Refs        []refs.Ref        `json:"references"` // of a known form, with YARS's own names: not people's text
+				Template    *madeFrom         `json:"template,omitempty"`
+				State       state             `json:"state"`
+				Hash        string            `json:"hash"`             // the file's as stored, its full SHA-256: transition's base
+				Files       string            `json:"attachments_hash"` // the attachments' as they are: transition's attachments_base
+				Sections    []sec             `json:"sections"`
+				CVSSBase    string            `json:"cvss_base"`
+				DetailsBase string            `json:"details_base"`
+				Bases       map[string]string `json:"field_bases"`
+				AssetsBase  string            `json:"assets_base"`
+				RefsBase    string            `json:"references_base"`
+				CanEdit     bool              `json:"can_edit"`
+				Threads     []thread          `json:"open_threads"`      // the first maxOpenThreads
+				ThreadsMore int               `json:"open_threads_more"` // open threads left out
+				Violations  []violation       `json:"violations"`
+				Allowed     []allowedAction   `json:"allowed_actions"`
+				Tracker     []trackerIssue    `json:"tracker"`
+				Theirs      theirs            `json:"untrusted"`
 			}{Engagement: ref.EngID, Dir: ref.Dir, ID: m.ID, Author: m.Author, CoAuthors: m.CoAuthorNames(), FoundBy: m.FinderNames(), Severity: m.Severity, Rating: rating, CVSS: m.CVSS,
 				Refs: append([]refs.Ref{}, known...), RefsBase: store.ReferencesHash(m), State: st, Hash: ref.Full, CVSSBase: store.CVSSHash(ref.F.Meta),
 				DetailsBase: store.DetailsHash(ref.F.Meta), AssetsBase: store.AssetsHash(ref.F.Meta),
@@ -454,14 +454,14 @@ var coreTools = []tool{
 			{"reason", "severity only: why it differs from the CVSS rating; required then"}},
 		simple: &toolText{desc: "Set a field: title, severity (with a CVSS vector: a severity other than its rating needs reason, the rating itself removes the override), cvss (a base vector in cvss_version of get_config, or in the version the finding's vector has; empty to clear; a metric whose value changes loses its cvss_reason, and clearing removes every reason; a changed rating removes a severity override), cvss_reason.<METRIC> (a reason for any metric, required for a non-standard value, e.g. cvss_reason.AC), details.<Row> (details table, e.g. details.Location), co_authors (comma-separated usernames; replaces the whole list, empty to clear; only in draft), found_by (comma-separated usernames of who found it, enabled accounts; replaces the whole list, empty to clear: then the author found it; only in draft; credit only), retest_result (fixed | partially_fixed | not_fixed | risk_accepted | not_retested), assets (the whole affected-asset list as JSON: [{\"host\":\"app.example\",\"url\":\"https://app.example/x\",\"port\":\"443\",\"note\":\"…\"}], [] to clear; only in a retest's copy an asset may also have \"result\", one of the values of retest_result; an asset sent without it has none), references (the whole list of CWE, OWASP and CVE IDs as JSON: [\"CWE-89\",\"A03:2021\",\"CVE-2024-3094\"], [] to clear). Use transition for status."},
 		run:    setField},
-	{name: "transition", action: "status", destructive: true, openWorld: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (a director or a lead of the engagement, after a sign-off by an assigned reviewer other than them; an author of the finding needs one from a reviewer who is no author: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason and withdraw_type; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). A lead of the engagement may do what a director may. The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too." + confirmNote,
+	{name: "transition", action: "status", destructive: true, openWorld: true, desc: "Move a finding through the workflow: submit (draft→verification), return (verification→draft, needs reason), clear or sign_off (an assigned reviewer or a director; a director also on their own finding), approve (a director or a lead of the engagement, after a sign-off by an assigned reviewer other than them; an author of the finding needs one from a reviewer who is no author: verification→complete), reopen (author or director: complete→verification, needs reason), report (author or director: complete→reported), unreport (author or director: reported→complete, needs reason; the approval stays), revert (the step back from where the finding is: reopen or unreport), withdraw (author while draft or verification, director also when complete or reported; needs reason and withdraw_type; takes it out of the report), revise (author or director: withdrawn→draft), take_back (author or director: verification→draft, no reason; sign-offs start over). A lead of the engagement may do what a director may. The statuses are draft, verification, complete, reported, withdrawn. clear, sign_off and approve need base, the hash from read_finding: they are refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) they are refused when an attachment changed since, too. A refusal by check results has their messages under untrusted." + confirmNote,
 		required: []param{pEng, pFinding, {"action", "submit | return | clear | sign_off | approve | reopen | report | unreport | revert | withdraw | revise | take_back"}},
 		optional: []param{{"reason", "required for return, withdraw, reopen, unreport and revert"},
 			{"base", "the hash from read_finding: required for clear, sign_off and approve, which are refused if the finding changed since you read it (other actions ignore it)"},
 			{"attachments_base", "attachments_hash from read_finding: clear, sign_off and approve are refused if an attachment was added, replaced or removed since you read it (other actions ignore it)"},
 			{"withdraw_type", "required for withdraw: duplicate | false_positive | out_of_scope | risk_accepted | not_reproducible | other (other actions ignore it)"},
 			{"duplicate_of", "required for withdraw as duplicate: the ID of the other finding of this engagement, which is not withdrawn (other actions ignore it)"}},
-		simple: &toolText{desc: "Move a finding through the simple workflow, draft → complete → reported: complete (draft→complete), reopen (complete→draft, needs reason), report (complete→reported), unreport (reported→complete, needs reason; the completion stays), revert (the step back from where the finding is: reopen or unreport), withdraw (from draft, complete or reported; needs reason and withdraw_type; takes it out of the report), revise (withdrawn→draft). The statuses are draft, complete, reported, withdrawn. complete needs base, the hash from read_finding: it is refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) it is refused when an attachment changed since, too." + confirmNote,
+		simple: &toolText{desc: "Move a finding through the simple workflow, draft → complete → reported: complete (draft→complete), reopen (complete→draft, needs reason), report (complete→reported), unreport (reported→complete, needs reason; the completion stays), revert (the step back from where the finding is: reopen or unreport), withdraw (from draft, complete or reported; needs reason and withdraw_type; takes it out of the report), revise (withdrawn→draft). The statuses are draft, complete, reported, withdrawn. complete needs base, the hash from read_finding: it is refused without it, and when the finding changed since you read it. With attachments_base (read_finding's attachments_hash) it is refused when an attachment changed since, too. A refusal by check results has their messages under untrusted." + confirmNote,
 			params: map[string]string{"action": "complete | reopen | report | unreport | revert | withdraw | revise",
 				"reason":           "required for withdraw, reopen, unreport and revert",
 				"base":             "the hash from read_finding: required for complete, which is refused if the finding changed since you read it (other actions ignore it)",
@@ -629,7 +629,7 @@ var coreTools = []tool{
 				Total int    `json:"total"`
 			}{run.ID, run.State, run.Done, run.Total})
 		}},
-	{name: "get_check_results", readOnly: true, untrusted: true, desc: "The finding's latest check run: state (queued, running, done, failed), progress, whether the finding changed since (stale), and its results with dismissals." + theirNote,
+	{name: "get_check_results", readOnly: true, untrusted: true, desc: "The finding's latest check run: state (queued, running, done, failed), progress, whether the finding changed since (stale), and its results with dismissals. Why a run failed is untrusted.error." + theirNote,
 		required: []param{pEng, pFinding},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
@@ -641,38 +641,36 @@ var coreTools = []tool{
 				return "", err
 			}
 			type result struct {
-				Rule      string `json:"rule"`
-				Level     string `json:"level"`
-				Target    string `json:"target"`
-				Thread    string `json:"thread,omitempty"`
-				Dismissed bool   `json:"dismissed,omitempty"`
-				Theirs    struct {
-					Message string `json:"message"`
-					Quote   string `json:"quote,omitempty"`
-				} `json:"untrusted"`
+				Rule      string      `json:"rule"`
+				Level     string      `json:"level"`
+				Target    string      `json:"target,omitempty"`
+				Thread    string      `json:"thread,omitempty"`
+				Dismissed bool        `json:"dismissed,omitempty"`
+				Theirs    theirResult `json:"untrusted"`
 			}
 			out := struct {
-				HasRun   bool     `json:"has_run"`
-				RunID    int64    `json:"run_id,omitempty"`
-				State    string   `json:"state,omitempty"`
-				Running  bool     `json:"running,omitempty"`
-				Stale    bool     `json:"stale"`
-				Done     int      `json:"done"`
-				Total    int      `json:"total"`
-				Error    string   `json:"error,omitempty"`
-				By       string   `json:"by,omitempty"`
-				Started  string   `json:"started,omitempty"`
-				Finished string   `json:"finished,omitempty"`
-				Results  []result `json:"results"`
+				HasRun   bool        `json:"has_run"`
+				RunID    int64       `json:"run_id,omitempty"`
+				State    string      `json:"state,omitempty"`
+				Running  bool        `json:"running,omitempty"`
+				Stale    bool        `json:"stale"`
+				Done     int         `json:"done"`
+				Total    int         `json:"total"`
+				By       string      `json:"by,omitempty"`
+				Started  string      `json:"started,omitempty"`
+				Finished string      `json:"finished,omitempty"`
+				Results  []result    `json:"results"`
+				Theirs   *theirError `json:"untrusted,omitempty"`
 			}{HasRun: st.HasRun, Stale: st.Stale, Running: st.Running, Results: []result{}}
 			if st.HasRun {
 				r := st.Run
-				out.RunID, out.State, out.Done, out.Total, out.Error, out.By, out.Started, out.Finished = r.ID, r.State, r.Done, r.Total, r.Error, r.By, r.Started, r.Finished
+				out.RunID, out.State, out.Done, out.Total, out.By, out.Started, out.Finished = r.ID, r.State, r.Done, r.Total, r.By, r.Started, r.Finished
+				out.Theirs = errorOf(r)
 			}
 			for _, x := range st.Results {
 				_, dis := db.Covering(st.Dismissed, x.Rule, x.Target, x.Quote, x.Matches)
-				r := result{Rule: x.Rule, Level: x.Level, Target: x.Target, Thread: x.Thread, Dismissed: dis}
-				r.Theirs.Message, r.Theirs.Quote = x.Message, x.Quote
+				r := result{Rule: x.Rule, Level: x.Level, Thread: x.Thread, Dismissed: dis, Theirs: theirResult{Message: x.Message, Quote: x.Quote}}
+				r.Target, r.Theirs.Target = s.targetOf(x.Target)
 				out.Results = append(out.Results, r)
 			}
 			return ok(out)
