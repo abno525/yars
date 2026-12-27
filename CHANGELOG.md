@@ -19,9 +19,13 @@ What changed for people who run or use YARS. Newest first.
 - An added file can get another name than it had: a picture the ending of its type (`photo.jfif` is `photo.jpg`), a name that Windows keeps for a device a `file-` before it (`file-aux.log`), a name that differs from another file's only in its capitals a number (`Shot-2.png` beside `shot.png`), and a dot at the end is dropped. Files that are there keep their names ([docs/git.md](docs/git.md#names-of-attached-files)).
 - The content of a file says whether it is a picture, not its name. A text called `x.png` is listed as a file, and a report that shows it reads `[image removed: …]`.
 - A Confluence page that has a picture under the wrong ending gets it under the new name at the next send. The old one is deleted.
+- A section has at most 128 KB of text, in a finding, a report and a template. A longer one is refused, on the website and over MCP, and the editor keeps what you typed. Put a long output into an attached file. A section that is longer already stays in the reports, and everything else of its finding can be saved. Its page shows it as it was typed, and it can be saved or merged once it is shorter ([docs/known-limits.md](docs/known-limits.md#website)).
+- The tables of one text have at most 50,000 cells together. A table that goes past them shows as it was typed, on the page and in the reports ([docs/known-limits.md](docs/known-limits.md#website)).
 
 ### Fixed
 
+- Text in angle brackets was missing from the PDF, Word and HTML reports, Confluence, the preview and `html_sections` of the export scripts: of `https://<tenant>.example`, `<tenant>` was left out, and after a line that starts with an element the lines up to the next blank one. The reports now have what the finding page shows. Look through reports you have sent if their findings have such text.
+- A typed `<br>` or `<b>` shows as text in the reports, as on the finding page. Only an HTML comment is left out ([docs/exporters.md](docs/exporters.md)).
 - A backup restores whatever the attachments, scripts, evidence and engagements in it are called. If `yars restore` refused a backup of an earlier version because of a git folder outside `.git`, try it again with this version.
 - `yars backup` says why when a backup would not restore. Before, it always spoke of the server that is writing. **Download backup** in Admin › System looks at the names in the ZIP too: when a restore would refuse one, there is no download and the panel says which ([docs/deploy.md](docs/deploy.md#backup)).
 - Of two restores into the same new folder one now fails before it unpacks and leaves the other alone. Before, both wrote into the folder, and the one that failed could delete files of the other.
