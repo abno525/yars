@@ -134,6 +134,38 @@ func TestChatEditAndDeleteOwnMessage(t *testing.T) {
 	}
 }
 
+// An edit that comes after its thread was resolved, or after the message was
+// deleted, is refused with a message and no list: the list as it is now has no
+// box for the text. A 422 leaves the open one.
+func TestRefusedChatEditKeepsItsText(t *testing.T) {
+	e := setup(t)
+	resolved, deleted := e.thread(t, "bob", "first"), e.thread(t, "bob", "second")
+	if rec := e.do(t, "alice", "POST", fpath+"/chat", url.Values{"resolves": {resolved}}, hxReq); rec.Code != 200 {
+		t.Fatalf("resolve: %d", rec.Code)
+	}
+	if err := e.srv.Store.DeleteChat("acme", fdir, deleted, wDora); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{
+		resolved: "not saved: the thread is resolved; reopen it first",
+		deleted:  "not saved: the message was deleted",
+	} {
+		rec := e.do(t, "bob", "POST", fshort+"/chat/"+id+"/edit", url.Values{"text": {"rewritten by bob"}}, hxReq)
+		if b := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusUnprocessableEntity || b != want {
+			t.Errorf("%d %.90q, want 422 %q", rec.Code, b, want)
+		}
+	}
+	if m := e.chatRow(t, resolved); m.Text != "first" {
+		t.Errorf("the refused edit was stored: %+v", m)
+	}
+	// so is a text that is too long: the list would have the stored text
+	open := e.thread(t, "bob", "third")
+	rec := e.do(t, "bob", "POST", fshort+"/chat/"+open+"/edit", url.Values{"text": {strings.Repeat("a", 10001)}}, hxReq)
+	if b := rec.Body.String(); rec.Code != http.StatusUnprocessableEntity || !strings.HasPrefix(b, "not saved: ") || !strings.Contains(b, "longer than 10000") {
+		t.Errorf("a long edit: %d %.90q", rec.Code, b)
+	}
+}
+
 // A director and a lead have Delete, without Edit, under another account's
 // message, and everybody reads who deleted it.
 func TestChatDeleteByAManager(t *testing.T) {
@@ -194,7 +226,8 @@ func TestChatEditRightsOnTheServer(t *testing.T) {
 		}
 		return e.do(t, user, "POST", base+id+"/"+act, url.Values{"text": {"rewritten"}}, h).Code
 	}
-	for _, act := range []string{"edit", "delete"} {
+	// a refused edit leaves the typed text in its box (TestRefusedChatEditKeepsItsText)
+	for act, refused := range map[string]int{"edit": http.StatusUnprocessableEntity, "delete": http.StatusBadRequest} {
 		for _, u := range []string{"alice", "carol", "dora"} {
 			if u == "dora" && act == "delete" {
 				continue // a director may (TestChatDeleteByAManager)
@@ -207,7 +240,7 @@ func TestChatEditRightsOnTheServer(t *testing.T) {
 		if c := post("alice", event, act, nil); c != http.StatusForbidden {
 			t.Errorf("%s of a workflow event: %d", act, c)
 		}
-		if c := post("bob", "nosuchid", act, nil); c != http.StatusBadRequest {
+		if c := post("bob", "nosuchid", act, nil); c != refused {
 			t.Errorf("%s of an unknown id: %d", act, c)
 		}
 		same(act)

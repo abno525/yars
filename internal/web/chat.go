@@ -311,7 +311,7 @@ func (s *Server) chatList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) chatAnswer(w http.ResponseWriter, r *http.Request, ref store.FindingRef, err error, tmpl string, say func(v *chatView, refused string)) {
 	status, refused := http.StatusOK, ""
 	if errors.Is(err, store.ErrInvalidChat) {
-		status, refused = http.StatusBadRequest, strings.TrimPrefix(err.Error(), store.ErrInvalidChat.Error()+": ")
+		status, refused = http.StatusBadRequest, chatRefusal(err)
 	} else if err != nil {
 		s.fail(w, err)
 		return
@@ -325,6 +325,11 @@ func (s *Server) chatAnswer(w http.ResponseWriter, r *http.Request, ref store.Fi
 	v := s.chatFor(ref, msgs, stamp, r.FormValue("all") == "1", s.hiddenFor(r, ref), auth.UserFrom(r.Context()))
 	say(&v, refused)
 	s.execStatus(w, status, "finding.html", tmpl, v)
+}
+
+// chatRefusal are the words of err, a store.ErrInvalidChat, for a person.
+func chatRefusal(err error) string {
+	return strings.TrimPrefix(err.Error(), store.ErrInvalidChat.Error()+": ")
 }
 
 // overList says a refusal above the chat list.
@@ -341,7 +346,14 @@ func (s *Server) chatChange(edit bool) http.HandlerFunc {
 		u := auth.UserFrom(r.Context())
 		var err error
 		if edit {
-			err = s.Store.EditChat(ref.EngID, ref.Dir, r.PathValue("msg"), r.FormValue("text"), u)
+			text := r.FormValue("text")
+			err = s.Store.EditChat(ref.EngID, ref.Dir, r.PathValue("msg"), text, u)
+			if errors.Is(err, store.ErrInvalidChat) && strings.TrimSpace(text) != "" {
+				// the list as it is now would take the typed text along (htmx
+				// swaps a 400): the message alone, and the open box stays
+				http.Error(w, "not saved: "+chatRefusal(err), http.StatusUnprocessableEntity)
+				return
+			}
 		} else {
 			err = s.Store.DeleteChat(ref.EngID, ref.Dir, r.PathValue("msg"), u)
 		}
