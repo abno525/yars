@@ -31,8 +31,8 @@ type Markdown struct {
 }
 
 // MaxCached is the largest source, in bytes, whose result is kept. A larger
-// one is rendered each time: any account can post a body of megabytes to
-// the preview, and a section that long is rare.
+// one is rendered each time: a section that long is rare, and its HTML would
+// take the place of many.
 const MaxCached = 64 << 10
 
 // Budget is the most cached HTML kept, in bytes. The HTML of a list or a
