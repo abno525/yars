@@ -103,10 +103,10 @@ func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor)
 // later then leaves a section no text but its own. No new name is on the list
 // now (nameOfAnother), so no page shows a text under one, and a save that is
 // refused after some are deleted takes nothing off a page. What a section left
-// that was taken off the list, with no name that came, is deleted, one commit
-// each: git keeps it. Any other text may be what a stopped rename left. It stays
-// for the section that is known to have had the name (nameLeft), when that has no
-// other text, and refuses the rename of any other (PlaceError).
+// that a save on the page took off the list, with no name that came, is deleted,
+// one commit each: git keeps it. Any other text may be another section's own. It
+// stays for the section that is known to have had the name (nameLeft), when that
+// has no other text, and refuses the rename of any other (PlaceError).
 func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
 	olds := renamedOlds(ch.Renames.Reports)
 	if len(olds) == 0 {
@@ -271,11 +271,13 @@ func (s *Store) reportSteps(names []string) ([]reportStep, error) {
 	return steps, nil
 }
 
-// nameLeft is how name was last taken off the list in steps. removed: no name
-// came in that save, so it was no rename. earlier: section had the name, followed
-// back through the names it had. Where only the lists are known, one name that
-// came for one that left is a rename, and of more nobody knows. A name that was
-// on no list is neither.
+// nameLeft is how name was last taken off the list in steps. removed: its row was
+// taken off, in a save that says what it renames and in which no name came.
+// earlier: section had the name, followed back through the names it had. Where
+// only the lists are known, one name that came for one that left is a rename, and
+// of more nobody knows; one that left with none that came was removed or gave way
+// to a row renamed to a name of the list, so it does not count as removed. A name
+// that was on no list is neither.
 func nameLeft(steps []reportStep, section, name string) (removed, earlier bool) {
 	less := func(a, b []string) []string {
 		return slices.DeleteFunc(slices.Clone(a), func(x string) bool { return slices.Contains(b, x) })
@@ -293,7 +295,7 @@ func nameLeft(steps []reportStep, section, name string) (removed, earlier bool) 
 			}
 		}
 		if slices.Contains(left, name) {
-			return len(came) == 0, section == name
+			return len(came) == 0 && st.renamed != nil, section == name
 		}
 	}
 	return false, false

@@ -402,6 +402,27 @@ func TestReportRenameByHandTakenBack(t *testing.T) {
 	}
 }
 
+// The lists alone do not tell a name that was taken off from one whose row took
+// the name of another: 1.3 saved Methodology removed and Scope renamed to it as
+// a list without Scope. So no text is deleted after such a change. The name
+// added as a row has its text again.
+func TestReportRenameAfterANameLeftByHand(t *testing.T) {
+	s, dir := withEngagement(t)
+	if err := errors.Join(s.UpdateReportSection(eng, "Scope", "The web portal.", "", alice),
+		s.UpdateReportSection(eng, "Methodology", "OWASP.", "", alice)); err != nil {
+		t.Fatal(err)
+	}
+	byHand(t, s, dir, true, "Executive summary, Methodology, Limitations")
+	refusedAt(t, s, dir, eng, "Scope", reportList(map[string]string{"Methodology": "Scope"}, "Executive summary", "Scope", "Limitations"))
+	refusedAt(t, s, dir, eng, "Scope", reportList(map[string]string{"Limitations": "Scope"}, "Executive summary", "Methodology", "Scope"))
+	reads(t, s, eng, "Methodology", "OWASP.\n")
+	if err := errors.Join(saveStruct(t, s, dir, reportList(nil, "Executive summary", "Scope", "Methodology", "Limitations")),
+		saveStruct(t, s, dir, reportList(nil, "Executive summary", "Scope", "Limitations"))); err != nil {
+		t.Fatal(err)
+	}
+	reads(t, s, eng, "Scope", "The web portal.\n")
+}
+
 // One save can change several names, and the text under each stays the text of
 // the section that had it: no other one gets it by a rename, not with a name in
 // between, not after a stop, and not when it came in that same save. The section
