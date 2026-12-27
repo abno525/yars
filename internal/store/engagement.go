@@ -247,11 +247,40 @@ var errUnspliced = fmt.Errorf("%w: engagement.yaml is not written one key per li
 // caller starts from the engagement as it is. A file the splice cannot rewrite
 // is refused.
 func (s *Store) UpdateEngagement(e Engagement, u config.User) error {
+	return s.updateEngagement(nil, e, u)
+}
+
+// ChangeEngagement is UpdateEngagement of what differs between was, the
+// engagement as the caller read it, and e. Every other value stays as the file
+// has it under the lock, also one that somebody else saved since.
+func (s *Store) ChangeEngagement(was, e Engagement, u config.User) error {
+	return s.updateEngagement(&was, e, u)
+}
+
+// changedFrom is e with the value of cur for every setting that is the same in
+// was.
+func (e Engagement) changedFrom(was, cur Engagement) Engagement {
+	for _, f := range []struct {
+		now      *string
+		was, cur string
+	}{{&e.Name, was.Name, cur.Name}, {&e.Client, was.Client, cur.Client}, {&e.Start, was.Start, cur.Start}, {&e.End, was.End, cur.End}, {&e.Brand, was.Brand, cur.Brand}, {(*string)(&e.Risk), string(was.Risk), string(cur.Risk)}, {(*string)(&e.Testers), string(was.Testers), string(cur.Testers)}} {
+		if *f.now == f.was {
+			*f.now = f.cur
+		}
+	}
+	return e
+}
+
+// updateEngagement is ChangeEngagement; without was, e is written as it is.
+func (s *Store) updateEngagement(was *Engagement, e Engagement, u config.User) error {
 	if !workflow.AtLeast(s.In(u, e.ID), "director") {
 		return &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
 	}
-	e.Name, e.Client = strings.TrimSpace(e.Name), strings.TrimSpace(e.Client)
 	return s.editEngagement(e.ID, "engagement "+e.ID+": settings", u.GitAuthor(), func(prev string, cur Engagement) (string, error) {
+		if was != nil {
+			e = e.changedFrom(*was, cur)
+		}
+		e.Name, e.Client = strings.TrimSpace(e.Name), strings.TrimSpace(e.Client)
 		e.Type, e.Source = cur.Type, cur.Source // fixed at creation
 		e.AI = cur.AI                           // its own switch (SetEngagementAI)
 		if e.Testers != cur.Testers {           // an unchanged one stays as it is

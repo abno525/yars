@@ -41,6 +41,46 @@ func TestUpdateEngagementSettings(t *testing.T) {
 	}
 }
 
+// A change writes the values that differ from the engagement as it was read, so
+// two people who read it at the same moment both keep theirs.
+func TestChangeEngagement(t *testing.T) {
+	s, _ := withEngagement(t)
+	read, err := s.Engagement(eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, set := range []func(e *Engagement){
+		func(e *Engagement) { e.Name = " ACME portal " },
+		func(e *Engagement) { e.Client = "ACME Ltd" },
+		func(e *Engagement) { e.Start = "2026-11-04" },
+		func(e *Engagement) { e.End = "2026-11-07" },
+		func(e *Engagement) { e.Risk = "high" },
+		func(e *Engagement) { e.Testers = "Ann Example" },
+	} {
+		e := read
+		set(&e)
+		if err := s.ChangeEngagement(read, e, m17Dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := read
+	want.Name, want.Client, want.Start, want.End, want.Risk, want.Testers = "ACME portal", "ACME Ltd", "2026-11-04", "2026-11-07", "high", "Ann Example"
+	if got, err := s.Engagement(eng); err != nil || got != want {
+		t.Fatalf("%v, %+v, want %+v", err, got, want)
+	}
+	// checked together with what the file has by then
+	e := read
+	e.End = "2026-11-01"
+	if err := s.ChangeEngagement(read, e, m17Dir); !errors.Is(err, ErrInvalidValue) {
+		t.Fatalf("an end before the start of the file: %v", err)
+	}
+	e.End = read.End
+	e.Name = "Mine"
+	if err := s.ChangeEngagement(read, e, m17Pen); !denied(err) {
+		t.Fatalf("pentester: %v", err)
+	}
+}
+
 // pushEngagementYAML commits text as the engagement's engagement.yaml, as a
 // director's push leaves it.
 func pushEngagementYAML(t *testing.T, s *Store, dir, text string) {
