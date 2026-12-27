@@ -300,6 +300,35 @@ func TestRedactNamesRetestLeft(t *testing.T) {
 	}
 }
 
+// A redaction the server cannot make, here because the database does not take
+// its mark, tells the person that the original is still there: in the finding
+// and in the report.
+func TestRedactFailedSaysOriginalIsThere(t *testing.T) {
+	e := setup(t)
+	e.reportShot(t, "alice", color.White)
+	if rec := e.sendFile(t, "alice", fpath+"/attachments", "shot.png", testPNG(t, color.White)); rec.Code != 200 {
+		t.Fatalf("upload %d", rec.Code)
+	}
+	if _, err := e.srv.Store.DB().Exec("CREATE TRIGGER no_marks BEFORE INSERT ON redactions BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	for i, at := range []string{fpath + "/attachments/shot.png", reportFiles + "/shot.png"} {
+		rec := e.sendFile(t, "alice", at+"/redact", "blob", testPNG(t, color.Black))
+		if want := "Not redacted: the original is still there\nRequest "; rec.Code != http.StatusInternalServerError || !strings.HasPrefix(rec.Body.String(), want) {
+			t.Errorf("%s: %d %q", at, rec.Code, rec.Body.String())
+		}
+		if got := e.do(t, "alice", "GET", at, nil, nil).Body.String(); got != string(testPNG(t, color.White)) {
+			t.Errorf("%s changed", at)
+		}
+		if l := e.log.With("request failed"); len(l) != i+1 {
+			t.Errorf("%s: %d errors in the log", at, len(l))
+		}
+	}
+	if strings.Contains(e.log.Text(), "shot") {
+		t.Errorf("the log names the file:\n%s", e.log.Text())
+	}
+}
+
 // Q12: the toast names each retest a redaction left by its name (the ID
 // when it has none), and only counts the ones the redactor cannot see.
 func TestUnredactedText(t *testing.T) {

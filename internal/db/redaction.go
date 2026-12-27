@@ -1,16 +1,42 @@
 package db
 
+import (
+	"database/sql"
+	"errors"
+)
+
 // A file redacted after its original was committed keeps the original
 // in the engagement's git history until a director purges it.
 
-// NoteRedaction records that name of finding fid was redacted by by (after
+// NoteRedaction records that name of finding fid is redacted by by (before
 // its commit); a purge noted before is cleared, as the new original is in
-// history again.
-func (d *DB) NoteRedaction(eng, fid, name, by string) error {
-	_, err := d.Exec(`INSERT INTO redactions(eng, fid, name, at, by_user) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(eng, fid, name) DO UPDATE SET at = excluded.at, by_user = excluded.by_user, purged_at = ''`,
-		eng, fid, name, d.stamp(), by)
-	return err
+// history again. takeBack puts the record back to what it was: the commit was
+// not made.
+func (d *DB) NoteRedaction(eng, fid, name, by string) (takeBack func() error, err error) {
+	var at, user, purged string
+	had := false
+	err = d.Tx(func(tx *Tx) error {
+		err := tx.QueryRow("SELECT at, by_user, purged_at FROM redactions WHERE eng = ? AND fid = ? AND name = ?", eng, fid, name).Scan(&at, &user, &purged)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		had = err == nil
+		_, err = tx.Exec(`INSERT INTO redactions(eng, fid, name, at, by_user) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(eng, fid, name) DO UPDATE SET at = excluded.at, by_user = excluded.by_user, purged_at = ''`,
+			eng, fid, name, tx.stamp(), by)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		if !had {
+			_, err := d.Exec("DELETE FROM redactions WHERE eng = ? AND fid = ? AND name = ?", eng, fid, name)
+			return err
+		}
+		_, err := d.Exec("UPDATE redactions SET at = ?, by_user = ?, purged_at = ? WHERE eng = ? AND fid = ? AND name = ?", at, user, purged, eng, fid, name)
+		return err
+	}, nil
 }
 
 // Unpurged names the attachments of finding fid whose originals are still in

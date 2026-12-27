@@ -123,8 +123,16 @@ func redactMsg(name string) string { return "redact " + name }
 // may hold: otherwise (or with no such file) nothing is written and done is
 // false. It returns the finding and, without vers, the file replaced.
 func (s *Store) redact(engID, dir, name, base string, data []byte, same func(cur []byte) bool, vers map[string]bool, a Actor) (ref FindingRef, old []byte, done bool, err error) {
-	ref, err = s.changeFilesThen(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
-		p := path.Join(attachDir(engID, ref.Dir), name)
+	unmark := func() {}
+	write := func(ref FindingRef) (map[string][]byte, string, error) {
+		takeBack, err := s.markRedacted(engID, ref.F.Meta.ID, name, "findings/"+ref.Dir+"/attachments/"+name, a)
+		if err != nil {
+			return nil, "", err
+		}
+		done, unmark = true, takeBack
+		return map[string][]byte{path.Join(attachDir(engID, ref.Dir), name): data}, redactMsg(name), nil
+	}
+	ref, err = s.changeFilesUndo(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		cur, rerr := s.ReadAttachment(engID, ref.Dir, "attachments/"+name)
 		if vers != nil { // a retest's copy
 			if b, err := s.attachBlob(engID, ref.Dir, name); err != nil || !vers[b] {
@@ -133,8 +141,7 @@ func (s *Store) redact(engID, dir, name, base string, data []byte, same func(cur
 			if rerr == nil && redactKind(cur) != redactKind(data) {
 				return nil, "", errRedactKind // a version from before another kind of file was put there
 			}
-			done = true
-			return map[string][]byte{p: data}, redactMsg(name), nil
+			return write(ref)
 		}
 		switch {
 		case rerr != nil:
@@ -144,20 +151,47 @@ func (s *Store) redact(engID, dir, name, base string, data []byte, same func(cur
 		case redactKind(cur) != redactKind(data):
 			return nil, "", errRedactKind
 		}
-		old, done = cur, true
+		old = cur
 		if same(cur) {
 			return nil, "", nil // git has no commit for it, and there is no original to note
 		}
-		return map[string][]byte{p: data}, redactMsg(name), nil
-	}, func(ref FindingRef) error {
-		// noted under the lock, before the page hears of the change: a purge
-		// waits for it, and the live refresh shows the mark
-		if s.db == nil {
-			return nil
-		}
-		return s.db.NoteRedaction(engID, ref.F.Meta.ID, name, a.GitAuthor().Name)
-	}, nil)
+		return write(ref)
+	}, func() { unmark() })
 	return ref, old, done && err == nil, err
+}
+
+// markRedacted notes, before the commit, that name of fid (a finding's ID, or
+// reportFiles) is redacted: without the mark no page offers to purge the
+// original, so a redaction whose mark cannot be stored is not made. A stop
+// between the two leaves a mark too many, which the next purge takes. p is the
+// file's path in the engagement's repository. takeBack is for a commit that
+// was reported as failed. git can report that of one that stands: the mark
+// stays unless HEAD has the file as it was. The caller holds the engagement's
+// lock, so a purge waits for both.
+func (s *Store) markRedacted(eng, fid, name, p string, a Actor) (takeBack func(), err error) {
+	if s.db == nil {
+		return func() {}, nil
+	}
+	r, err := s.EngRepo(eng)
+	if err != nil {
+		return nil, err
+	}
+	was, err := r.BlobAt("HEAD", p)
+	if err != nil {
+		return nil, err
+	}
+	unnote, err := s.db.NoteRedaction(eng, fid, name, a.GitAuthor().Name)
+	if err != nil {
+		return nil, fmt.Errorf("the redaction is not noted: %w", err)
+	}
+	return func() {
+		if now, err := r.BlobAt("HEAD", p); err != nil || now != was {
+			return
+		}
+		if err := unnote(); err != nil { // the file's name is never logged
+			s.Log().Error("the mark of a redaction that failed is not taken back", "eng", eng, "finding", LogID(fid), "err", err)
+		}
+	}, nil
 }
 
 // redactRetests gives every retest copy of src's attachment name that still

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"errors"
 	"html/template"
 	"net/http"
 
@@ -113,12 +112,8 @@ func (s *Server) reportAttachRedact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := s.Store.RedactReportAttachment(eng, r.PathValue("name"), r.URL.Query().Get("base"), data, auth.UserFrom(r.Context()))
-	if errors.Is(err, store.ErrConflict) {
-		http.Error(w, "Changed since opened", http.StatusConflict)
-		return
-	}
 	if err != nil {
-		s.attachFail(w, err)
+		s.redactFail(w, err)
 		return
 	}
 	s.reportAttached(w, r, eng)

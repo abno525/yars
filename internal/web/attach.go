@@ -351,6 +351,21 @@ func (s *Server) filePart(w http.ResponseWriter, r *http.Request, limit int64) (
 // attachFail answers a refused upload: too large 413, wrong type 415, a body
 // without a whole file 400, and what the gates would answer now (still).
 func (s *Server) attachFail(w http.ResponseWriter, err error) {
+	s.attachFailAs(w, err, "internal error")
+}
+
+// redactFail answers a refused redaction, and one the server could not make:
+// the person has to know that nothing is hidden.
+func (s *Server) redactFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrConflict) {
+		http.Error(w, "Changed since opened", http.StatusConflict)
+		return
+	}
+	s.attachFailAs(w, err, "Not redacted: the original is still there")
+}
+
+// attachFailAs is attachFail with the words for a failure of the server.
+func (s *Server) attachFailAs(w http.ResponseWriter, err error, words string) {
 	var big *http.MaxBytesError
 	var broken bodyError
 	switch {
@@ -366,7 +381,7 @@ func (s *Server) attachFail(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrInvalidValue):
 		http.Error(w, store.Refusal(err), http.StatusUnsupportedMediaType)
 	default:
-		s.fail(w, err)
+		s.failAs(w, err, words)
 	}
 }
 
@@ -430,12 +445,8 @@ func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rd, err := s.Store.RedactAttachmentAt(ref.EngID, ref.Dir, r.PathValue("name"), r.URL.Query().Get("base"), data, auth.UserFrom(r.Context()))
-	if errors.Is(err, store.ErrConflict) {
-		http.Error(w, "Changed since opened", http.StatusConflict)
-		return
-	}
 	if err != nil {
-		s.attachFail(w, err)
+		s.redactFail(w, err)
 		return
 	}
 	v, err := s.attachFor(r, ref)

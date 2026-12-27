@@ -538,13 +538,11 @@ func putBackSignOffs(d *db.DB, eng, fid string, prior []db.Reviewer) error {
 // own file included when it changed; nil removes one), and commits them as one commit
 // "<ID>: <msg>". A config.User must be allowed to edit the finding.
 func (s *Store) changeFiles(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error)) (FindingRef, error) {
-	return s.changeFilesThen(engID, dir, who, fn, nil, nil)
+	return s.changeFilesUndo(engID, dir, who, fn, nil)
 }
 
-// changeFilesThen is changeFiles; after, when set, runs once the commit is
-// made, still under the lock and before the pages hear of the change (a
-// failure there is logged: the commit stands). undo is findingEdit's.
-func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), after func(ref FindingRef) error, undo func()) (FindingRef, error) {
+// changeFilesUndo is changeFiles with findingEdit's undo.
+func (s *Store) changeFilesUndo(engID, dir string, who Actor, fn func(ref FindingRef) (map[string][]byte, string, error), undo func()) (FindingRef, error) {
 	carry := false // the text changes, so a director's edit of an approved finding keeps its approval
 	status := ""
 	ref, ev, err := s.writeFinding(findingEdit{eng: engID, dir: dir, by: who.GitAuthor(), undo: undo,
@@ -563,11 +561,6 @@ func (s *Store) changeFilesThen(engID, dir string, who Actor, fn func(ref Findin
 			return carryIntent(status)
 		},
 		then: func(ref FindingRef, oldHash, newHash string) error {
-			if after != nil {
-				if err := after(ref); err != nil {
-					s.Log().Error("after a finding's commit", "eng", engID, "finding", ref.F.Meta.ID, "err", err)
-				}
-			}
 			if !carry {
 				return nil
 			}

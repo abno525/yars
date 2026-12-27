@@ -260,7 +260,7 @@ func (s *Store) addEvidence(engID, dir, name string, r io.Reader, who func() (Ac
 	}
 	fresh := false // this upload put the bytes in place
 	folder, safe := "", SafeName(name)
-	_, err = s.changeFilesThen(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
+	_, err = s.changeFilesUndo(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		ad := attachDir(engID, ref.Dir)
 		folder = ref.Dir
 		if safe, err = s.freeAttachment(ad, safe); err != nil {
@@ -273,7 +273,7 @@ func (s *Store) addEvidence(engID, dir, name string, r io.Reader, who func() (Ac
 			fresh = true
 		}
 		return map[string][]byte{path.Join(ad, safe): p.Bytes()}, "attach " + safe, nil
-	}, nil, func() {
+	}, func() {
 		if fresh {
 			s.dropNewBytes(engID, folder, safe, p.SHA256)
 		}

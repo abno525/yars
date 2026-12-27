@@ -421,6 +421,8 @@ A redaction also reaches the retests made from the engagement, and their retests
 
 To reach a copy that was left, open **Redact** on the masked file again, once the retest is open or as a director, and press **Save**. Without a new box or mask nothing changes in the finding. A file that was never redacted stays as it is everywhere.
 
+The server notes a redaction before it commits it: with that note the page offers **Purge**. When it cannot make the note or the commit, the dialog says `Not redacted: the original is still there`, and the file is as it was. Press **Save** again, or ask the admin for the log line of that request.
+
 A purge is per engagement: its page lists the retests whose files or history still hold the original, to purge there too, also a retest whose copy was deleted since. A lead sees only the number of the retests they are not on, such as `1 hidden`: a director purges there.
 
 ### Moved findings
