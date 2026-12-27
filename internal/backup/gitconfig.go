@@ -2,6 +2,7 @@ package backup
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -147,8 +148,18 @@ func gitAlias(seg string) bool {
 		return false
 	}
 	f := fold(seg)
-	n, short := strings.CutPrefix(f, "git~")
-	return f == ".git" || short && n != "" && strings.Trim(n, "0123456789") == ""
+	stem, _ := shortName(f)
+	return f == ".git" || stem == "git"
+}
+
+// shortName reports whether a path segment, as fold reads it, has the form of
+// an NTFS short name (engage~1), and returns what stands before the ~.
+func shortName(seg string) (stem string, ok bool) {
+	i := strings.LastIndexByte(seg, '~')
+	if i < 0 || i == len(seg)-1 || strings.Trim(seg[i+1:], "0123456789") != "" {
+		return "", false
+	}
+	return seg[:i], true
 }
 
 // gitLayout notes where a ZIP's entries would make git find a repository.
@@ -159,7 +170,9 @@ func gitAlias(seg string) bool {
 // and looks in the folders above otherwise. YARS runs git in the data folder
 // and in engagements/<id>, so those two and engagements are where git looks
 // (gitLooksIn). Anywhere else the three names are data: attachments, scripts
-// and evidence can have them.
+// and evidence can have them. The short name of the engagements folder is read
+// as that folder, and one of an engagement as each engagement: Windows opens
+// them so.
 type gitLayout struct {
 	dotGit map[string]bool            // .git folders, by path
 	head   map[string]bool            // those that hold a file HEAD
@@ -192,6 +205,11 @@ func (l *gitLayout) note(name string, dir bool) {
 	for i, seg := range segs {
 		folded[i] = fold(seg)
 	}
+	// any short name: engagements gets another one than ENGAGE~1 when several
+	// names begin alike
+	if _, short := shortName(folded[0]); short {
+		folded[0] = "engagements"
+	}
 	for i, seg := range folded {
 		if !gitLooksIn(folded[:i]) {
 			break
@@ -221,7 +239,16 @@ func (l *gitLayout) refuse() error {
 			bad = append(bad, p+": holds no HEAD; it is not a repository")
 		}
 	}
+	short := map[string]bool{} // what is in engagements under a short name
 	for d, has := range l.bare {
+		if _, ok := shortName(d); ok {
+			maps.Copy(short, has)
+		}
+	}
+	for d, has := range l.bare {
+		if strings.HasPrefix(d, "engagements/") {
+			maps.Copy(has, short)
+		}
 		if len(has) == 3 {
 			if d == "" {
 				d = "the data folder"

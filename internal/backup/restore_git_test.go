@@ -520,7 +520,8 @@ func TestRestoreRefusesGitFolderOutsideDotGit(t *testing.T) {
 }
 
 // git looks in the folder of the engagements too, and takes executable files
-// for objects and refs: refused as well.
+// for objects and refs: refused as well. A name in the form of an NTFS short
+// name counts as the folder it can stand for, engagements or an engagement.
 func TestRestoreRefusesGitFolderWhereGitLooks(t *testing.T) {
 	dir, d, st := dataFolder(t, "acme")
 	good := backupFile(t, dir, d, st)
@@ -530,7 +531,11 @@ func TestRestoreRefusesGitFolderWhereGitLooks(t *testing.T) {
 	}{
 		"in the folder of the engagements": {"engagements", map[string]string{"engagements/HEAD": "", "engagements/objects/": "", "engagements/refs/": ""}},
 		"the same in another case":         {"engagements", map[string]string{"Engagements/Head": "", "Engagements/OBJECTS/x": "", "Engagements/Refs/x": ""}},
+		"the same under its short name":    {"engagements", map[string]string{"ENGAGE~1/HEAD": "", "ENGAGE~1/objects/": "", "ENGAGE~1/refs/": ""}},
 		"objects and refs are files":       {"engagements/acme", map[string]string{"engagements/acme/HEAD": "", "engagements/acme/objects": "", "engagements/acme/refs": ""}},
+		"under the short name":             {"engagements/acme", map[string]string{"ENGAGE~1/acme/HEAD": "", "ENGAGE~1/acme/objects/": "", "ENGAGE~1/acme/refs/": ""}},
+		"split over the names":             {"engagements/acme", map[string]string{"engagements/acme/HEAD": "", "ENGAGE~1/acme/objects/": "", "en1a2b~1/acme/refs/": ""}},
+		"split over an engagement's names": {"engagements/acme-2026", map[string]string{"engagements/acme-2026/HEAD": "", "engagements/ACME-2~1/objects/": "", "ENGAGE~1/ACME-2~1/refs/": ""}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dest := filepath.Join(t.TempDir(), "restored")
@@ -540,6 +545,23 @@ func TestRestoreRefusesGitFolderWhereGitLooks(t *testing.T) {
 			}
 			gone(t, dest)
 		})
+	}
+}
+
+// A folder somebody named like a short name stays data as long as it does not
+// hold the three names where git would look.
+func TestRestoreTakesFoldersNamedLikeShortNames(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	more := map[string]string{"notes~1/HEAD": "x", "notes~1/objects/a": "x", "notes~1/acme/refs": "x",
+		"notes~1/a/b/HEAD": "x", "notes~1/a/b/objects/a": "x", "notes~1/a/b/refs": "x"}
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(rezip(t, backupFile(t, dir, d, st), func(name string) string { return name }, more), dest); err != nil {
+		t.Fatal(err)
+	}
+	for name := range more {
+		if _, err := os.Stat(filepath.Join(dest, filepath.FromSlash(name))); err != nil {
+			t.Error(err)
+		}
 	}
 }
 
