@@ -318,8 +318,8 @@ func TestPDFCharactersAsTyped(t *testing.T) {
 		text string
 		want []string
 	}{
-		"the cover":           {cover, []string{in.Brand.Name, name, client, class, "2026-11-04 – 2026-11-07"}},
-		"the contents' page":  {contents, []string{title + " . .",`The "new" part – it's`, `A "summary" – it's --short.`}},
+		"the cover":          {cover, []string{in.Brand.Name, name, client, class, "2026-11-04 – 2026-11-07"}},
+		"the contents' page": {contents, []string{title + " . .", `The "new" part – it's`, `A "summary" – it's --short.`}},
 		"the finding's pages": {rest, []string{title, "' OR \"1\"=\"1", "a>>b", "a,,b", "it's", "--data", "a---b", "?`", "!`", "<<EOF.",
 			"“double”", "‘single’", "it’s and", "one–two", "one—two", "„low“", "«guille»",
 			"code \"x\" -- 'y' “z” –", `A "heading" – it's`, `"cell" – “cell” ,,cell`, `curl --data 'a="1"' <<EOF`}},
