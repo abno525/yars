@@ -98,8 +98,12 @@ func TestDismissalOfAWarningDoesNotCoverTheError(t *testing.T) {
 // A Hand over whose commit fails leaves the dismissals as they were.
 func TestDismissalsStayWhenHandOverFails(t *testing.T) {
 	s, dir, fd := ready(t)
-	accounts(t, s, []config.User{uAlice, uBob}, "alice", "bob")
+	accounts(t, s, []config.User{uAlice, uBob, uCarol}, "alice", "bob", "carol")
 	withRules(t, s, dir, checkRules)
+	// who takes a finding over is no reviewer of it
+	if err := s.SetReviewers(eng, fd, []string{"carol"}, uAlice); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.DismissWhy(eng, fd, "no-sql", "title", "SQL", "the client's name", uBob); err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +118,8 @@ func TestDismissalsStayWhenHandOverFails(t *testing.T) {
 	if err := os.WriteFile(lock, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.HandOver(eng, fd, "bob", "", false, uAlice); err == nil {
-		t.Fatal("the commit went through with the index locked")
+	if err := s.HandOver(eng, fd, "bob", "", false, uAlice); err == nil || !strings.Contains(err.Error(), "index.lock") {
+		t.Fatalf("with the index locked: %v", err)
 	}
 	if err := os.Remove(lock); err != nil {
 		t.Fatal(err)
