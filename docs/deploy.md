@@ -129,7 +129,7 @@ sudo systemctl enable --now yars
 journalctl -u yars -f
 ```
 
-`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish. A PDF being made is cancelled at once. Then the notification mails still to go get 10 seconds, those of the requests and checks that finished in the stop too.
+`--https` says a proxy in front serves HTTPS, so cookies are `Secure` and responses carry HSTS. `yars serve` takes flags only: any other word, such as `true` after `--https`, stops the start with `is not a flag`. A stop (`systemctl stop`) gives requests in flight and running checks 30 seconds each to finish. A PDF being made is cancelled at once. Then the notification mails still to go get 10 seconds, those of the requests and checks that finished in the stop too.
 
 ## Docker
 

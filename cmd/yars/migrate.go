@@ -248,6 +248,9 @@ func cmdMigrate(args []string, out io.Writer) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("usage: yars migrate --data <dir>: %q is not a flag", flags.Arg(0))
+	}
 	r, err := openData(flags, *data)
 	if err != nil {
 		return err
