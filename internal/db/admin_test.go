@@ -226,3 +226,26 @@ func TestAuditFilter(t *testing.T) {
 		t.Fatalf("actors %v", actors)
 	}
 }
+
+// The row of a lockout is read with its names cut, whatever is stored, and a
+// name that stands as an actor there alone is nobody to pick. Rows of other
+// actions are read as they are.
+func TestAuditLockoutNamesCut(t *testing.T) {
+	d, _ := open(t)
+	long := strings.Repeat("ä", 1000)
+	d.Audit(long, "login.lockout", long, "2026-11-07T12:15:00Z")
+	d.Audit("ann", "eng.archive", long, "")
+	l, err := d.AuditLog(10)
+	if err != nil || len(l) != 2 {
+		t.Fatalf("%d rows, %v", len(l), err)
+	}
+	if cut := strings.Repeat("ä", 64) + "…"; l[1].Actor != cut || l[1].Target != cut || l[1].Detail != "2026-11-07T12:15:00Z" {
+		t.Errorf("the lockout: %+v", l[1])
+	}
+	if l[0].Target != long {
+		t.Errorf("another row is cut to %d letters", len([]rune(l[0].Target)))
+	}
+	if actors, err := d.AuditActors(); err != nil || len(actors) != 1 || actors[0] != "ann" {
+		t.Errorf("%d actors, %v", len(actors), err)
+	}
+}

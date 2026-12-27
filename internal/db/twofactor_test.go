@@ -3,6 +3,7 @@ package db
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -309,5 +310,12 @@ func TestAuditLoginFailActions(t *testing.T) {
 	if len(l) != 2 || l[0].Action != "login.fail" || l[1].Action != "login.code.fail" || l[0].Detail != "2 attempts" || l[1].Detail != "2 attempts" ||
 		l[1].Actor != FailedLoginActor || l[1].Target != "bob" {
 		t.Fatalf("audit %+v", l)
+	}
+	// a long name is cut between two letters, and its repeats are one row
+	for range 2 {
+		d.AuditLoginFail(LoginFail, "a"+strings.Repeat("ä", 100))
+	}
+	if l, _ := d.AuditLog(1); l[0].Target != "a"+strings.Repeat("ä", 63)+"…" || l[0].Detail != "2 attempts" {
+		t.Errorf("a long name: %q, %s", l[0].Target, l[0].Detail)
 	}
 }

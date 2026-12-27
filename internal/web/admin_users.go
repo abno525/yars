@@ -206,6 +206,8 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !store.ValidID(name):
 		v.Error = "Username: letters, digits, dot, dash, underscore"
+	case config.LongName(name):
+		v.Error = longUsername
 	case !config.ValidRole(role):
 		v.Error = "Role: " + strings.Join(config.Roles, ", ")
 	case emailProblem(email) != "":

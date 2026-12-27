@@ -6,6 +6,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 )
 
 // D27: 5 failed logins lock the username for 15 minutes: the login page
@@ -73,5 +76,39 @@ func TestLockoutUnknownName(t *testing.T) {
 	}
 	if !strings.Contains(b, "Too many attempts") {
 		t.Fatalf("unknown name not locked:\n%s", b)
+	}
+}
+
+// A name of any length, in the form or in the address, gets the answers of an
+// unknown name. The database keeps it cut, and Activity shows it as a target,
+// not as somebody to pick.
+func TestLongNameAtTheLogin(t *testing.T) {
+	e := setup(t)
+	d := e.srv.Store.DB()
+	const typed = "dora approved this"
+	name := typed + strings.Repeat(" ", 1<<19)
+	was, err := d.Size()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range db.LoginTries {
+		path, f := "/login", url.Values{"username": {name}, "password": {"x"}}
+		if i%2 == 1 {
+			path, f = "/login?username="+url.QueryEscape(name), url.Values{"password": {"x"}}
+		}
+		rec := e.do(t, "", "POST", path, f, nil)
+		if locked := strings.Contains(rec.Body.String(), "Too many attempts"); rec.Code != http.StatusUnauthorized || locked != (i == db.LoginTries-1) {
+			t.Errorf("try %d: %d, locked %v", i+1, rec.Code, locked)
+		}
+	}
+	if now, err := d.Size(); err != nil || now-was > 100<<10 {
+		t.Errorf("the database grew by %d bytes, %v", now-was, err)
+	}
+	b := e.do(t, "dora", "GET", "/admin/activity", nil, nil).Body.String()
+	if n := strings.Count(b, `title="`+config.CutName(name)+`"`); n != 2 || len(b) > 100<<10 {
+		t.Errorf("Activity: %d rows with the name, %d bytes", n, len(b))
+	}
+	if strings.Contains(b, `value="`+typed) {
+		t.Error("the Person filter lists the name")
 	}
 }

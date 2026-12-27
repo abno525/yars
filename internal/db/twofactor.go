@@ -203,7 +203,7 @@ func (d *DB) TwoFactorCount() (int, error) {
 // right, and the code is still to come. Earlier failures keep counting.
 func (d *DB) LoginHalf(username string) error {
 	return d.Tx(func(tx *Tx) error {
-		_, err := tx.Exec("UPDATE login_attempts SET count = max(count - 1, 0) WHERE username = ? AND locked_until = ''", username)
+		_, err := tx.Exec("UPDATE login_attempts SET count = max(count - 1, 0) WHERE username = ? AND locked_until = ''", loginKey(username))
 		return err
 	})
 }

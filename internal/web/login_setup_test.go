@@ -217,6 +217,37 @@ func TestPasswordAtMost72Bytes(t *testing.T) {
 	}
 }
 
+// The website gives a new account a name of 64 characters at most, on /setup
+// and in Admin › Users.
+func TestNewNameAtMost64Characters(t *testing.T) {
+	fits := strings.Repeat("a", config.MaxUsername)
+	const msg = "Username: at most 64 characters"
+	add := func(e *env, name string) *httptest.ResponseRecorder {
+		return e.do(t, "dora", "POST", "/admin/users", url.Values{"username": {name}, "role": {"pentester"}}, nil)
+	}
+	set := func(e *env, name string) *httptest.ResponseRecorder {
+		f := first(setupCode)
+		f.Set("username", name)
+		return e.do(t, "", "POST", "/setup", f, nil)
+	}
+	for _, c := range []struct {
+		what string
+		e    *env
+		post func(e *env, name string) *httptest.ResponseRecorder
+		done int
+	}{{"setup", fresh(t), set, http.StatusSeeOther}, {"admin add", setup(t), add, http.StatusOK}} {
+		if rec := c.post(c.e, fits+"a"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), msg) {
+			t.Errorf("%s with 65 characters: %d", c.what, rec.Code)
+		}
+		if _, ok := c.e.srv.Auth.Lookup(fits + "a"); ok {
+			t.Errorf("%s made the account", c.what)
+		}
+		if rec := c.post(c.e, fits); rec.Code != c.done {
+			t.Errorf("%s with 64 characters: %d", c.what, rec.Code)
+		}
+	}
+}
+
 // The login page stands alone (no top bar); a disabled account gets the
 // same answer as a wrong password.
 func TestLoginPage(t *testing.T) {

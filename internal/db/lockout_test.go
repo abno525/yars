@@ -1,9 +1,12 @@
 package db
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/abno525/yars/internal/config"
 )
 
 // D27: 5 failures lock a username for 15 minutes; a success before that
@@ -69,6 +72,63 @@ func TestLoginLockout(t *testing.T) {
 	d.ClearLockout("pen2")
 	if ok, _, _ := d.LoginAttempt("pen2"); !ok {
 		t.Fatal("cleared lockout still holds")
+	}
+}
+
+// A name longer than an account's can be is counted and locked out as any other
+// is, and what is stored of it stays short. An account that has such a name is
+// listed under it.
+func TestLoginLockoutLongName(t *testing.T) {
+	d := withAccounts(t)
+	name := strings.Repeat("ä", 1<<20)
+	fail := func(name string) (locked bool) {
+		t.Helper()
+		if ok, _, err := d.LoginAttempt(name); !ok || err != nil {
+			t.Fatalf("a try is refused: %v", err)
+		}
+		locked, _, err := d.LoginDone(name, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return locked
+	}
+	for i := 1; i <= LoginTries; i++ {
+		if locked := fail(name); locked != (i == LoginTries) {
+			t.Fatalf("failure %d: locked %v", i, locked)
+		}
+	}
+	if ok, _, _ := d.LoginAttempt(name); ok {
+		t.Error("a try during the lockout")
+	}
+	if _, locked, _ := d.LockedUntil(name); !locked {
+		t.Error("LockedUntil does not know the name")
+	}
+	if fail(name + "b") {
+		t.Error("two long names are one")
+	}
+	var stored int
+	if err := d.QueryRow("SELECT max(length(username)) FROM login_attempts").Scan(&stored); err != nil || stored > 100 {
+		t.Errorf("%d letters are stored, %v", stored, err)
+	}
+	if err := d.ClearLockout(name); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _, _ := d.LoginAttempt(name); !ok {
+		t.Error("the cleared lockout still holds")
+	}
+	if _, _, err := d.LoginDone(name, true); err != nil || count(t, d, "login_attempts") != 1 {
+		t.Errorf("a success leaves the count: %d rows, %v", count(t, d, "login_attempts"), err)
+	}
+
+	was := strings.Repeat("b", config.MaxUsername+1)
+	if err := d.AddUser(config.User{Username: was, Role: "pentester"}); err != nil {
+		t.Fatal(err)
+	}
+	for range LoginTries {
+		fail(was)
+	}
+	if l, err := d.Lockouts(); err != nil || len(l) != 1 || l[was].IsZero() {
+		t.Errorf("lockouts %v, %v", l, err)
 	}
 }
 

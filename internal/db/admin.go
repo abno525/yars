@@ -4,10 +4,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
+
+	"github.com/abno525/yars/internal/config"
 )
 
 // Server settings: values edited on the admin pages. They are settings,
@@ -176,16 +179,24 @@ func (d *DB) AuditQuery(f AuditFilter) ([]AuditEntry, int, error) {
 	return out, total, err
 }
 
+// audits reads rows of the audit log. The names in a lockout's row are typed
+// by anyone: whatever their length, they are read cut.
 func (d *DB) audits(where string, args ...any) ([]AuditEntry, error) {
+	name := func(col string) string {
+		return "CASE action WHEN '" + LoginLocked + "' THEN substr(" + col + ", 1, " + strconv.Itoa(config.MaxUsername+1) + ") ELSE " + col + " END"
+	}
 	return list(d, func(r scanner) (a AuditEntry, err error) {
 		err = r.Scan(&a.ID, &a.TS, &a.Actor, &a.Action, &a.Target, &a.Detail)
+		if a.Action == LoginLocked {
+			a.Actor, a.Target = config.CutName(a.Actor), config.CutName(a.Target)
+		}
 		return a, err
-	}, "SELECT id, ts, actor, action, target, detail FROM audit"+where, args...)
+	}, "SELECT id, ts, "+name("actor")+", action, "+name("target")+", detail FROM audit"+where, args...)
 }
 
-// AuditActors lists everyone who appears in the audit log, sorted. Names
-// typed into failed logins before they were filed under FailedLoginActor
-// are left out.
+// AuditActors lists everyone who appears in the audit log, sorted. A name that
+// stands as the actor of a failed login or a lockout alone was typed by anyone:
+// it is left out.
 func (d *DB) AuditActors() ([]string, error) {
-	return column(d, "SELECT DISTINCT actor FROM audit WHERE action != 'login.fail' OR actor = ? ORDER BY actor", FailedLoginActor)
+	return column(d, "SELECT DISTINCT actor FROM audit WHERE action NOT IN (?, ?) OR actor = ? ORDER BY actor", LoginFail, LoginLocked, FailedLoginActor)
 }

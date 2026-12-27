@@ -188,12 +188,13 @@ func (a *Auth) verify(username, pw string) (config.User, bool) {
 }
 
 // failed ends a try of username that was wrong, a password or a code; the one
-// that starts the lockout goes to the audit log and the service log.
+// that starts the lockout goes to the audit log and the service log. The name
+// is what somebody typed: it is the row's target, cut, and not its actor.
 func (a *Auth) failed(username string) {
 	if locked, until, err := a.db.LoginDone(username, false); err == nil && locked {
-		a.db.AuditLogged(a.log(), username, "login.lockout", username, until.Format(time.RFC3339))
+		a.db.AuditLogged(a.log(), db.FailedLoginActor, db.LoginLocked, config.CutName(username), until.Format(time.RFC3339))
 		// the caller logs the failure with its address (LogFailedLogin)
-		a.log().Warn("login locked", "user", logCut(username, 64), "until", until.Format(time.RFC3339))
+		a.log().Warn("login locked", "user", config.CutName(username), "until", until.Format(time.RFC3339))
 	}
 }
 
@@ -216,7 +217,7 @@ func logCut(s string, n int) string {
 // header too, so it is never shown as the address. The password is never
 // logged.
 func (a *Auth) LogFailedLogin(what, username string, r *http.Request) {
-	attrs := []any{"user", logCut(username, 64), "remote", r.RemoteAddr}
+	attrs := []any{"user", config.CutName(username), "remote", r.RemoteAddr}
 	if f := r.Header.Get("X-Forwarded-For"); a.Secure && f != "" {
 		attrs = append(attrs, "forwarded_for", logCut(f, 100))
 	}
