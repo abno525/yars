@@ -2,6 +2,12 @@
 
 What changed for people who run or use YARS. Newest first.
 
+## 1.3.1 (unreleased)
+
+### Fixed
+
+- Over MCP, `transition` now says that it can send text outside YARS (`openWorldHint`): while Require Check is off, Approve and Complete run the AI rules, which send the finding to the AI provider. An assistant's program may ask you before such a call ([docs/mcp.md](docs/mcp.md)).
+
 ## 1.3.0 (2026-12-26)
 
 ### Upgrade notes
