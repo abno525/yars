@@ -12,7 +12,7 @@ import (
 // Redact is h behind the rule of the service log: a line holds IDs and
 // usernames, never text. It drops every attribute whose key names something
 // private (secretKey), on a record, on a logger made with With, and inside a
-// group; and it cleans the values it lets through (scrub): an error's text
+// group; and it cleans the values it lets through (Scrub): an error's text
 // is free text that the code logging it did not write. Everything that
 // keeps the server's lines is built behind one Redact (Handler).
 func Redact(h slog.Handler) slog.Handler { return &redactor{h: h} }
@@ -98,7 +98,7 @@ func clean(a slog.Attr) (slog.Attr, bool) {
 	if a.Key == stackKey {
 		return slog.String(a.Key, scrubTo(s, stackMax)), true
 	}
-	return slog.String(a.Key, scrub(s)), true
+	return slog.String(a.Key, Scrub(s)), true
 }
 
 // secretWords are the parts of a key that name something a line never
@@ -171,14 +171,14 @@ var (
 	quotedRe = regexp.MustCompile("`[^`]*`")
 )
 
-// scrub is s without what an error's text can carry of a finding: a
+// Scrub is s without what an error's text can carry of a finding: a
 // finding's folder becomes its ID (the folder's name holds the title), an
 // attachment's file name is left out, an address loses its login, query and
 // fragment, what a parser quotes between backticks goes, and the value is
 // cut at valueMax bytes.
-func scrub(s string) string { return scrubTo(s, valueMax) }
+func Scrub(s string) string { return scrubTo(s, valueMax) }
 
-// scrubTo is scrub with the cut at max bytes.
+// scrubTo is Scrub with the cut at max bytes.
 func scrubTo(s string, max int) string {
 	s = quotedRe.ReplaceAllString(s, "`-`")
 	s = slugRe.ReplaceAllString(s, "F-$1")

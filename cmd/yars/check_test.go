@@ -246,6 +246,13 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"an engagement's order", func(t *testing.T, dir string) {
 			writeOrder(t, dir, "findings:\n  - F-001\n  - F-001\n")
 		}, "engagement acme: report/order.yaml: F-001 is there twice"},
+		{"a finding that cannot be read", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(dir, "engagements", "acme", "findings", "F-001-sql-injection", "finding.md"), "---\nid: F-001\nseverity: [high\n---\n")
+		}, "engagement acme: F-001 cannot be read: yaml: line "},
+		// the reason without what the parser quotes of the finding, in one line
+		{"a finding with a wrong value", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(dir, "engagements", "acme", "findings", "F-001-sql-injection", "finding.md"), "---\nid: F-001\nassets: marker7q\n---\n")
+		}, "engagement acme: F-001 cannot be read: yaml: unmarshal errors: line 2: cannot unmarshal !!str `-` into []finding.Asset\n"},
 		{"an engagement's targets", func(t *testing.T, dir string) {
 			writeScope(t, dir, "targets: marker7q\n")
 		}, "engagement acme: report/scope.yaml does not load; change it on the server\n"},

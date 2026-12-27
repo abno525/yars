@@ -89,7 +89,7 @@ func TestRedactScrubsValues(t *testing.T) {
 		lg.With("err", in).Error("failed")
 		for _, r := range rec.Records() {
 			if got := r.Str("err"); got != want {
-				t.Errorf("scrub(%q)\n got %q\nwant %q", in, got, want)
+				t.Errorf("Scrub(%q)\n got %q\nwant %q", in, got, want)
 			}
 		}
 	}
