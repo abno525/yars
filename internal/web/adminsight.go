@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/abno525/yars/internal/auth"
@@ -61,7 +62,18 @@ func auditSeenBy(a db.AuditEntry, sees func(eng string) bool) db.AuditEntry {
 // structureStop is why a change of the structure stops, for an admin who sees
 // the engagements of sees: in another it does not say where. The full error
 // goes to the log. The users of a name that are in others are only counted.
+// The report sections can stop in several engagements (errors.Join): each is
+// said, those of others once.
 func (s *Server) structureStop(err error, user string, sees func(eng string) bool) string {
+	if all, ok := err.(interface{ Unwrap() []error }); ok {
+		var said []string
+		for _, err := range all.Unwrap() {
+			if why := s.structureStop(err, user, sees); !slices.Contains(said, why) {
+				said = append(said, why)
+			}
+		}
+		return strings.Join(said, "; ")
+	}
 	var used *store.NameInUse
 	if errors.As(err, &used) {
 		return used.Use.SeenBy(sees).String()

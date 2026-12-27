@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -44,8 +45,8 @@ type NameInUse struct{ Use NameUse }
 
 func (e *NameInUse) Error() string { return e.Use.String() }
 
-// RenameStopped is a saved structure whose renames stopped at a finding or a
-// template.
+// RenameStopped is a saved structure whose renames stopped at a finding, a
+// template or the report of an engagement.
 type RenameStopped struct{ Err error }
 
 func (e *RenameStopped) Error() string { return e.Err.Error() }
@@ -66,18 +67,56 @@ func (n StructureNames) lists() []nameList {
 	}
 }
 
+// nameOfAnother refuses a structure in which a row takes a name that another
+// row gives up in the same save, by a rename or by leaving the list. The text
+// under that name is still the other row's: it would be printed under the new
+// one, and the row's own would be left out. Report sections have one name when
+// they have one file.
+func nameOfAnother(ch StructureChange) error {
+	same := func(a, b string) bool { return a == b }
+	sameFile := func(a, b string) bool { return ReportFile(a) == ReportFile(b) }
+	for _, l := range []struct {
+		title    string
+		was, now []string
+		renames  map[string]string
+		same     func(a, b string) bool
+	}{
+		{"Sections", ch.Was.Sections, ch.Now.Sections, ch.Renames.Sections, same},
+		{"Details rows", ch.Was.DetailsRows, ch.Now.DetailsRows, ch.Renames.Details, same},
+		{"Severities", ch.Was.Severities, ch.Now.Severities, ch.Renames.Severities, same},
+		{"Report sections", ch.Was.ReportSections, ch.Now.ReportSections, ch.Renames.Reports, sameFile},
+	} {
+		for _, o := range renamedOlds(l.renames) {
+			n := l.renames[o]
+			taken := func(x string) error {
+				return fmt.Errorf("%s: %q is still the name of another row; save that change first, then use the name", l.title, x)
+			}
+			if slices.ContainsFunc(l.was, func(x string) bool { return x != o && l.same(x, n) }) {
+				return taken(n)
+			}
+			if i := slices.IndexFunc(l.now, func(x string) bool { return x != n && l.same(x, o) }); i >= 0 {
+				return taken(l.now[i])
+			}
+		}
+	}
+	return nil
+}
+
 // SaveStructure writes the structure into config.yaml, with the targets of the
 // rules that name a renamed section or details row in the same commit, and then
 // renames in every report, finding and template. Nothing is saved when a name
-// that is gone is still used (NameInUse), when a rename would stop at a finding
-// or a template (PlaceError), or when config.yaml is another than Base
-// (ErrConflict). A rename that stops all the same leaves the structure saved
-// (RenameStopped).
+// goes from one row to another (nameOfAnother), when one that is gone is still
+// used (NameInUse), when a rename would stop at a finding or a template
+// (PlaceError), or when config.yaml is another than Base (ErrConflict). A
+// rename that stops all the same leaves the structure saved (RenameStopped).
 func (s *Store) SaveStructure(ch StructureChange, who Actor) (saved StructureSaved, err error) {
 	if err := maySet(who, configFile); err != nil {
 		return saved, err
 	}
 	if err := CheckStructure(ch.Now); err != nil {
+		return saved, err
+	}
+	if err := nameOfAnother(ch); err != nil {
 		return saved, err
 	}
 	if err := s.removedInUse(ch); err != nil {
@@ -106,17 +145,21 @@ func (s *Store) SaveStructure(ch StructureChange, who Actor) (saved StructureSav
 		s.SetConfig(loaded)
 	}
 	saved.Head, _ = gitrepo.ReadHead(s.repo.Dir)
+	var stopped error // of the reports: the findings are renamed all the same
 	if rn := stillRenamed(ch.Renames.Reports, loaded.ReportSections); len(rn) > 0 {
-		if err := s.RenameReportSections(rn, a); err != nil {
-			s.Log().Error("structure: report sections are not renamed", "user", a.Name, "err", err)
+		if stopped = s.RenameReportSections(rn, a); stopped != nil {
+			s.Log().Error("structure: report sections are not renamed", "user", a.Name, "err", stopped)
 		}
 	}
 	for _, l := range ch.Renames.lists() {
 		changed, err := s.RenameNames(l.list, stillRenamed(l.renames, *l.of(&loaded)), a)
 		saved.Findings += len(changed)
 		if err != nil {
-			return saved, &RenameStopped{err}
+			return saved, &RenameStopped{errors.Join(stopped, err)}
 		}
+	}
+	if stopped != nil {
+		return saved, &RenameStopped{stopped}
 	}
 	return saved, nil
 }

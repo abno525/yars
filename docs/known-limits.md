@@ -215,6 +215,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 
 | Limit | Note |
 |---|---|
+| On Admin › Structure a name cannot go from one row to another in one save | The page refuses the save and shows the name. Save the rename or the removal of the first row, then give its name to the other. To swap two names, use a third one between. |
+| A report section taken off Admin › Structure leaves its text in the engagements | No page and no report shows it. The name added again as a new row shows it again. A section renamed to that name takes its place, and the older text is in the git history only. |
 | In the assets editor, Add row after someone else saved asks before Cancel although nothing was typed | The rows on screen are not what is saved any more; asking is the safer side. |
 | An asset list of more than 2,000 rows (1,600 in a retest's copy), or one too large for a 2 MiB form, cannot be edited on the website | Its editor sends four fields a row, five in a retest's copy (the result), and the server reads at most 10,000 fields and 2 MiB of one form; Save all sends the fields of every open editor in one. The panel's Edit is off, and Edit all leaves the list closed. Change such a list over MCP. |
 | A Classification list of more than 500 rows, or one too large for a 2 MiB form, cannot be edited on the website | The panel's Edit is off, and Edit all leaves the list closed. Change such a list over MCP. |
