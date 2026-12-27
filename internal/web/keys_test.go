@@ -841,7 +841,7 @@ func TestSaveReviewFixes(t *testing.T) {
 func TestListReviewFixes(t *testing.T) {
 	e := setup(t)
 	app := script(t, "app.js")
-	if !strings.Contains(app, `evt.target.matches('.fbulkform input[type=checkbox], input[type=checkbox][data-nav]`) {
+	if !strings.Contains(app, `evt.target.matches('.fbulkform input[type=checkbox], input[type=checkbox][data-nav], [data-pick-every], .picker input[type=checkbox]')`) {
 		t.Error("app.js does not stop Enter on a list checkbox")
 	}
 	js := script(t, "keys.js")
