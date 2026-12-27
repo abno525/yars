@@ -1,9 +1,6 @@
 package store
 
-import (
-	"path"
-	"strings"
-)
+import "path"
 
 // checkAttachment accepts a file that goes into git.
 func checkAttachment(data []byte) error {
@@ -20,22 +17,20 @@ func checkAttachment(data []byte) error {
 
 // AddAttachment stores data in the finding's attachments/ folder under a
 // safe, free version of name, with a commit, and returns the name used. A
-// BMP or WebP picture is stored as a PNG (PNGOf), under a .png name. A text
-// that is an evidence pointer is taken only for bytes the engagement holds.
+// BMP or WebP picture is stored as a PNG (PNGOf), and every picture under a
+// name that ends as its type does (PictureName). A text that is an evidence
+// pointer is taken only for bytes the engagement holds.
 func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (string, error) {
 	if err := checkAttachment(data); err != nil {
 		return "", err
 	}
-	data, converted, err := PNGOf(data)
+	data, _, err := PNGOf(data)
 	if err != nil {
 		return "", err
 	}
-	safe := SafeName(name)
-	if converted {
-		// before the free name is looked for: shot.webp beside a shot.png
-		// becomes shot-2.png
-		safe = strings.TrimSuffix(safe, path.Ext(safe)) + ".png"
-	}
+	// the ending before the free name is looked for: shot.webp beside a
+	// shot.png becomes shot-2.png
+	safe := PictureName(SafeName(name), data)
 	_, err = s.changeFiles(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		// under the lock: the bytes cannot go between this and the commit
 		if err := s.checkPointer(engID, data); err != nil {

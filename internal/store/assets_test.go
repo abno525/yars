@@ -239,6 +239,52 @@ func TestAttachmentDotNames(t *testing.T) {
 	}
 }
 
+// An uploaded picture is stored with the ending of what it is, so whoever goes
+// by the name takes it for one too: a browser on Windows saves a JPEG as .jfif,
+// and a name of other letters keeps its ending alone. The answer to the upload
+// and the list agree on what is a picture. A text is none, whatever its name.
+func TestAttachmentPictureGetsItsEnding(t *testing.T) {
+	s, _, fd := newFinding(t)
+	white, text := pngBytes(t, color.White), []byte("GET / HTTP/1.1\r\n\r\n")
+	for _, tc := range []struct {
+		upload string
+		data   []byte
+		want   Added
+	}{
+		{"shot.png", white, Added{"shot.png", true}},
+		{"photo.jfif", jpegBytes(t), Added{"photo.jpg", true}},
+		{"photo.jpe", jpegBytes(t), Added{"photo-2.jpg", true}},
+		{"photo.JPEG", jpegBytes(t), Added{"photo.JPEG", true}},
+		{"Снимок.PNG", white, Added{"PNG.png", true}},
+		{"Снимок экрана 2026-12-27.jpg", jpegBytes(t), Added{"2026-12-27.jpg", true}},
+		{"scan", white, Added{"scan.png", true}},
+		{"shot.txt", white, Added{"shot-2.png", true}},
+		{"loop.dat", gifBytes(t), Added{"loop.gif", true}},
+		{"x.png", text, Added{"x.png", false}},
+		{"req.txt", text, Added{"req.txt", false}},
+		{"req", text, Added{"req", false}},
+	} {
+		got := addFile(t, s, fd, tc.upload, tc.data, m17Pen)
+		if got != tc.want {
+			t.Errorf("%s: stored as %+v, want %+v", tc.upload, got, tc.want)
+		}
+		if a := attachment(t, s, fd, got.Name); a.Image != got.Image {
+			t.Errorf("%s: a picture by the upload %v, by the list %v", tc.upload, got.Image, a.Image)
+		}
+	}
+}
+
+// A picture stored by an earlier version under another ending is listed as one.
+func TestStoredPictureIsListedByItsBytes(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	for name, data := range map[string][]byte{"photo.jfif": jpegBytes(t), "scan": pngBytes(t, color.White), "old.bmp": bmpBytes(t, color.White), "x.png": []byte("a log\n"), "none.png": nil} {
+		attachFile(t, dir, fd, name, data)
+		if a, want := attachment(t, s, fd, name), name != "x.png" && name != "none.png"; a.Image != want {
+			t.Errorf("%s: a picture %v", name, a.Image)
+		}
+	}
+}
+
 // Merge copies every listed attachment, a pushed one over the web read cap
 // or with ".." in its name included.
 func TestMergeCopiesPushedAttachments(t *testing.T) {

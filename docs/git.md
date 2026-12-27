@@ -255,6 +255,18 @@ Without the key [an MCP account](mcp.md#an-mcp-account) is never named: an assis
 
 The report sections share one folder of pictures, `report/attachments/`. A section shows one with `![text](attachments/x.png)`. Add a picture in a section's editor on the **Report** tab. It is a PNG, JPEG, GIF, WebP or BMP of at most 10 MB. The website stores a BMP or WebP as a PNG.
 
+### Names of attached files
+
+An added file keeps its name, but for these cases:
+
+| Added | Stored as |
+|---|---|
+| `My shot (1).png`: other characters than `A` to `Z`, digits, `.`, `-` and `_` | `My-shot-1-.png` |
+| `photo.jfif`: a picture without the ending of its type | `photo.jpg` |
+| `shot.png`: a name that is taken | `shot-2.png` |
+
+This holds for the pictures of the report sections too. A file that an earlier version stored keeps its name.
+
 ### Order of findings
 
 The team sets the order of the findings in a report on the engagement's **Report** tab. It is the file `report/order.yaml` in the engagement's repository:

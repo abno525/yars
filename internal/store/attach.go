@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"path"
@@ -106,7 +107,7 @@ func (s *Store) listAttachments(ad, engID, fid string, fill func(*Attachment)) (
 		if err != nil {
 			continue
 		}
-		a := Attachment{Name: e.Name(), Size: info.Size(), Image: imageName(e.Name()), ModTime: info.ModTime(), HasOriginal: marked[e.Name()]}
+		a := Attachment{Name: e.Name(), Size: info.Size(), Image: s.isPicture(path.Join(ad, e.Name())), ModTime: info.ModTime(), HasOriginal: marked[e.Name()]}
 		if fill != nil {
 			fill(&a)
 		}
@@ -116,12 +117,18 @@ func (s *Store) listAttachments(ad, engID, fid string, fill func(*Attachment)) (
 	return out, nil
 }
 
-func imageName(n string) bool {
-	switch strings.ToLower(path.Ext(n)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
-		return true
+// isPicture reports whether the file p is a picture. Its first bytes say so, as
+// they do at an upload and in the exports: a text can be called x.png, and an
+// earlier version stored a picture under any name.
+func (s *Store) isPicture(p string) bool {
+	f, err := s.root.Open(p)
+	if err != nil {
+		return false
 	}
-	return false
+	defer f.Close()
+	head := make([]byte, 512) // what http.DetectContentType looks at
+	n, _ := io.ReadFull(f, head)
+	return strings.HasPrefix(AttachmentType(head[:n]), "image/")
 }
 
 // AttachmentType is the media type an attachment is accepted and served
