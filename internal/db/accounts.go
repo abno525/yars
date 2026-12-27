@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/abno525/yars/internal/config"
 )
@@ -423,32 +424,48 @@ func (d *DB) DeleteUserReport(name string, line ...Line) (Deleted, error) {
 // are kept; revoke them separately. An MCP account gets none, here and in the
 // two below (ErrMCPAccount).
 func (d *DB) SetPassword(name, hash string, line ...Line) error {
-	return d.setPassword(name, hash, "", line)
+	return d.Tx(func(tx *Tx) error { return tx.setPassword(name, hash, "", line) })
 }
 
 // ResetPassword is SetPassword with a temporary password an admin gave: the
 // user must set a new one before anything else.
 func (d *DB) ResetPassword(name, hash string, line ...Line) error {
-	return d.setPassword(name, hash, ", must_change = 1", line)
+	return d.Tx(func(tx *Tx) error { return tx.setPassword(name, hash, ", must_change = 1", line) })
 }
 
-// ChangePassword is the user's own new password: SetPassword that also
-// ends the need to set one.
-func (d *DB) ChangePassword(name, hash string, line ...Line) error {
-	return d.setPassword(name, hash, ", must_change = 0", line)
-}
-
-func (d *DB) setPassword(name, hash, also string, line []Line) error {
+// ChangePassword is u's own new password: SetPassword that also ends the need
+// to set one. A password that was set since u was read, an admin's reset among
+// them, stands (ErrAccountChanged).
+func (d *DB) ChangePassword(u config.User, hash string, line ...Line) error {
 	return d.Tx(func(tx *Tx) error {
-		if err := notMCP(tx, name); err != nil {
+		if err := samePassword(tx, u); err != nil {
 			return err
 		}
-		if err := tx.updateUser(name, line, "UPDATE users SET password_hash = ?"+also+" WHERE username = ?", hash, name); err != nil {
-			return err
-		}
-		_, err := tx.Exec("DELETE FROM sessions WHERE username = ?", name)
-		return err
+		return tx.setPassword(u.Username, hash, ", must_change = 0", line)
 	})
+}
+
+// samePassword returns ErrAccountChanged when u was deleted or has another
+// password than u says. An account's own change of its login asks this in its
+// transaction: the password it was allowed with is still the account's.
+func samePassword(tx *Tx, u config.User) error {
+	var n int
+	err := tx.QueryRow("SELECT count(*) FROM users WHERE username = ? AND password_hash = ?", u.Username, u.PasswordHash).Scan(&n)
+	if err == nil && n != 1 {
+		return ErrAccountChanged
+	}
+	return err
+}
+
+func (tx *Tx) setPassword(name, hash, also string, line []Line) error {
+	if err := notMCP(tx, name); err != nil {
+		return err
+	}
+	if err := tx.updateUser(name, line, "UPDATE users SET password_hash = ?"+also+" WHERE username = ?", hash, name); err != nil {
+		return err
+	}
+	_, err := tx.Exec("DELETE FROM sessions WHERE username = ?", name)
+	return err
 }
 
 func (d *DB) SetRole(name, role string, line ...Line) error {
@@ -564,6 +581,9 @@ var ReviewActions = []string{"reviewers", "submit", "sign_off"}
 // actions of their own could take with it (migration 035 adds them).
 var StatusSplit = []string{"submit", "sign_off", "approve"}
 
+// MaxTokenName is how many characters the name of a new token has at most.
+const MaxTokenName = 64
+
 // TokenSpec is what a new token may do.
 type TokenSpec struct {
 	Name        string
@@ -624,6 +644,9 @@ func (t TokenInfo) Valid(now time.Time) bool {
 func validSpec(s TokenSpec) error {
 	if s.Kind != TokenMCP && s.Kind != TokenGit {
 		return fmt.Errorf("invalid token kind %q (want mcp or git)", s.Kind)
+	}
+	if utf8.RuneCountInString(s.Name) > MaxTokenName {
+		return fmt.Errorf("token name: at most %d characters", MaxTokenName)
 	}
 	if len(s.Scopes) == 0 {
 		return errors.New("a token needs a scope")
@@ -736,19 +759,20 @@ func (d *DB) TokenUsed(id int64) error {
 	return err
 }
 
-// RevokeToken deletes token id; owner "" revokes anyone's (an admin), else
-// only owner's own.
-func (d *DB) RevokeToken(id int64, owner string) error {
-	return d.Tx(func(tx *Tx) error {
-		res, err := tx.Exec("DELETE FROM tokens WHERE id = ? AND (? = '' OR username = ?)", id, owner, owner)
-		if err != nil {
-			return err
+// RevokeToken deletes token id and returns whose it was; owner "" revokes
+// anyone's (an admin), else only owner's own. last4 is the ending of the token
+// that is meant: a number can be another token's by now ("" does not ask).
+// ErrNoToken when there is none.
+func (d *DB) RevokeToken(id int64, owner, last4 string) (user string, err error) {
+	err = d.Tx(func(tx *Tx) error {
+		err := tx.QueryRow(`DELETE FROM tokens WHERE id = ? AND (? = '' OR username = ?) AND (? = '' OR last4 = ?) RETURNING username`,
+			id, owner, owner, last4, last4).Scan(&user)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w %d", ErrNoToken, id)
 		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return fmt.Errorf("no token %d", id)
-		}
-		return nil
+		return err
 	})
+	return user, err
 }
 
 func (d *DB) RevokeTokens(user string) error {

@@ -855,6 +855,24 @@ func TestMCPHTTPMustChange(t *testing.T) {
 	}
 }
 
+// A token that cannot be looked up is the server's failure, not the token's.
+func TestMCPHTTPFailingDatabase(t *testing.T) {
+	for _, table := range []string{"tokens", "users"} {
+		f := newFx(t)
+		srv, _, tok := f.httpServer(t)
+		rec := serverLog(f.s)
+		if _, err := f.s.Store.DB().Exec("ALTER TABLE " + table + " RENAME TO gone"); err != nil {
+			t.Fatal(err)
+		}
+		if c, body := post(t, srv.URL, tok, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); c != http.StatusInternalServerError || body != "internal error\n" {
+			t.Errorf("%s: %d %q", table, c, body)
+		}
+		if l := rec.With("mcp: a token is not looked up"); len(l) != 1 || !strings.Contains(l[0].Str("err"), "no such table") {
+			t.Errorf("%s: the log:\n%s", table, rec.Text())
+		}
+	}
+}
+
 func TestMCPHTTPCall(t *testing.T) {
 	f := newFx(t)
 	srv, _, tok := f.httpServer(t)

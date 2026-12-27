@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 
@@ -24,11 +25,17 @@ func (s *Server) setPending(w http.ResponseWriter, pending string) {
 
 // waitingLogin is the login this browser has to give a code for, and its
 // account; without one the request is sent to the login page, and the handler
-// writes nothing.
+// writes nothing. Nor does it when the account cannot be read: that is answered
+// here.
 func (s *Server) waitingLogin(w http.ResponseWriter, r *http.Request, next string) (pending, username string, ok bool) {
 	if c, err := r.Cookie(pendingCookie); err == nil {
-		if name, ok := s.Auth.Waiting(c.Value); ok {
+		name, err := s.Auth.Waiting(c.Value)
+		if err == nil {
 			return c.Value, name, true
+		}
+		if !errors.Is(err, auth.ErrRefused) {
+			s.fail(w, err)
+			return "", "", false
 		}
 	}
 	http.Redirect(w, r, loginPath("/login", next), http.StatusSeeOther)
@@ -60,8 +67,12 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tok, _, ok := s.Auth.Finish(pending, r.PostFormValue("code"))
-	if !ok {
+	tok, _, err := s.Auth.Finish(pending, r.PostFormValue("code"))
+	if err != nil && !errors.Is(err, auth.ErrRefused) {
+		s.fail(w, err)
+		return
+	}
+	if err != nil {
 		s.Auth.LogFailedLogin("login", name, r)
 		s.renderCode(w, http.StatusUnauthorized, pending, name, next, "Wrong code")
 		return

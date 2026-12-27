@@ -367,6 +367,19 @@ func TestValidEmail(t *testing.T) {
 	}
 }
 
+// A name is counted and cut by letters: what is left of a long one is text.
+func TestCutName(t *testing.T) {
+	for _, l := range []string{"a", "ä"} {
+		fits := strings.Repeat(l, MaxUsername)
+		if LongName(fits) || CutName(fits) != fits {
+			t.Errorf("%d letters are too long", MaxUsername)
+		}
+		if !LongName(fits+l) || CutName(fits+l) != fits+"…" {
+			t.Errorf("%d letters: %v %q", MaxUsername+1, LongName(fits+l), CutName(fits+l))
+		}
+	}
+}
+
 // An account with a role YARS doesn't know (e.g. the old "admin") would
 // silently lose all rights, so loading fails and says how to fix it.
 func TestLoadUsersRejectsUnknownRole(t *testing.T) {

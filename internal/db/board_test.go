@@ -268,6 +268,54 @@ func TestBoardWritesMoveNoChangeCounter(t *testing.T) {
 	}
 }
 
+// A panic inside a change takes the change back and ends its transaction: the
+// server goes on after one in a request, and the next write must not wait for
+// it.
+func TestPanicRollsBack(t *testing.T) {
+	d := withAccounts(t)
+	newNote(t, d, "acme", "alice", "x")
+	d.SetNoteState("acme", 1, "bob", "open", "confirmed", "")
+	if err := d.ClaimNote("acme", 1); err != nil {
+		t.Fatal(err)
+	}
+	broken := func(tx *Tx) error {
+		if _, err := tx.Exec("UPDATE users SET email = 'x@y.test' WHERE username = 'bob'"); err != nil {
+			t.Error(err)
+		}
+		panic("a bug in a change")
+	}
+	for name, change := range map[string]func(){
+		"a change":                  func() { d.Tx(broken) },
+		"a change of an engagement": func() { d.TxFor("acme", broken) },
+		"a change of the board":     func() { d.boardTx("acme", broken) },
+		"the link of a note": func() {
+			now := d.now
+			defer func() { d.now = now }()
+			d.now = func() time.Time { panic("a bug in a change") }
+			d.LinkNote("acme", 1, "bob", "F-001")
+		},
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: no panic", name)
+				}
+			}()
+			change()
+		}()
+		start := time.Now()
+		if err := d.SetRole("bob", "reviewer"); err != nil {
+			t.Fatalf("%s: the next write, after %v: %v", name, time.Since(start).Round(time.Second), err)
+		}
+		if u, _, err := d.User("bob"); err != nil || u.Email == "x@y.test" {
+			t.Errorf("%s: half a change is stored, %v", name, err)
+		}
+	}
+	if n, err := d.Note("acme", 1); err != nil || !n.Pending {
+		t.Errorf("the note: %+v %v", n, err)
+	}
+}
+
 func TestBoardUnseen(t *testing.T) {
 	d, _ := open(t)
 	d.AddMembers("acme", "alice", "bob")

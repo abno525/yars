@@ -136,7 +136,10 @@ func (x mcpExports) SendFile(w http.ResponseWriter, u config.User, engID, tok st
 // there, not disabled, and still open eng. A job a token started needs that
 // token too, as a call over MCP does; what the job writes keeps its number.
 func (s *Server) jobUser(u config.User, eng string) (config.User, error) {
-	now, ok := s.Auth.Lookup(u.Username)
+	now, ok, err := s.Auth.Account(u.Username)
+	if err != nil {
+		return config.User{}, err
+	}
 	if !ok || !s.Store.CanSee(now, eng) {
 		return config.User{}, jobRefusal("your account no longer opens this engagement")
 	}

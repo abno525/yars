@@ -50,7 +50,11 @@ var memberRoles = map[string]string{store.MemberReviewer: "Reviewer", store.Memb
 
 func (s *Server) engTeamAdd(w http.ResponseWriter, r *http.Request) {
 	eng := r.PathValue("eng")
-	u, ok := s.Auth.Lookup(r.FormValue("user"))
+	u, ok, err := s.Auth.Account(r.FormValue("user"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	if !ok {
 		http.Error(w, "unknown user", http.StatusBadRequest)
 		return

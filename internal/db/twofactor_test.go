@@ -3,6 +3,7 @@ package db
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -72,7 +73,7 @@ func TestTwoFactorTables(t *testing.T) {
 	if n, err := d.RecoveryLeft("bob"); err != nil || n != 3 {
 		t.Errorf("%d codes left, %v", n, err)
 	}
-	if err := d.SetRecovery("bob", []string{"n1", "n2"}); err != nil {
+	if err := d.SetRecovery(bobUser, []string{"n1", "n2"}); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _, _ := d.UseRecovery("bob", "h1"); ok {
@@ -97,7 +98,7 @@ func TestTwoFactorTables(t *testing.T) {
 	if u, _, _ := d.User("bob"); u.TwoFactor || count(t, d, "recovery_codes") != 0 {
 		t.Error("something is left after off")
 	}
-	if err := d.SetRecovery("bob", []string{"x"}); err == nil {
+	if err := d.SetRecovery(bobUser, []string{"x"}); err == nil {
 		t.Error("recovery codes without a second factor")
 	}
 	if err := d.SetTwoFactor(bobUser, "enc", 1, []string{"h1"}, ""); err != nil {
@@ -180,7 +181,7 @@ func TestLoginHalfKeepsFailures(t *testing.T) {
 		d.LoginDone("bob", false)
 	}
 	for range 3 {
-		if ok, _, err := d.LoginAttempt("bob"); !ok || err != nil {
+		if ok, _, _, err := d.LoginAttempt("bob"); !ok || err != nil {
 			t.Fatalf("a right password is refused: %v", err)
 		}
 		if err := d.LoginHalf("bob"); err != nil {
@@ -251,6 +252,43 @@ func TestSetTwoFactorOnlyAsChecked(t *testing.T) {
 	}
 }
 
+// What an account changes of its own login is stored only while it has the
+// password that was checked: one that was set since stands, with the second
+// factor as it was.
+func TestOwnChangeOnlyAsChecked(t *testing.T) {
+	for name, set := range map[string]func(d *DB) error{
+		"an admin's reset": func(d *DB) error { return d.ResetPassword("bob", "new") },
+		"yars passwd":      func(d *DB) error { return d.SetPassword("bob", "new") },
+		"deleted":          func(d *DB) error { return d.DeleteUser("bob") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := withAccounts(t)
+			if err := d.SetTwoFactor(bobUser, "enc", 0, []string{"h1"}, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := set(d); err != nil {
+				t.Fatal(err)
+			}
+			was, there, err := d.User("bob")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, off := d.DropOwnTwoFactor(bobUser, "")
+			for what, err := range map[string]error{"the password": d.ChangePassword(bobUser, "own"), "the recovery codes": d.SetRecovery(bobUser, []string{"x"}), "2FA off": off} {
+				if !errors.Is(err, ErrAccountChanged) {
+					t.Errorf("%s: %v", what, err)
+				}
+			}
+			if u, _, err := d.User("bob"); err != nil || u != was {
+				t.Errorf("%+v, was %+v (%v)", u, was, err)
+			}
+			if ok, _, _ := d.UseRecovery("bob", "h1"); ok != there {
+				t.Errorf("the old recovery code: %v", ok)
+			}
+		})
+	}
+}
+
 // A session is stored only while the account is as it was when it was
 // checked.
 func TestStartSessionOnlyAsChecked(t *testing.T) {
@@ -309,5 +347,12 @@ func TestAuditLoginFailActions(t *testing.T) {
 	if len(l) != 2 || l[0].Action != "login.fail" || l[1].Action != "login.code.fail" || l[0].Detail != "2 attempts" || l[1].Detail != "2 attempts" ||
 		l[1].Actor != FailedLoginActor || l[1].Target != "bob" {
 		t.Fatalf("audit %+v", l)
+	}
+	// a long name is cut between two letters, and its repeats are one row
+	for range 2 {
+		d.AuditLoginFail(LoginFail, "a"+strings.Repeat("ä", 100))
+	}
+	if l, _ := d.AuditLog(1); l[0].Target != "a"+strings.Repeat("ä", 63)+"…" || l[0].Detail != "2 attempts" {
+		t.Errorf("a long name: %q, %s", l[0].Target, l[0].Detail)
 	}
 }

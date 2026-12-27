@@ -167,6 +167,20 @@ document.addEventListener('change', function (evt) { if (evt.target.name === 'ki
 document.addEventListener('DOMContentLoaded', yarsTokenKind);
 window.addEventListener('pageshow', yarsTokenKind);
 
+// A tick there picks Selected, so a token is limited to what is ticked; All and
+// Read only take the ticks away. The server refuses the two together.
+function yarsTokenTick(f) {
+  var form = f.closest('form[action$="/tokens/new"]');
+  if (!form) return;
+  var pick = function (name, value) { form.querySelector('[name=' + name + '][value=' + value + ']').checked = true; };
+  var untick = function (name) { form.querySelectorAll('[name=' + name + ']').forEach(function (c) { c.checked = false; }); };
+  if (f.name === 'eng' && f.checked) pick('engs', 'selected');
+  if (f.name === 'action' && f.checked) pick('access', 'actions');
+  if (f.name === 'engs' && f.value === 'all') untick('eng');
+  if (f.name === 'access' && f.value === 'read') untick('action');
+}
+document.addEventListener('change', function (evt) { yarsTokenTick(evt.target); });
+
 // Add user: an MCP account has no admin flag and no password, so both are off
 // and empty while its box is ticked.
 function yarsMCPAccount() {

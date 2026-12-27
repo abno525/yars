@@ -46,7 +46,7 @@ func TestTokens(t *testing.T) {
 		t.Fatal("token for an unknown account")
 	}
 	// another process (yars token revoke) shares the database: instant effect
-	if l := NewTokens(d).List(); len(l) != 1 || l[0].User != "bob" {
+	if l, err := NewTokens(d).List(); err != nil || len(l) != 1 || l[0].User != "bob" {
 		t.Fatalf("list %+v", l)
 	}
 	if err := NewTokens(d).Revoke("cli", "bob"); err != nil {
@@ -79,7 +79,7 @@ func TestScopedTokenVerify(t *testing.T) {
 	if !ok || u.Username != "bob" || got.ID != info.ID || !got.ReadOnly() {
 		t.Fatalf("verify %+v %+v %v", u, got, ok)
 	}
-	if l := tk.ListFor("bob"); len(l) != 1 || l[0].LastUsed == "" {
+	if l, err := tk.ListFor("bob"); err != nil || len(l) != 1 || l[0].LastUsed == "" {
 		t.Fatalf("last use not recorded: %+v", l)
 	}
 	// expired
@@ -95,17 +95,17 @@ func TestScopedTokenVerify(t *testing.T) {
 	}
 	d.SetDisabled("bob", false)
 	// revoke by id: only the owner, or anyone with owner ""
-	if err := tk.RevokeID("eve", info.ID, "eve"); err == nil {
+	if err := tk.RevokeID("eve", info.ID, "eve", ""); err == nil {
 		t.Fatal("revoked another account's token")
 	}
-	if err := tk.RevokeID("bob", info.ID, "bob"); err != nil {
+	if err := tk.RevokeID("bob", info.ID, "", info.Last4); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := tk.Verify(sec, db.TokenGit); ok {
 		t.Fatal("revoked token accepted")
 	}
 	log, _ := d.AuditLog(10)
-	if len(log) != 2 || log[0].Action != "token.revoke" || log[1].Action != "token.create" || log[1].Actor != "bob" {
+	if len(log) != 2 || log[0].Action != "token.revoke" || log[0].Target != "bob" || log[1].Action != "token.create" || log[1].Actor != "bob" {
 		t.Fatalf("audit %+v", log)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -59,19 +60,31 @@ func newToken() (string, error) {
 // Start checks a password. token is a new session; with a second factor it
 // is "" and pending names the login that waits for its code. A temporary
 // password logs in: the session may only set a new password (web: the
-// set-password page). A failure goes to the audit log.
-func (a *Auth) Start(username, pw string) (token, pending string, ok bool) {
-	u, ok := a.verify(username, pw)
-	if !ok {
-		a.db.AuditLoginFail(db.LoginFail, username)
-		return "", "", false
+// set-password page). A wrong password is ErrRefused and goes to the audit log;
+// any other error says nothing about the password.
+func (a *Auth) Start(username, pw string) (token, pending string, err error) {
+	u, err := a.verify(username, pw)
+	if err != nil {
+		a.failedRow(db.LoginFail, username, err)
+		return "", "", err
 	}
 	if u.TwoFactor {
-		pending, err := a.wait(u)
-		return "", pending, err == nil
+		pending, err = a.wait(u)
+		return "", pending, err
 	}
-	token, err := a.StartSession(u)
-	return token, "", err == nil
+	token, err = a.StartSession(u)
+	return token, "", err
+}
+
+// failedRow writes the audit row of a password or code of username that err
+// refuses, and none for another error.
+func (a *Auth) failedRow(action, username string, err error) {
+	if err != ErrRefused {
+		return
+	}
+	if err := a.db.AuditLoginFail(action, username); err != nil {
+		a.log().Error("a failed login is not in the audit log", "action", action, "err", err)
+	}
 }
 
 // wait keeps u's login until its code comes. Those that ended are swept, and
@@ -108,21 +121,25 @@ func (a *Auth) wait(u config.User) (string, error) {
 
 // waiting is the account of a pending login as it is now. A login whose time
 // is over, or whose account was disabled, got another password or lost its
-// second factor since, is over.
-func (a *Auth) waiting(pending string) (config.User, bool) {
+// second factor since, is over: ErrRefused. With any other error it goes on
+// waiting.
+func (a *Auth) waiting(pending string) (config.User, error) {
 	key := hashSecret(pending)
 	a.pendingMu.Lock()
 	p, ok := a.pending[key]
 	a.pendingMu.Unlock()
 	if !ok {
-		return config.User{}, false
+		return config.User{}, ErrRefused
 	}
-	u, ok := a.Lookup(p.user)
+	u, ok, err := a.Account(p.user)
+	if err != nil {
+		return config.User{}, err
+	}
 	if !ok || a.clock().After(p.end) || u.PasswordHash != p.hash || !u.TwoFactor {
 		a.endPending(key)
-		return config.User{}, false
+		return config.User{}, ErrRefused
 	}
-	return u, true
+	return u, nil
 }
 
 func (a *Auth) endPending(key string) {
@@ -131,18 +148,18 @@ func (a *Auth) endPending(key string) {
 	delete(a.pending, key)
 }
 
-// Waiting is the account of a pending login.
-func (a *Auth) Waiting(pending string) (username string, ok bool) {
-	u, ok := a.waiting(pending)
-	return u.Username, ok
+// Waiting is the account of a pending login; ErrRefused when none waits.
+func (a *Auth) Waiting(pending string) (username string, err error) {
+	u, err := a.waiting(pending)
+	return u.Username, err
 }
 
 // Hold keeps a pending login over a lockout of its account, which lasts
 // longer than PendingFor: it then waits until PendingFor after the lockout's
 // end. left is how long that is from now, 0 when nothing is held.
 func (a *Auth) Hold(pending string) (left time.Duration) {
-	u, ok := a.waiting(pending)
-	if !ok {
+	u, err := a.waiting(pending)
+	if err != nil {
 		return 0
 	}
 	until, locked := a.LockedUntil(u.Username)
@@ -164,20 +181,21 @@ func (a *Auth) Hold(pending string) (left time.Duration) {
 }
 
 // Finish ends the login pending with a code from the app or a recovery code.
-// A wrong code leaves it waiting; it is an audit row of its own, since
-// somebody has the password.
-func (a *Auth) Finish(pending, code string) (token, username string, ok bool) {
-	u, ok := a.waiting(pending)
-	if !ok {
-		return "", "", false
+// A wrong code (ErrRefused) leaves it waiting; it is an audit row of its own,
+// since somebody has the password. Any other error leaves it waiting too, and
+// says nothing about the code.
+func (a *Auth) Finish(pending, code string) (token, username string, err error) {
+	u, err := a.waiting(pending)
+	if err != nil {
+		return "", "", err
 	}
-	if !a.Code(u.Username, code) {
-		a.db.AuditLoginFail(db.LoginCodeFail, u.Username)
-		return "", u.Username, false
+	if err := a.Code(u.Username, code); err != nil {
+		a.failedRow(db.LoginCodeFail, u.Username, err)
+		return "", u.Username, err
 	}
 	a.endPending(hashSecret(pending))
-	token, err := a.StartSession(u)
-	return token, u.Username, err == nil
+	token, err = a.StartSession(u)
+	return token, u.Username, err
 }
 
 // StartSession makes a session for u, who proved itself already, and its
@@ -197,52 +215,79 @@ func (a *Auth) StartSession(u config.User) (string, error) {
 	return tok, nil
 }
 
-// Confirm checks a signed-in person's own password. It counts as a login. A
-// temporary password confirms nothing.
-func (a *Auth) Confirm(username, pw string) bool {
-	u, ok := a.verify(username, pw)
-	return ok && !u.MustChange
+// Confirm checks the password of the account that r is signed in as. It counts
+// as a login try: a wrong one, and any while the name is locked out, is
+// ErrRefused and stands in the audit log as a failed login does. Its line in
+// the service log has a message of its own, so what reads the failed logins
+// there bans nobody who is signed in. A temporary password confirms nothing
+// (ErrMustChange).
+func (a *Auth) Confirm(r *http.Request, pw string) error {
+	name := UserFrom(r.Context()).Username
+	u, err := a.verify(name, pw)
+	switch {
+	case err == ErrRefused:
+		a.failedRow(db.LoginFail, name, err)
+		a.log().Warn("wrong password of a signed-in account", a.whoFrom(name, r)...)
+	case err == nil && u.MustChange:
+		return ErrMustChange
+	}
+	return err
+}
+
+// ConfirmCode is Confirm for a code (Code).
+func (a *Auth) ConfirmCode(r *http.Request, code string) error {
+	name := UserFrom(r.Context()).Username
+	err := a.Code(name, code)
+	if err == ErrRefused {
+		a.failedRow(db.LoginCodeFail, name, err)
+		a.log().Warn("wrong code of a signed-in account", a.whoFrom(name, r)...)
+	}
+	return err
 }
 
 // Code checks a code of the account (its app's or a recovery code), counts
-// it as a login try and uses it up. While the name is locked out none is
-// tried.
-func (a *Auth) Code(username, code string) bool {
-	if ok, _, err := a.db.LoginAttempt(username); err != nil || !ok {
-		return false
+// it as a login try and uses it up. ErrRefused is a wrong one; while the name
+// is locked out none is tried.
+func (a *Auth) Code(username, code string) error {
+	if err := a.attempt(username); err != nil {
+		return err
 	}
-	if !a.useCode(username, code) {
-		a.failed(username)
-		return false
+	ok, err := a.useCode(username, code)
+	if err != nil {
+		return err
 	}
-	a.db.LoginDone(username, true)
-	return true
+	if !ok {
+		return a.failed(username)
+	}
+	_, _, err = a.db.LoginDone(username, true)
+	return err
 }
 
-func (a *Auth) useCode(username, code string) bool {
+// useCode uses code up; false for a wrong one. The error is the database's: a
+// key that does not decrypt matches no code, and the recovery codes still work.
+func (a *Auth) useCode(username, code string) (bool, error) {
 	f, ok, err := a.db.TwoFactor(username)
 	if err != nil || !ok {
-		return false
+		return false, err
 	}
 	if c := appCode(code); c != "" {
 		sec, err := a.open(username, f.Secret)
 		if err != nil {
 			a.log().Error("two-factor key not readable", "user", username, "err", err)
-			return false
+			return false, nil
 		}
 		step, ok := matchStep(sec, c, a.clock(), f.Last)
 		if !ok {
-			return false
+			return false, nil
 		}
-		used, err := a.db.UseStep(username, step)
-		return used && err == nil
+		return a.db.UseStep(username, step)
 	}
 	ok, left, err := a.db.UseRecovery(username, recoveryHash(username, code))
 	if err != nil || !ok {
-		return false
+		return false, err
 	}
 	a.db.AuditLogged(a.log(), username, "login.recovery", username, strconv.Itoa(left)+" left")
-	return true
+	return true, nil
 }
 
 // appCode is code without its spaces when it is six digits, else "" (a
@@ -327,19 +372,21 @@ func (a *Auth) TurnOn(u config.User, secret string, step int64, keep string, lin
 	return codes, a.db.SetTwoFactor(u, enc, step, hashes, hashSecret(keep), line...)
 }
 
-// NewCodes replaces username's recovery codes.
-func (a *Auth) NewCodes(username string, line ...db.Line) ([]string, error) {
-	codes, hashes, err := recoverySet(username)
+// NewCodes replaces u's recovery codes. u is the account as it was before its
+// password was checked, here and in TurnOff: one that got another since is
+// refused (db.ErrAccountChanged).
+func (a *Auth) NewCodes(u config.User, line ...db.Line) ([]string, error) {
+	codes, hashes, err := recoverySet(u.Username)
 	if err != nil {
 		return nil, err
 	}
-	return codes, a.db.SetRecovery(username, hashes, line...)
+	return codes, a.db.SetRecovery(u, hashes, line...)
 }
 
-// TurnOff ends username's second factor and its sessions but keep ("" = none
-// kept); false when it had none.
-func (a *Auth) TurnOff(username, keep string, line ...db.Line) (bool, error) {
-	return a.db.DropTwoFactor(username, hashSecret(keep), line...)
+// TurnOff ends u's own second factor and its sessions but keep; false when it
+// had none.
+func (a *Auth) TurnOff(u config.User, keep string, line ...db.Line) (bool, error) {
+	return a.db.DropOwnTwoFactor(u, hashSecret(keep), line...)
 }
 
 func recoverySet(username string) (codes, hashes []string, err error) {

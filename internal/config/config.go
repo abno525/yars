@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -363,6 +364,26 @@ func (u User) GitAuthor() gitrepo.Author {
 		email = u.Username + "@yars.local"
 	}
 	return gitrepo.Author{Name: u.Username, Email: email, Token: u.Token}
+}
+
+// MaxUsername is the longest name a new account gets, in characters. An account
+// from before there was a limit keeps its name.
+const MaxUsername = 64
+
+// LongName reports whether name is longer than a new account's can be.
+func LongName(name string) bool { return utf8.RuneCountInString(name) > MaxUsername }
+
+// CutName is a name somebody typed, for a list or a log: one that is too long
+// ends in "…" after MaxUsername characters.
+func CutName(name string) string {
+	n := 0
+	for i := range name {
+		if n == MaxUsername {
+			return name[:i] + "…"
+		}
+		n++
+	}
+	return name
 }
 
 // Roles in increasing power; each role can do everything the ones before it can.

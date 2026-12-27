@@ -73,16 +73,14 @@ func (d *DB) boardTx(eng string, fn func(*Tx) error) error {
 	if err != nil {
 		return err
 	}
+	defer stx.Rollback() // after a panic in fn too; nothing after a commit
 	tx := &Tx{Tx: stx, now: d.now}
-	if a, err := tx.Archived(eng); err != nil || a {
-		stx.Rollback()
-		if err != nil {
-			return err
-		}
+	if a, err := tx.Archived(eng); err != nil {
+		return err
+	} else if a {
 		return ErrArchived
 	}
 	if err := fn(tx); err != nil {
-		stx.Rollback()
 		return err
 	}
 	return stx.Commit()
@@ -374,18 +372,16 @@ func (d *DB) LinkNote(eng string, num int, user, fid string) error {
 	if err != nil {
 		return err
 	}
+	defer stx.Rollback() // after a panic too; nothing after a commit
 	tx := &Tx{Tx: stx, now: d.now}
 	res, err := tx.Exec("UPDATE board_notes SET finding = ? WHERE eng = ? AND num = ? AND finding = ?", fid, eng, num, pendingFinding)
-	if err == nil {
-		if n, _ := res.RowsAffected(); n != 1 {
-			err = ErrBoardStale
-		}
-	}
-	if err == nil {
-		_, err = tx.addEntry(eng, num, user, KindFinding, fid)
-	}
 	if err != nil {
-		stx.Rollback()
+		return err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrBoardStale
+	}
+	if _, err := tx.addEntry(eng, num, user, KindFinding, fid); err != nil {
 		return err
 	}
 	return stx.Commit()

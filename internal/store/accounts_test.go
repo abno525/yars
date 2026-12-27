@@ -20,12 +20,13 @@ func TestAccountsAdminOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func() error{
-		"add":      func() error { return s.AddAccount(config.User{Username: "new", Role: "pentester"}, uDora) },
-		"role":     func() error { return s.SetAccountRole("bob", "director", uDora) },
-		"admin":    func() error { return s.SetAccountAdmin("bob", true, uDora) },
-		"disable":  func() error { return s.SetAccountDisabled("bob", true, uDora) },
-		"password": func() error { return s.ResetAccountPassword("bob", "hash", uDora) },
-		"unlock":   func() error { return s.UnlockAccount("bob", uDora) },
+		"add":        func() error { return s.AddAccount(config.User{Username: "new", Role: "pentester"}, uDora) },
+		"role":       func() error { return s.SetAccountRole("bob", "director", uDora) },
+		"admin":      func() error { return s.SetAccountAdmin("bob", true, uDora) },
+		"disable":    func() error { return s.SetAccountDisabled("bob", true, uDora) },
+		"password":   func() error { return s.ResetAccountPassword("bob", "hash", uDora) },
+		"two-factor": func() error { return s.ResetAccountTwoFactor("bob", uDora) },
+		"unlock":     func() error { return s.UnlockAccount("bob", uDora) },
 	} {
 		if err := change(); !denied(err) {
 			t.Errorf("%s by a director: %v", name, err)

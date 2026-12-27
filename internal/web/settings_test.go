@@ -127,7 +127,7 @@ func TestTokenCreatedOnce(t *testing.T) {
 	if first.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("page with the secret is cacheable")
 	}
-	if n := len(auth.NewTokens(e.srv.Store.DB()).ListFor("alice")); n != 1 {
+	if n := len(e.tokensOf(t, "alice")); n != 1 {
 		t.Fatalf("tokens after create and reload: %d", n)
 	}
 	tokens := auth.NewTokens(e.srv.Store.DB())
@@ -167,13 +167,14 @@ func TestTokenCreatedOnce(t *testing.T) {
 		}
 	}
 	// revoke: own tokens only
-	if rec := e.do(t, "bob", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", url.Values{}, nil); rec.Code != http.StatusNotFound {
+	form = url.Values{"ending": {info.Last4}}
+	if rec := e.do(t, "bob", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", form, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("revoke someone else's: %d", rec.Code)
 	}
-	if rec := e.do(t, "alice", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", url.Values{}, nil); rec.Code != http.StatusSeeOther {
+	if rec := e.do(t, "alice", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", form, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("revoke: %d", rec.Code)
 	}
-	if l := tokens.ListFor("alice"); len(l) != 1 {
+	if l := e.tokensOf(t, "alice"); len(l) != 1 {
 		t.Fatalf("tokens left %d", len(l))
 	}
 }
@@ -212,6 +213,63 @@ func TestGitTokenReadsOnly(t *testing.T) {
 	}
 }
 
+// A token's name has 64 characters at most, whatever their size in bytes.
+func TestTokenNameLength(t *testing.T) {
+	e := setup(t)
+	for n, code := range map[int]int{64: http.StatusSeeOther, 65: http.StatusBadRequest} {
+		name := strings.Repeat("ä", n)
+		f := url.Values{"name": {name}, "kind": {"mcp"}, "access": {"read"}, "engs": {"all"}, "expires": {"30"}, "password": {"pw"}}
+		rec := e.do(t, "alice", "POST", "/settings/tokens/new", f, nil)
+		if says := strings.Contains(rec.Body.String(), "Name: at most 64 characters"); rec.Code != code || says != (n > 64) {
+			t.Errorf("%d characters: %d", n, rec.Code)
+		}
+	}
+	if l := e.tokensOf(t, "alice"); len(l) != 1 || l[0].Name != strings.Repeat("ä", 64) {
+		t.Errorf("tokens %+v", l)
+	}
+}
+
+// A ticked engagement or action counts: with All, or with Read only, no token is
+// made of the form. The page keeps the two together: a tick picks Selected, and
+// picking the other choice takes the ticks away.
+func TestTokenTicksNeedSelected(t *testing.T) {
+	e := setup(t)
+	e.bot(t)
+	if err := e.srv.Store.DB().AddMembers("acme", "bot"); err != nil {
+		t.Fatal(err)
+	}
+	for user, path := range map[string]string{"alice": "/settings/tokens/new", "dora": botToken} {
+		form := func(access, engs string) url.Values {
+			return url.Values{"name": {"x"}, "kind": {"mcp"}, "access": {access}, "engs": {engs}, "expires": {"30"}, "password": {"pw"}}
+		}
+		engs, actions := form("read", "all"), form("read", "all")
+		engs.Set("eng", "acme")
+		actions.Set("action", "comment")
+		for msg, f := range map[string]url.Values{"Engagements are ticked: pick Selected": engs, "Actions are ticked: pick Selected actions": actions} {
+			rec := e.do(t, user, "POST", path, f, nil)
+			b := rec.Body.String()
+			if rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="error" title="`+msg+`">`+msg+`</p>`) {
+				t.Errorf("%s: %d, no %q", path, rec.Code, msg)
+			}
+			for name := range f {
+				if v := f.Get(name); (name == "eng" || name == "action") && !strings.Contains(b, `name="`+name+`" value="`+v+`" checked`) {
+					t.Errorf("%s: the tick of %s is gone", path, v)
+				}
+			}
+		}
+		if l, err := e.srv.Store.DB().Tokens(); err != nil || len(l) != 0 {
+			t.Errorf("%s: %+v %v", path, l, err)
+		}
+	}
+	wantAll(t, "app.js", script(t, "app.js"),
+		`var form = f.closest('form[action$="/tokens/new"]');`,
+		`if (f.name === 'eng' && f.checked) pick('engs', 'selected');`,
+		`if (f.name === 'action' && f.checked) pick('access', 'actions');`,
+		`if (f.name === 'engs' && f.value === 'all') untick('eng');`,
+		`if (f.name === 'access' && f.value === 'read') untick('action');`,
+		`document.addEventListener('change', function (evt) { yarsTokenTick(evt.target); });`)
+}
+
 // The New token form asks for the account's password: a session alone (a
 // stolen one) makes no token. With the password the token is made and works,
 // and it keeps working after the password changes.
@@ -235,7 +293,7 @@ func TestTokenNeedsPassword(t *testing.T) {
 		if rec.Code != http.StatusBadRequest || !strings.Contains(body, `<p class="error" title="Password is wrong">Password is wrong</p>`) {
 			t.Fatalf("%s: %d\n%s", name, rec.Code, body)
 		}
-		if secretRe.MatchString(body) || strings.Contains(body, "not-the-password") || len(tokens.ListFor("alice")) != 0 {
+		if secretRe.MatchString(body) || strings.Contains(body, "not-the-password") || len(e.tokensOf(t, "alice")) != 0 {
 			t.Fatalf("%s: a token was made, or the password is back in the form", name)
 		}
 		// the other choices are kept
@@ -258,7 +316,7 @@ func TestTokenNeedsPassword(t *testing.T) {
 	// the right password: one token, and it works
 	rec := e.do(t, "alice", "POST", "/settings/tokens/new", form("pw"), nil)
 	tok := secretRe.FindString(e.follow(t, "alice", rec))
-	if u, info, ok := tokens.Verify(tok, db.TokenMCP); !ok || u.Username != "alice" || info.Name != "laptop" || len(tokens.ListFor("alice")) != 1 {
+	if u, info, ok := tokens.Verify(tok, db.TokenMCP); !ok || u.Username != "alice" || info.Name != "laptop" || len(e.tokensOf(t, "alice")) != 1 {
 		t.Fatalf("token with the password: %v %+v", ok, info)
 	}
 	// Q2: the token stays after a password change
@@ -288,7 +346,7 @@ func TestTokenPasswordCountsAttempts(t *testing.T) {
 	if _, ok := e.srv.Auth.Check("alice", "pw"); ok {
 		t.Fatal("five wrong passwords on the token form did not count as login attempts")
 	}
-	if n := len(auth.NewTokens(e.srv.Store.DB()).ListFor("alice")); n != 0 {
+	if n := len(e.tokensOf(t, "alice")); n != 0 {
 		t.Fatalf("%d tokens", n)
 	}
 }

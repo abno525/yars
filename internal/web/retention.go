@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -60,13 +61,14 @@ func (s *Server) daily(d *db.DB) {
 	p, err := s.prune(d)
 	// each deletion has an audit line and a log line of its own
 	engs := s.Store.DeleteDue(time.Now(), stopping)
+	gone := []any{"audit", p.Audit, "check_runs", p.CheckRuns, "sessions", p.Sessions,
+		"ai_calls", p.AIUsage, "rule_results", p.RuleResults, "webhook_deliveries", p.Deliveries, "notifications", p.Notifications,
+		"engagements", engs, "ms", time.Since(start).Milliseconds()}
 	switch {
 	case err == nil:
-		s.log().Info("retention: the daily prune finished", "audit", p.Audit, "check_runs", p.CheckRuns, "sessions", p.Sessions,
-			"ai_calls", p.AIUsage, "rule_results", p.RuleResults, "webhook_deliveries", p.Deliveries, "notifications", p.Notifications,
-			"engagements", engs, "ms", time.Since(start).Milliseconds())
+		s.log().Info("retention: the daily prune finished", gone...)
 	case !stopping():
-		s.log().Error("retention: the daily prune failed", "err", err)
+		s.log().Error("retention: the daily prune failed", append(gone, "err", err)...)
 	}
 	if s.Notifier != nil && !stopping() {
 		start = time.Now()
@@ -80,16 +82,13 @@ func (s *Server) daily(d *db.DB) {
 }
 
 // prune deletes what the retention settings no longer keep; a run that
-// deleted anything is audited by yars.
+// deleted anything is audited by yars, also one that failed after it.
 func (s *Server) prune(d *db.DB) (db.Pruned, error) {
 	r, err := d.Retention()
 	if err != nil {
 		return db.Pruned{}, err
 	}
 	p, err := d.Prune(time.Now(), r)
-	if err != nil {
-		return p, err
-	}
 	if p.Audit+p.CheckRuns+p.Sessions+p.AIUsage+p.RuleResults+p.Deliveries+p.Notifications > 0 {
 		detail := fmt.Sprintf("audit %d · check runs %d · sessions %d", p.Audit, p.CheckRuns, p.Sessions)
 		if p.AIUsage > 0 {
@@ -104,7 +103,10 @@ func (s *Server) prune(d *db.DB) (db.Pruned, error) {
 		if p.Notifications > 0 {
 			detail += fmt.Sprintf(" · notifications %d", p.Notifications)
 		}
-		err = d.Audit("yars", "retention.prune", "", detail)
+		if err != nil {
+			detail += " · not finished"
+		}
+		err = errors.Join(err, d.Audit("yars", "retention.prune", "", detail))
 	}
 	return p, err
 }

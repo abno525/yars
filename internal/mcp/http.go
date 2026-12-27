@@ -82,19 +82,24 @@ func bearer(h string) (string, bool) {
 }
 
 // caller is the active account and the MCP token r comes with. ok is false once
-// w has the refusal of a request without one.
-func caller(w http.ResponseWriter, r *http.Request, tokens *auth.Tokens) (u config.User, info db.TokenInfo, ok bool) {
+// w has the refusal of a request without one, or the server's failure to look
+// it up.
+func (s *Server) caller(w http.ResponseWriter, r *http.Request, tokens *auth.Tokens) (u config.User, info db.TokenInfo, ok bool) {
 	err := auth.ErrRefused
 	if tok, has := bearer(r.Header.Get("Authorization")); has {
 		u, info, err = tokens.Lookup(strings.TrimSpace(tok), db.TokenMCP)
 	}
-	if errors.Is(err, auth.ErrMustChange) {
+	switch {
+	case errors.Is(err, auth.ErrMustChange):
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return u, info, false
-	}
-	if err != nil {
+	case errors.Is(err, auth.ErrRefused):
 		w.Header().Set("WWW-Authenticate", `Bearer realm="yars"`)
 		http.Error(w, "a valid YARS MCP token is required", http.StatusUnauthorized)
+		return u, info, false
+	case err != nil:
+		s.log().Error("mcp: a token is not looked up", "req", logs.ReqID(r.Context()), "err", err)
+		http.Error(w, internalError, http.StatusInternalServerError)
 		return u, info, false
 	}
 	// who asks, on the request's log line: the account and the token's ID
@@ -115,7 +120,7 @@ const exportFiles = "/mcp/export/"
 // export asks. Only the account that made the export gets its file.
 func (s *Server) FileHandler(tokens *auth.Tokens) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u, info, ok := caller(w, r, tokens)
+		u, info, ok := s.caller(w, r, tokens)
 		if !ok {
 			return
 		}
@@ -143,7 +148,7 @@ func (s *Server) HTTPHandler(tokens *auth.Tokens) http.Handler {
 			http.Error(w, "use POST", http.StatusMethodNotAllowed)
 			return
 		}
-		user, info, ok := caller(w, r, tokens)
+		user, info, ok := s.caller(w, r, tokens)
 		if !ok {
 			return
 		}

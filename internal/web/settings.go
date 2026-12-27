@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
@@ -41,6 +42,7 @@ type settingsView struct {
 type tokenRow struct {
 	ID                                   int64
 	User, Name, Kind, Can, Where, Ending string
+	Last4                                string // Ending as its Revoke sends it
 	// the day it ends and the minute it was last used ("never" for none),
 	// the day it was made (timeEl)
 	Expires, LastUsed, Created template.HTML
@@ -173,7 +175,7 @@ func (s *Server) secrets() (*secret.Box, error) {
 // tokenRowOf describes a stored token for a list (simple: the simple
 // workflow names approve complete).
 func tokenRowOf(t db.TokenInfo, now time.Time, simple bool) tokenRow {
-	r := tokenRow{ID: t.ID, User: t.User, Name: t.Name, Kind: strings.ToUpper(t.Kind), Ending: "…" + t.Last4,
+	r := tokenRow{ID: t.ID, User: t.User, Name: t.Name, Kind: strings.ToUpper(t.Kind), Ending: "…" + t.Last4, Last4: t.Last4,
 		Expires: "never", LastUsed: "never", Created: day(t.Created), Can: tokenCan(t, simple)}
 	if t.Kind == db.TokenGit {
 		r.Kind = "Git"
@@ -215,7 +217,11 @@ func (s *Server) settingsBase(r *http.Request) (*page, error) {
 		return nil, err
 	}
 	now := time.Now()
-	for _, t := range s.Tokens.ListFor(u.Username) {
+	tokens, err := s.Tokens.ListFor(u.Username)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tokens {
 		p.Settings.Tokens = append(p.Settings.Tokens, tokenRowOf(t, now, s.flow().Simple))
 	}
 	conns, err := d.Connections(u.Username)
@@ -332,8 +338,11 @@ func (s *Server) settingsAccount(w http.ResponseWriter, r *http.Request) {
 func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	msg := ""
-	if !s.Auth.Confirm(u.Username, r.FormValue("current")) {
-		msg = "Current password is wrong"
+	if err := s.Auth.Confirm(r, r.FormValue("current")); err != nil {
+		var ok bool
+		if msg, ok = s.notConfirmed(w, r, err, "Current password is wrong"); !ok {
+			return
+		}
 	} else {
 		msg = passwordProblem(r.FormValue("new"), r.FormValue("repeat"))
 	}
@@ -347,7 +356,12 @@ func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// every session of the account ends; this browser signs in again
-	if err := s.Store.SetOwnPassword(hash, u); err != nil {
+	err = s.Store.SetOwnPassword(hash, u)
+	if errors.Is(err, db.ErrAccountChanged) { // reset meanwhile
+		s.settingsError(w, r, func(v *settingsView) { v.PasswordErr = "Current password is wrong" })
+		return
+	}
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -490,10 +504,12 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose confi
 	switch {
 	case f.Name == "":
 		f.Error = "Name is required"
-	case len(f.Name) > 64:
-		f.Error = "Name: at most 64 characters"
+	case utf8.RuneCountInString(f.Name) > db.MaxTokenName:
+		f.Error = "Name: at most " + strconv.Itoa(db.MaxTokenName) + " characters"
 	case f.Kind != db.TokenMCP && f.Kind != db.TokenGit:
 		f.Error = "Use for: MCP or Git"
+	case f.Access == "read" && f.Kind != db.TokenGit && len(picked) > 0: // what is ticked was meant
+		f.Error = "Actions are ticked: pick Selected actions"
 	case f.Access == "read":
 		spec.Scopes = []string{db.ScopeRead}
 	case f.Access == "actions" && len(picked) > 0:
@@ -504,6 +520,9 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose confi
 	if f.Error == "" {
 		switch f.Engs {
 		case "all":
+			if len(r.Form["eng"]) > 0 {
+				f.Error = "Engagements are ticked: pick Selected"
+			}
 		case "selected":
 			for _, e := range r.Form["eng"] {
 				if !slices.ContainsFunc(engs, func(x store.Engagement) bool { return x.ID == e }) {
@@ -539,8 +558,11 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose confi
 	if f.Error == "" {
 		if pw := r.PostFormValue("password"); pw == "" {
 			f.Error = "Password is wrong"
-		} else if !s.Auth.Confirm(p.User.Username, pw) {
-			f.Error = "Password is wrong"
+		} else if err := s.Auth.Confirm(r, pw); err != nil {
+			var ok bool
+			if f.Error, ok = s.notConfirmed(w, r, err, "Password is wrong"); !ok {
+				return
+			}
 		}
 	}
 	if f.Error != "" {
@@ -565,17 +587,7 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose confi
 }
 
 func (s *Server) tokenRevoke(w http.ResponseWriter, r *http.Request) {
-	u := auth.UserFrom(r.Context())
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	if err := s.Tokens.RevokeID(u.Username, id, u.Username); err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	s.revokeToken(w, r, auth.UserFrom(r.Context()).Username, "/settings")
 }
 
 // connKeys are the service hosts a personal key can be kept for: those of

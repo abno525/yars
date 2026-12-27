@@ -286,6 +286,43 @@ func TestArchiveBarDate(t *testing.T) {
 	}
 }
 
+// A prune that fails after it deleted something says what is gone, in Activity,
+// on the panel and in the log.
+func TestPruneCutOffIsAudited(t *testing.T) {
+	e := setup(t)
+	e.firstDaily(t)
+	d := e.srv.Store.DB()
+	if err := d.SetRetention(db.Retention{AuditDays: 30, CheckRunDays: 90, SessionDays: 14}); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if _, err := d.Exec("INSERT INTO audit(ts, actor, action, target, detail) VALUES (?, 'dora', 'old', '', '')", time.Now().AddDate(0, 0, -40).UTC().Format(time.RFC3339)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.PutRuleResult("k", "ai", "{}")
+	d.Exec("UPDATE rule_cache SET created = 1")
+	if _, err := d.Exec("CREATE TRIGGER broken BEFORE DELETE ON rule_cache BEGIN SELECT RAISE(ABORT, 'broken page'); END"); err != nil {
+		t.Fatal(err)
+	}
+	e.srv.daily(d)
+	const want = "audit 3 · check runs 0 · sessions 0 · not finished"
+	if l := e.auditOf(t, "retention.prune"); len(l) != 1 || l[0].Actor != "yars" || l[0].Detail != want {
+		t.Errorf("audit %+v", l)
+	}
+	if p := between(e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String(), `id="retention"`, "</form>"); !strings.Contains(p, want) {
+		t.Errorf("the panel:\n%s", p)
+	}
+	if l := e.log.With("retention: the daily prune failed"); len(l) != 1 || l[0].Str("audit") != "3" || !strings.Contains(l[0].Str("err"), "broken page") {
+		t.Errorf("the log:\n%s", e.log.Text())
+	}
+	// one that deleted nothing before it failed has no row
+	e.srv.daily(d)
+	if l := e.auditOf(t, "retention.prune"); len(l) != 1 {
+		t.Errorf("audit after a run without a deletion: %+v", l)
+	}
+}
+
 // D24: a prune that deleted something is audited by yars, and the panel
 // shows the last one.
 func TestRetentionPruneAudited(t *testing.T) {

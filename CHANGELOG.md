@@ -32,6 +32,10 @@ What changed for people who run or use YARS. Newest first.
   - The `target` of a check result is under `untrusted` when YARS does not name the place, such as a heading written by hand or a script's own word. `dismiss_check` and `restore_check` take it as it is.
   - Why a check run failed is `untrusted.error` in `get_check_results`, not `error`, and `lint_finding` with `all: true` has it there too.
 - A notification mail looks at its account again right before it goes. An account that is disabled, deleted or without an address gets none, a notice of an engagement it no longer sees is left out, and the mail goes to the address the account has then. The log has a line `notification email left out` ([docs/config.md](docs/config.md)).
+- The username of a new account has 64 characters at most: on the setup page, with Add user on **Admin › Users** and with `yars useradd`. An account with a longer name keeps it and logs in as before.
+- The row of a lockout in **Admin › Activity** has the person `(anonymous)` and the name that was typed as its target, cut at 64 characters, as the row of a failed login has. The Person filter lists no typed names. The log cuts the name too ([docs/deploy.md](docs/deploy.md#failed-logins)).
+- A wrong password or code in **Settings**, or for the token of an MCP account, has a row in **Admin › Activity** and a line in the log: `wrong password of a signed-in account` or `wrong code of a signed-in account`. The fail2ban filter of the guide does not count these lines. While the account is locked out, Settings says when to try again.
+- When the database cannot be read or written, a login, a page, Log out, git and MCP answer with an internal error, and the log has the cause. This does not count as a failed login, and nobody is logged out by it. `yars token list` ends with the error ([docs/deploy.md](docs/deploy.md#failed-logins)).
 
 ### Fixed
 
@@ -62,6 +66,13 @@ What changed for people who run or use YARS. Newest first.
 - `lint_finding` with `all: true` says with `stale` when the finding or the rules changed since the check run began.
 - A notification mail with a long paragraph had a line longer than mail servers must take, and one with letters beyond ASCII did not name its encoding. Mails are sent as quoted-printable, and a long subject stands on several lines.
 - Over MCP, `transition` now says that it can send text outside YARS (`openWorldHint`): while Require Check is off, Approve and Complete run the AI rules, which send the finding to the AI provider. An assistant's program may ask you before such a call ([docs/mcp.md](docs/mcp.md)).
+- A password that an admin sets, on the website or with `yars passwd`, stands when the account changes its own password, makes new recovery codes or turns two-factor login off at the same moment.
+- Each lockout has one row in **Admin › Activity** and one `login locked` line in the log, also when several logins fail at once.
+- Revoke on **Admin › Activity**, on **Admin › Tokens** and in **Settings** ends the session or the token that the page shows. For one that is gone the answer is Not found, and nothing else ends. The row in **Admin › Activity** names whose it was.
+- **New token**: ticking an engagement or an action picks Selected, and picking All or Read only takes the ticks away. The server refuses a form that has both. The same holds for the token of an MCP account.
+- The name of a token has 64 characters at most, counted as characters: a name with umlauts was refused earlier than that. `yars token add --name` has the limit too.
+- A daily prune that fails half way has its row in **Admin › Activity**, with what it deleted and `not finished`, and the counts in the log.
+- A database change that crashes is rolled back, and the next one does not wait for it.
 
 ## 1.3.0 (2026-12-26)
 

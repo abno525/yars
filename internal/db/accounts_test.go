@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -264,11 +265,14 @@ func TestScopedTokens(t *testing.T) {
 	}
 	// revoke one by id; another user can't revoke it
 	d.AddUser(config.User{Username: "eve", Role: "pentester"})
-	if err := d.RevokeToken(id, "eve"); err == nil {
-		t.Fatal("eve revoked bob's token")
+	if _, err := d.RevokeToken(id, "eve", ""); !errors.Is(err, ErrNoToken) {
+		t.Fatalf("eve revoked bob's token: %v", err)
 	}
-	if err := d.RevokeToken(id, "bob"); err != nil {
-		t.Fatal(err)
+	if _, err := d.RevokeToken(id, "bob", "none"); !errors.Is(err, ErrNoToken) {
+		t.Fatalf("revoked a token with another ending: %v", err)
+	}
+	if user, err := d.RevokeToken(id, "bob", ti.Last4); user != "bob" || err != nil {
+		t.Fatalf("revoked %q's, %v", user, err)
 	}
 	if _, ok, _ := d.TokenByHash("h1"); ok {
 		t.Fatal("revoked token found")
@@ -276,8 +280,8 @@ func TestScopedTokens(t *testing.T) {
 	if _, ok, _ := d.TokenByHash("h3"); !ok {
 		t.Fatal("revoking one token dropped another")
 	}
-	if err := d.RevokeToken(full.ID, ""); err != nil { // an admin revokes any
-		t.Fatal(err)
+	if user, err := d.RevokeToken(full.ID, "", ""); user != "bob" || err != nil { // an admin revokes any
+		t.Fatalf("revoked %q's, %v", user, err)
 	}
 }
 

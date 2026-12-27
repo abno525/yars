@@ -300,19 +300,19 @@ func (tx *Tx) lines(ls []Line) error {
 const FailedLoginActor = "(anonymous)"
 
 // The actions AuditLoginFail records: a wrong name or password, and a wrong
-// code after a right password (somebody has the password).
+// code after a right password (somebody has the password). LoginLocked is the
+// lockout that follows several of them; its names are cut as theirs are.
 const (
 	LoginFail     = "login.fail"
 	LoginCodeFail = "login.code.fail"
+	LoginLocked   = "login.lockout"
 )
 
 // AuditLoginFail records a failed login (action) for the typed name: repeats
 // within the hour update one row with a count ("3 attempts"), so failures
 // can't grow the log without bound.
 func (d *DB) AuditLoginFail(action, name string) error {
-	if len(name) > 64 { // typed by anyone: keep the log small
-		name = name[:64]
-	}
+	name = config.CutName(name) // typed by anyone: keep the log small
 	return d.Tx(func(tx *Tx) error {
 		now := d.now()
 		n := 1

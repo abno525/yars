@@ -719,6 +719,9 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `the retest results of an engagement are not written into its files`, `start: the stored retest results are not written into the findings' files` | the engagement, or the list of them, could not be read: the reason (`error`). The next start tries again |
 | `the engagement is reopened, but its retest results are not written into its files` | the engagement and the reason (`error`). It is open and shows its results; the next start tries again |
 | `a change is not in the audit log` | a change, a login or a download went through, but Admin › Activity does not have it: the action, the user and the reason (`error`). A command prints it instead |
+| `a failed login is not in the audit log` | the failed login has its own line, but Admin › Activity does not have it: the action and the reason (`error`) |
+| `git: a login is not checked`, `mcp: a token is not looked up` | the database could not be read or written, so a request of git or of an MCP client got an internal error: the reason (`error`) |
+| `an account is not read`, `the accounts are not read`, `a lockout is not read` | the database could not be read: the reason (`error`). A list of people is empty meanwhile |
 | `the retest results written into the files are not in the audit log` | the results are in the files, but Admin › Activity does not have it: the engagement and the reason (`error`) |
 | `git: the version does not read; the start goes on (YARS needs git 2.30 or later)` | `git version` printed no version YARS reads, so the start could not check it (`warn`) |
 | `git: a request body stalled and was cut off` | a clone or a pull sent nothing for two minutes and got `408`: the engagement, the user and the bytes read (`warn`) |
@@ -775,6 +778,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `restore: an uploaded backup is refused` | a restore upload was refused (`warn`) |
 | `restore: an uploaded backup is not restored` | the server could not write or read its files, for example on a full disk: the user, the folder and the reason (`error`). The backup can be good: put the folder right and try again |
 | `retention: the daily prune finished` | the daily prune, with what it deleted |
+| `retention: the daily prune failed` | the database failed: what was deleted until then, and the reason (`error`). When something was, Admin › Activity has a row `retention.prune` that ends with `not finished`. The next daily run goes on |
 | `tracker: the statuses were read` | the status of the sent Jira issues, every 15 minutes: how many were read, how many are new, and the time |
 | `tracker: the server's key was refused` | Jira answered 401, or 403 with a web page or for the login: the destination and the code (`warn`). Look at the key in `token_env` |
 | `tracker: a status was not read` | Jira did not answer, or not with a status: the destination, the code (0 without an HTTP error) and then the reason (`warn`). With 403 the key may not read at least one of the issues. With 429 YARS waits as long as Jira says |
@@ -795,6 +799,17 @@ time=2026-11-26T14:00:03.000Z level=WARN msg="login failed" user=alice remote=12
 time=2026-11-26T14:00:03.000Z level=WARN msg="git login failed" user=alice remote=127.0.0.1:53418 forwarded_for=203.0.113.9 req=0d5f9a21
 time=2026-11-26T14:00:03.000Z level=WARN msg="login locked" user=alice until=2026-11-26T14:15:00Z
 ```
+
+A wrong password or code that somebody who is logged in types in Settings, or for the token of an MCP account, counts towards the lockout too. Its line has other words, and the filters below do not match it:
+
+```
+time=2026-11-26T14:00:03.000Z level=WARN msg="wrong password of a signed-in account" user=alice remote=127.0.0.1:53412 forwarded_for=203.0.113.9 req=7c1e0b3a
+time=2026-11-26T14:00:03.000Z level=WARN msg="wrong code of a signed-in account" user=alice remote=127.0.0.1:53412 forwarded_for=203.0.113.9 req=0d5f9a21
+```
+
+Admin › Activity has those typed on the website, Settings included, as `login.fail` (a wrong password) and `login.code.fail` (a wrong code), and every lockout as `login.lockout`. A failed login over git is in the log only. The name typed is the row's target, cut at 64 characters; the person is `(anonymous)`.
+
+A login that the database cannot check, for example on a full disk, is no failed login: the answer is an internal error, and the log has the cause.
 
 `remote` is the address that connected: behind a proxy, the proxy's. `forwarded_for` is the `X-Forwarded-For` header, written only when the server runs with `--https` or a certificate. A client can send that header too: trust it only when your proxy sets it, as the nginx example does. `user` is what was typed, cut at 64 characters; a name with a space or a quote is in quotes.
 

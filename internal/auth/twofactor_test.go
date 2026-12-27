@@ -1,6 +1,9 @@
 package auth
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +22,30 @@ type factor struct {
 	secret   string
 	recovery []string
 	at       time.Time
+}
+
+// Start, Finish and Waiting are Auth's with a yes or no; no is ErrRefused, on a
+// database that works.
+func (f *factor) Start(username, pw string) (token, pending string, ok bool) {
+	token, pending, err := f.Auth.Start(username, pw)
+	return token, pending, yes(err)
+}
+
+func (f *factor) Finish(pending, code string) (token, username string, ok bool) {
+	token, username, err := f.Auth.Finish(pending, code)
+	return token, username, yes(err)
+}
+
+func (f *factor) Waiting(pending string) (string, bool) {
+	name, err := f.Auth.Waiting(pending)
+	return name, yes(err)
+}
+
+func yes(err error) bool {
+	if err != nil && err != ErrRefused {
+		panic(err)
+	}
+	return err == nil
 }
 
 func newBox(t *testing.T, b byte) func() (*secret.Box, error) {
@@ -46,6 +73,12 @@ func newFactor(t *testing.T) *factor {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// by is a request that name is signed in on.
+func by(name string) *http.Request {
+	r := httptest.NewRequest("POST", "/settings", nil)
+	return r.WithContext(context.WithValue(r.Context(), ctxKey{}, config.User{Username: name}))
 }
 
 // code is what the app shows now, or n steps away.
@@ -131,7 +164,8 @@ func TestStartAndFinish(t *testing.T) {
 		t.Errorf("audit %q", got)
 	}
 	// without a second factor the first step is all
-	if _, err := f.TurnOff("alice", tok); err != nil {
+	u, _ := f.Lookup("alice")
+	if _, err := f.TurnOff(u, tok); err != nil {
 		t.Fatal(err)
 	}
 	if f.sessions(t) != 1 {
@@ -174,8 +208,8 @@ func TestRightPasswordNeverClearsCount(t *testing.T) {
 	if _, err := f.CheckErr("alice", "secret"); err != ErrTwoFactor {
 		t.Errorf("git with the password: %v", err)
 	}
-	if !f.Confirm("alice", "secret") {
-		t.Error("the own password is not confirmed")
+	if err := f.Confirm(by("alice"), "secret"); err != nil {
+		t.Errorf("the own password is not confirmed: %v", err)
 	}
 	if _, locked := f.LockedUntil("alice"); locked {
 		t.Fatal("locked too early")
@@ -362,11 +396,12 @@ func TestUnreadableSecretRecoveryWorks(t *testing.T) {
 		t.Error("a recovery code was good twice")
 	}
 	// new ones replace all the old ones
-	codes, err := f.NewCodes("alice")
+	u, _ := f.Lookup("alice")
+	codes, err := f.NewCodes(u)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Code("alice", f.recovery[4]) || !f.Code("alice", codes[0]) {
+	if f.Code("alice", f.recovery[4]) != ErrRefused || f.Code("alice", codes[0]) != nil {
 		t.Error("the old codes work, or the new ones do not")
 	}
 }
@@ -387,8 +422,8 @@ func TestLoginRefusesWithTwoFactor(t *testing.T) {
 	if _, err := f.CheckErr("alice", "temporary1"); err != ErrMustChange {
 		t.Errorf("a temporary password: %v", err)
 	}
-	if f.Confirm("alice", "temporary1") {
-		t.Error("a temporary password is confirmed")
+	if err := f.Confirm(by("alice"), "temporary1"); err != ErrMustChange {
+		t.Errorf("a temporary password is confirmed: %v", err)
 	}
 }
 
@@ -396,10 +431,11 @@ func TestLoginRefusesWithTwoFactor(t *testing.T) {
 // it.
 func TestLoginBegunBefore(t *testing.T) {
 	f := newFactor(t)
-	if _, err := f.TurnOff("alice", ""); err != nil {
+	u, _ := f.Lookup("alice")
+	if _, err := f.TurnOff(u, ""); err != nil {
 		t.Fatal(err)
 	}
-	u, _ := f.Lookup("alice")
+	u, _ = f.Lookup("alice")
 	if _, err := f.TurnOn(u, f.secret, 0, ""); err != nil {
 		t.Fatal(err)
 	}

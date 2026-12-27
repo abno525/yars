@@ -192,7 +192,12 @@ func (s *Server) docsPage(w http.ResponseWriter, r *http.Request) {
 			v.Actions = append(v.Actions, actionTools{Action: a, Label: label, Tools: byAction[a]})
 		}
 		if s.Tokens != nil {
-			for _, t := range s.Tokens.ListFor(p.User.Username) {
+			tokens, err := s.Tokens.ListFor(p.User.Username)
+			if err != nil {
+				s.fail(w, err)
+				return
+			}
+			for _, t := range tokens {
 				if t.Kind == db.TokenMCP {
 					v.Tokens++
 				}

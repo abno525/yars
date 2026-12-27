@@ -106,12 +106,12 @@ func (s *Server) userFactorReset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	actor := auth.UserFrom(r.Context()).Username
-	if u.Username == actor {
+	actor := auth.UserFrom(r.Context())
+	if u.Username == actor.Username {
 		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "Your own: in Settings"})
 		return
 	}
-	if _, err := s.Auth.TurnOff(u.Username, "", db.Line{Actor: actor, Action: "user.2fa", Target: u.Username, Detail: "reset"}); err != nil {
+	if err := s.Store.ResetAccountTwoFactor(u.Username, actor); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -137,8 +137,12 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, v
 		if err != nil {
 			return err
 		}
+		tokens, err := s.Tokens.List()
+		if err != nil {
+			return err
+		}
 		count := map[string]int{}
-		for _, t := range s.Tokens.List() {
+		for _, t := range tokens {
 			count[t.User]++
 		}
 		locks, err := s.Store.DB().Lockouts()
@@ -206,6 +210,8 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !store.ValidID(name):
 		v.Error = "Username: letters, digits, dot, dash, underscore"
+	case config.LongName(name):
+		v.Error = longUsername
 	case !config.ValidRole(role):
 		v.Error = "Role: " + strings.Join(config.Roles, ", ")
 	case emailProblem(email) != "":

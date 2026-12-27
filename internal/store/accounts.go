@@ -84,6 +84,16 @@ func (s *Store) ResetAccountPassword(name, hash string, actor config.User) error
 	return s.db.ResetPassword(name, hash, db.Line{Actor: actor.Username, Action: "user.password", Target: name, Detail: "reset"})
 }
 
+// ResetAccountTwoFactor turns the second factor of name off and ends its
+// sessions, whatever password it has.
+func (s *Store) ResetAccountTwoFactor(name string, actor config.User) error {
+	if err := s.mayAccounts(actor); err != nil {
+		return err
+	}
+	_, err := s.db.DropTwoFactor(name, "", db.Line{Actor: actor.Username, Action: "user.2fa", Target: name, Detail: "reset"})
+	return err
+}
+
 // UnlockAccount ends the login lockout of name.
 func (s *Store) UnlockAccount(name string, actor config.User) error {
 	if err := s.mayAccounts(actor); err != nil {
@@ -102,7 +112,9 @@ func (s *Store) SetOwnEmail(email string, actor config.User) error {
 }
 
 // SetOwnPassword stores the password actor chose (its hash) and ends every
-// session of the account. The caller has checked the old one.
+// session of the account. The caller has checked the old one; actor is the
+// account as it was before that, and one that got another password since keeps
+// it (db.ErrAccountChanged).
 func (s *Store) SetOwnPassword(hash string, actor config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -111,5 +123,5 @@ func (s *Store) SetOwnPassword(hash string, actor config.User) error {
 	if actor.MustChange {
 		detail = "first login"
 	}
-	return s.db.ChangePassword(actor.Username, hash, db.Line{Actor: actor.Username, Action: "user.password", Target: actor.Username, Detail: detail})
+	return s.db.ChangePassword(actor, hash, db.Line{Actor: actor.Username, Action: "user.password", Target: actor.Username, Detail: detail})
 }

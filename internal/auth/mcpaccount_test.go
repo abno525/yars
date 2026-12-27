@@ -33,8 +33,8 @@ func TestMCPAccountTokensOnly(t *testing.T) {
 		if _, err := a.CheckErr("bot", pw); err != ErrRefused {
 			t.Errorf("git with %q: %v", pw, err)
 		}
-		if a.Confirm("bot", pw) || a.Verify("bot", pw) {
-			t.Errorf("%q confirms", pw)
+		if err := a.Confirm(by("bot"), pw); err != ErrRefused || a.Verify("bot", pw) {
+			t.Errorf("%q confirms: %v", pw, err)
 		}
 	}
 	if _, locked := a.LockedUntil("bot"); !locked {
@@ -82,8 +82,8 @@ func TestTokenForAnother(t *testing.T) {
 		if errors.Is(err, ErrNotOwn) != c.refused || !c.refused && err != nil {
 			t.Errorf("%s makes one for %s: %v", c.actor, c.user, err)
 		}
-		if n := len(tk.ListFor(c.user)); (n == 0) != c.refused {
-			t.Errorf("%s for %s: %d tokens", c.actor, c.user, n)
+		if l, err := tk.ListFor(c.user); err != nil || (len(l) == 0) != c.refused {
+			t.Errorf("%s for %s: %d tokens, %v", c.actor, c.user, len(l), err)
 		}
 	}
 }

@@ -37,7 +37,7 @@ func TestMCPAccount(t *testing.T) {
 	for what, err := range map[string]error{
 		"SetPassword":    d.SetPassword("bot", "h"),
 		"ResetPassword":  d.ResetPassword("bot", "h"),
-		"ChangePassword": d.ChangePassword("bot", "h"),
+		"ChangePassword": d.ChangePassword(bot, "h"),
 		"SetAdmin":       d.SetAdmin("bot", true),
 	} {
 		if !errors.Is(err, ErrMCPAccount) {

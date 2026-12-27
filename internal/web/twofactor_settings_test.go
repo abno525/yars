@@ -214,7 +214,7 @@ func TestTwoFactorSetUpWhenOn(t *testing.T) {
 	if b := e.do(t, "alice", "GET", "/settings", nil, nil).Body.String(); recoveryRe.MatchString(b) {
 		t.Error("new recovery codes are shown")
 	}
-	if e.srv.Auth.Code("alice", e.code(t, newSec)) || !e.srv.Auth.Code("alice", e.code(t, sec)) {
+	if e.srv.Auth.Code("alice", e.code(t, newSec)) == nil || e.srv.Auth.Code("alice", e.code(t, sec)) != nil {
 		t.Error("the key was replaced")
 	}
 	// a request that passed the first question is refused by the store
@@ -249,6 +249,79 @@ func TestTwoFactorSetUpDuringReset(t *testing.T) {
 	if resets != 1 || e.hasFactor(t, "alice") || len(e.factorAudit(t)) != 0 {
 		t.Errorf("%d resets, on: %v, audit %q", resets, e.hasFactor(t, "alice"), e.factorAudit(t))
 	}
+}
+
+// The same holds for every change an account makes to its own login: a reset that
+// lands once the password was checked stands, the change is refused, and the
+// browser is signed out.
+func TestOwnChangeDuringReset(t *testing.T) {
+	const reset = "UPDATE users SET password_hash = 'temporary', must_change = 1 WHERE username = 'alice'; DELETE FROM sessions WHERE username = 'alice';"
+	for name, c := range map[string]struct {
+		path, msg string
+		form      func(code string) []string
+	}{
+		"password": {"/settings/password", "Current password is wrong", func(string) []string {
+			return []string{"current", "pw", "new", "a-new-password", "repeat", "a-new-password"}
+		}},
+		"recovery codes": {"/settings/two-factor/codes", "Password is wrong", func(code string) []string { return []string{"password", "pw", "code", code} }},
+		"2FA off":        {"/settings/two-factor/off", "Password is wrong", func(code string) []string { return []string{"password", "pw", "code", code} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setup(t)
+			d := e.srv.Store.DB()
+			var codes []string
+			if name != "password" {
+				_, codes = e.factorOn(t, "alice")
+			} else {
+				codes = []string{"", ""}
+			}
+			// the last check that was right clears the count of failures
+			if _, err := d.Exec("CREATE TRIGGER t_reset AFTER DELETE ON login_attempts WHEN old.username = 'alice' BEGIN " + reset + " END"); err != nil {
+				t.Fatal(err)
+			}
+			rec := e.post(t, "alice", c.path, c.form(codes[0])...)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), c.msg) || cookieOf(rec, auth.CookieName) != "" {
+				t.Errorf("%d, signed in: %v, to %q", rec.Code, cookieOf(rec, auth.CookieName) != "", rec.Header().Get("Location"))
+			}
+			if u, _, err := d.User("alice"); err != nil || u.PasswordHash != "temporary" || !u.MustChange {
+				t.Errorf("the reset does not stand: %+v %v", u, err)
+			}
+			if name != "password" {
+				if _, err := d.Exec("DROP TRIGGER t_reset"); err != nil {
+					t.Fatal(err)
+				}
+				if !e.hasFactor(t, "alice") || e.srv.Auth.Code("alice", codes[1]) != nil {
+					t.Error("the second factor changed")
+				}
+			}
+			if len(e.factorAudit(t)) != 0 {
+				t.Errorf("audit %q", e.factorAudit(t))
+			}
+		})
+	}
+	t.Run("first login", func(t *testing.T) {
+		e := setup(t)
+		d := e.srv.Store.DB()
+		if err := d.ResetPassword("alice", pwHash); err != nil {
+			t.Fatal(err)
+		}
+		e.loginAs(t, "alice", "pw")
+		h := e.h
+		e.h = e.srv.Auth.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // let in, then reset
+			if _, err := d.Exec(reset); err != nil {
+				t.Error(err)
+			}
+			e.srv.passwordSet(w, r)
+		}))
+		rec := e.post(t, "alice", "/password", "new", "a-new-password", "repeat", "a-new-password")
+		e.h = h
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" || cookieOf(rec, auth.CookieName) != "" {
+			t.Errorf("%d to %q", rec.Code, rec.Header().Get("Location"))
+		}
+		if u, _, err := d.User("alice"); err != nil || u.PasswordHash != "temporary" || !u.MustChange {
+			t.Errorf("the reset does not stand: %+v %v", u, err)
+		}
+	})
 }
 
 // Turning it off needs the password and a code; a recovery code is enough
@@ -296,7 +369,7 @@ func TestNewRecoveryCodes(t *testing.T) {
 	if m == nil {
 		t.Fatalf("no new codes: %d", rec.Code)
 	}
-	if e.srv.Auth.Code("alice", old[0]) || !e.srv.Auth.Code("alice", strings.Split(m[1], "\n")[0]) {
+	if e.srv.Auth.Code("alice", old[0]) == nil || e.srv.Auth.Code("alice", strings.Split(m[1], "\n")[0]) != nil {
 		t.Error("the old codes work, or the new ones do not")
 	}
 	if got := e.factorRow(t, "alice"); !strings.HasSuffix(got, "9 of 10") {

@@ -178,8 +178,10 @@ func (s *Server) factorSetUp(w http.ResponseWriter, r *http.Request) {
 		s.factorSetUpForm(w, r, sec, setup, "Wrong code")
 		return
 	}
-	if !s.Auth.Confirm(u.Username, r.PostFormValue("password")) {
-		s.factorSetUpForm(w, r, sec, setup, "Password is wrong")
+	if err := s.Auth.Confirm(r, r.PostFormValue("password")); err != nil {
+		if msg, ok := s.notConfirmed(w, r, err, "Password is wrong"); ok {
+			s.factorSetUpForm(w, r, sec, setup, msg)
+		}
 		return
 	}
 	codes, err := s.Auth.TurnOn(u, sec, step, sessionOf(r), ownFactor(u, "on"))
@@ -237,39 +239,48 @@ func (s *Server) factorChangePage(v factorView) http.HandlerFunc {
 
 // factorChange is a change of a second factor that is on: the password, then
 // a code of the app or a recovery code, then do. The password comes first, so
-// a mistake in it uses no code up. Both count as login tries.
-func (s *Server) factorChange(form factorView, do func(http.ResponseWriter, *http.Request, config.User)) http.HandlerFunc {
+// a mistake in it uses no code up. Both count as login tries. do answers only
+// when it returns no error.
+func (s *Server) factorChange(form factorView, do func(http.ResponseWriter, *http.Request, config.User) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u, v := auth.UserFrom(r.Context()), form
-		switch {
-		case !u.TwoFactor:
+		if !u.TwoFactor {
 			http.Redirect(w, r, "/settings", http.StatusSeeOther)
 			return
-		case !s.Auth.Confirm(u.Username, r.PostFormValue("password")):
-			v.Error = "Password is wrong"
-		case !s.Auth.Code(u.Username, r.PostFormValue("code")):
-			v.Error = "Wrong code"
-		default:
-			do(w, r, u)
+		}
+		wrong, err := "Password is wrong", s.Auth.Confirm(r, r.PostFormValue("password"))
+		if err == nil {
+			wrong, err = "Wrong code", s.Auth.ConfirmCode(r, r.PostFormValue("code"))
+		}
+		if err != nil {
+			var ok bool
+			if v.Error, ok = s.notConfirmed(w, r, err, wrong); ok {
+				s.renderFactor(w, r, v)
+			}
 			return
 		}
-		s.renderFactor(w, r, v)
+		switch err = do(w, r, u); {
+		case errors.Is(err, db.ErrAccountChanged): // reset meanwhile
+			v.Error = "Password is wrong"
+			s.renderFactor(w, r, v)
+		case err != nil:
+			s.fail(w, err)
+		}
 	}
 }
 
-func (s *Server) factorNewCodes(w http.ResponseWriter, r *http.Request, u config.User) {
-	codes, err := s.Auth.NewCodes(u.Username, ownFactor(u, "new recovery codes"))
-	if err != nil {
-		s.fail(w, err)
-		return
+func (s *Server) factorNewCodes(w http.ResponseWriter, r *http.Request, u config.User) error {
+	codes, err := s.Auth.NewCodes(u, ownFactor(u, "new recovery codes"))
+	if err == nil {
+		s.showCodes(w, r, codes)
 	}
-	s.showCodes(w, r, codes)
+	return err
 }
 
-func (s *Server) factorTurnOff(w http.ResponseWriter, r *http.Request, u config.User) {
-	if _, err := s.Auth.TurnOff(u.Username, sessionOf(r), ownFactor(u, "off")); err != nil {
-		s.fail(w, err)
-		return
+func (s *Server) factorTurnOff(w http.ResponseWriter, r *http.Request, u config.User) error {
+	_, err := s.Auth.TurnOff(u, sessionOf(r), ownFactor(u, "off"))
+	if err == nil {
+		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	return err
 }
