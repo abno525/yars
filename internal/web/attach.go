@@ -496,6 +496,9 @@ func (s *Server) unredacted(rd store.Redaction) string {
 	if len(rd.Hidden) > 0 {
 		l = append(l, plural(len(rd.Hidden), "retest")+" (no access)")
 	}
+	if rd.Unread {
+		l = append(l, "the retests (not read)")
+	}
 	if len(l) == 0 {
 		return ""
 	}

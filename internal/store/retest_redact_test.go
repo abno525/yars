@@ -39,6 +39,24 @@ func retestOf(t *testing.T, s *Store, id, source string) {
 	})
 }
 
+// completeCopy takes the copy of F-003-csrf in retest id to complete: only a
+// director edits it from then on.
+func completeCopy(t *testing.T, s *Store, id string) {
+	t.Helper()
+	d := "F-003-csrf"
+	s.SetReviewers(id, d, []string{"bob"}, uDora)
+	s.SetRetestResult(id, d, "fixed", uDora)
+	s.UpdateSeverity(id, d, "high", "", uDora)
+	for _, step := range []struct {
+		a workflow.Action
+		u config.User
+	}{{workflow.Submit, uDora}, {workflow.Clear, uBob}, {workflow.Approve, uDora}} {
+		if err := s.Transition(id, d, step.a, "", step.u); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func shotIn(t *testing.T, s *Store, id string) []byte {
 	t.Helper()
 	b, err := s.ReadAttachment(id, "F-003-csrf", "attachments/shot.png")
@@ -120,17 +138,7 @@ func TestRedactLeavesLockedCopy(t *testing.T) {
 	s, _ := shotFixture(t)
 	retestOf(t, s, "rt", eng)
 	d := "F-003-csrf"
-	s.SetReviewers("rt", d, []string{"bob"}, uDora)
-	s.SetRetestResult("rt", d, "fixed", uDora)
-	s.UpdateSeverity("rt", d, "high", "", uDora)
-	for _, step := range []struct {
-		a workflow.Action
-		u config.User
-	}{{workflow.Submit, uDora}, {workflow.Clear, uBob}, {workflow.Approve, uDora}} {
-		if err := s.Transition("rt", d, step.a, "", step.u); err != nil {
-			t.Fatal(err)
-		}
-	}
+	completeCopy(t, s, "rt")
 	// the source is still a draft: its author, a pentester, redacts it
 	rd, err := s.RedactAttachment(eng, d, "shot.png", pngBytes(t, color.Black), uAlice)
 	if err != nil || !reflect.DeepEqual(rd.Locked, []string{"rt"}) || len(rd.Redacted) != 0 {
@@ -217,6 +225,181 @@ func TestRedactReportsFailedCopy(t *testing.T) {
 	}
 	if !bytes.Equal(shotIn(t, s, "rt1"), pngBytes(t, color.White)) {
 		t.Fatal("the failed copy was not put back")
+	}
+}
+
+// The picture is masked already, and a copy still has the original: the same
+// redaction again changes nothing in the finding and reaches that copy, once
+// what kept it away is gone.
+func TestRedactAgainReachesCopyLeft(t *testing.T) {
+	const d = "F-003-csrf"
+	black := pngBytes(t, color.Black)
+	for _, c := range []struct {
+		name  string
+		keep  func(t *testing.T, s *Store, lock string)
+		left  func(Redaction) []string
+		free  func(t *testing.T, s *Store, lock string)
+		again config.User
+	}{
+		{"locked, then by a director", func(t *testing.T, s *Store, _ string) { completeCopy(t, s, "rt") },
+			func(rd Redaction) []string { return rd.Locked }, func(*testing.T, *Store, string) {}, uDora},
+		{"archived, then open again", func(t *testing.T, s *Store, _ string) {
+			if err := s.Archive("rt", uDora); err != nil {
+				t.Fatal(err)
+			}
+		}, func(rd Redaction) []string { return rd.Archived }, func(t *testing.T, s *Store, _ string) {
+			if err := s.Unarchive("rt", uDora); err != nil {
+				t.Fatal(err)
+			}
+		}, uAlice},
+		{"the write failed", func(t *testing.T, _ *Store, lock string) {
+			if err := os.WriteFile(lock, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, func(rd Redaction) []string { return rd.Failed }, func(t *testing.T, _ *Store, lock string) {
+			if err := os.Remove(lock); err != nil {
+				t.Fatal(err)
+			}
+		}, uAlice},
+	} {
+		for _, purged := range []bool{false, true} {
+			name := c.name
+			if purged {
+				name += ", the finding's original purged"
+			}
+			t.Run(name, func(t *testing.T) {
+				s, dir := shotFixture(t)
+				retestOf(t, s, "rt", eng)
+				lock := filepath.Join(dir, "engagements", "rt", ".git", "index.lock")
+				c.keep(t, s, lock)
+				rd, err := s.RedactAttachment(eng, d, "shot.png", black, uAlice)
+				if err != nil || !slices.Equal(c.left(rd), []string{"rt"}) {
+					t.Fatalf("the first redaction: %+v %v", rd, err)
+				}
+				if purged {
+					if err := s.PurgeFromHistory(eng, d, "shot.png", uDora); err != nil {
+						t.Fatal(err)
+					}
+				}
+				c.free(t, s, lock)
+				head := last(t, dir, "%H")
+				rd, err = s.RedactAttachment(eng, d, "shot.png", black, c.again)
+				if err != nil || !reflect.DeepEqual(rd, Redaction{Redacted: []string{"rt"}}) {
+					t.Fatalf("the same redaction again: %+v %v", rd, err)
+				}
+				if !bytes.Equal(shotIn(t, s, "rt"), black) {
+					t.Fatal("the copy has the original still")
+				}
+				if u, _ := s.DB().Unpurged("rt", "F-003"); !u["shot.png"] {
+					t.Fatal("the copy's redaction is not noted")
+				}
+				if last(t, dir, "%H") != head || hasOriginal(t, s, d, "shot.png") == purged {
+					t.Fatalf("the finding itself changed: %s, marked %v", last(t, dir, "%s"), hasOriginal(t, s, d, "shot.png"))
+				}
+				if rd, err := s.RedactAttachment(eng, d, "shot.png", black, c.again); err != nil || !reflect.DeepEqual(rd, Redaction{}) {
+					t.Fatalf("with nothing left to do: %+v %v", rd, err)
+				}
+			})
+		}
+	}
+}
+
+// A file saved as it is, that no redaction wrote, changes nothing in the
+// retests either: also not where it has the name of a file deleted since,
+// which a retest has under that name.
+func TestRedactSameLeavesOtherFileOfThatName(t *testing.T) {
+	const d = "F-003-csrf"
+	white, black, gray := pngBytes(t, color.White), pngBytes(t, color.Black), pngBytes(t, color.Gray{Y: 64})
+	for _, redactedFirst := range []bool{false, true} {
+		s, _ := shotFixture(t)
+		retestOf(t, s, "rt", eng)
+		same := func(what string, data []byte) {
+			t.Helper()
+			if rd, err := s.RedactAttachment(eng, d, "shot.png", data, uDora); err != nil || !reflect.DeepEqual(rd, Redaction{}) {
+				t.Fatalf("%s: %+v %v", what, rd, err)
+			}
+			if !bytes.Equal(shotIn(t, s, "rt"), white) {
+				t.Fatalf("%s: the retest's picture was replaced", what)
+			}
+		}
+		if redactedFirst {
+			if err := s.Archive("rt", uDora); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ReplaceAttachment(eng, d, "shot.png", black, uAlice); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.PurgeFromHistory(eng, d, "shot.png", uDora); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Unarchive("rt", uDora); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			same("never redacted", white)
+		}
+		if err := s.DeleteAttachment(eng, d, "shot.png", uAlice); err != nil {
+			t.Fatal(err)
+		}
+		if name, err := s.AddAttachment(eng, d, "shot.png", gray, uAlice); err != nil || name != "shot.png" {
+			t.Fatalf("stored as %s %v", name, err)
+		}
+		same("another file of that name", gray)
+	}
+}
+
+// A retest whose copy cannot be read has the original still: the redaction
+// says so, and does not name it to somebody who cannot see it. One whose
+// engagement.yaml does not read is on no list, and is a retest all the same.
+func TestRedactSaysRetestNotRead(t *testing.T) {
+	const d = "F-003-csrf"
+	for file, want := range map[string]Redaction{
+		"findings/" + d + "/finding.md": {Redacted: []string{"rt3"}, Failed: []string{"rt1"}, Hidden: []string{"rt2"}},
+		"engagement.yaml":               {Redacted: []string{"rt3", "rt1"}, Hidden: []string{"rt2"}},
+	} {
+		s, dir := shotFixture(t)
+		retestOf(t, s, "rt1", eng)
+		retestOf(t, s, "rt2", eng)
+		retestOf(t, s, "rt3", eng)
+		for _, id := range []string{"rt1", "rt2"} {
+			if err := os.WriteFile(filepath.Join(dir, "engagements", id, filepath.FromSlash(file)), []byte("---\n\t: [\n---\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.RemoveMember("rt2", "alice", uDora); err != nil {
+			t.Fatal(err)
+		}
+		rd, err := s.RedactAttachment(eng, d, "shot.png", pngBytes(t, color.Black), uAlice)
+		if err != nil || !reflect.DeepEqual(rd, want) {
+			t.Errorf("%s: %+v %v", file, rd, err)
+		}
+		// and the purge page has them in its list
+		held, broken, err := s.RetestHolders(eng, d, "shot.png")
+		all := append(idsOf(held), broken...)
+		slices.Sort(all)
+		if err != nil || !slices.Equal(all, []string{"rt1", "rt2", "rt3"}) {
+			t.Errorf("%s: holders %v, unread %v %v", file, idsOf(held), broken, err)
+		}
+	}
+}
+
+// Which retests there are, or what the file held before, cannot be read: the
+// redaction stands and says that the retests were not looked at.
+func TestRedactSaysRetestsNotLookedAt(t *testing.T) {
+	for what, broken := range map[string]string{
+		"the deleted engagements": `INSERT INTO deleted_engagements(eng, type, source, starts, ends, findings, reported, deleted_at, deleted_by, finished)
+			VALUES ('old', '', '', '', '', 'no number', 0, '', '', '')`,
+		"the purged versions": "ALTER TABLE purged_blobs RENAME TO away",
+	} {
+		s, _ := shotFixture(t)
+		retestOf(t, s, "rt", eng)
+		if _, err := s.DB().Exec(broken); err != nil {
+			t.Fatal(err)
+		}
+		rd, err := s.RedactAttachment(eng, "F-003-csrf", "shot.png", pngBytes(t, color.Black), uAlice)
+		if err != nil || !reflect.DeepEqual(rd, Redaction{Unread: true}) {
+			t.Errorf("%s: %+v %v", what, rd, err)
+		}
 	}
 }
 

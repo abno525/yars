@@ -289,6 +289,15 @@ func TestRedactNamesRetestLeft(t *testing.T) {
 	if b, _ := e.srv.Store.ReadAttachment("rt2", fdir, "attachments/shot.png"); string(b) != string(testPNG(t, color.Gray{Y: 64})) {
 		t.Fatal("rt2's copy was not redacted once open")
 	}
+	// the same picture sent again says it as long as a copy is left
+	if err := e.srv.Store.Archive("rt2", wDora); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := left(color.Gray{Y: 96}); got != "not redacted in Retest rt2 (archived)" {
+			t.Fatalf("the same redaction again left %q", got)
+		}
+	}
 }
 
 // Q12: the toast names each retest a redaction left by its name (the ID
@@ -302,6 +311,9 @@ func TestUnredactedText(t *testing.T) {
 	}
 	if got := e.srv.unredacted(store.Redaction{Redacted: []string{"rt1"}}); got != "" {
 		t.Fatalf("none left: %q", got)
+	}
+	if got := e.srv.unredacted(store.Redaction{Unread: true}); got != "not redacted in the retests (not read)" {
+		t.Fatalf("retests not looked at: %q", got)
 	}
 }
 

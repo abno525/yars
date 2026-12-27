@@ -230,7 +230,7 @@ func (s *Store) RetestHolders(engID, dir, name string) (held []FindingRef, unrea
 	}
 	for _, e := range rts {
 		h, cp := FindingRef{EngID: e.ID}, ""
-		if c, ok := s.copyIn(e, fid); ok {
+		if c, ok, _ := s.copyIn(e, fid); ok { // unread: its history is looked at all the same
 			h, cp = c, "findings/"+c.Dir+"/attachments/"+name
 		}
 		cr, err := s.EngRepo(e.ID)
@@ -247,7 +247,8 @@ func (s *Store) RetestHolders(engID, dir, name string) (held []FindingRef, unrea
 			held = append(held, h)
 		}
 	}
-	return held, unread, nil
+	broken, err := s.brokenRetests(engID, rts, fid)
+	return held, append(unread, broken...), err
 }
 
 // finishCleanup completes an earlier purge of the engagement that stopped
