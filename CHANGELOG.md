@@ -6,6 +6,11 @@ What changed for people who run or use YARS. Newest first.
 
 ### Upgrade notes
 
+- The database schema is 60. The first start brings the database up to it and keeps a copy next to it, `yars.db.before-v59` when you come from 1.3.0 ([docs/deploy.md](docs/deploy.md#upgrade)). Dismissed check results stay dismissed, but for those dismissed as a warning whose rule is an error now.
+- Look at **Admin › Rules** before you update. A rules file with a mistake now holds every finding until it is right (see Changed), and more rules after a second `---` in a file are such a mistake.
+- Every script rule runs again at the next Check. Where Python left a `__pycache__` folder in `.yars/rules`, each finding needs a new Check before Sign off and Approve when Require Check is on.
+- Press Save on **Admin › AI** once after the update when a key is saved there. The key then counts for the provider and the address in use at that moment.
+- The starter rule `no-double-space` has a new pattern. One you added before keeps the old one: change it to `[^\s.|]  +[^\s|]` on **Admin › Rules**.
 - `yars serve` and `yars migrate` take flags only: a stray word on the command line, such as `true` after `--https`, now stops them with `is not a flag`. Before, everything behind such a word was left out without a message. Look at the `ExecStart` line of your service.
 - A command of a newer `yars` stops when an older server runs on the data folder and the database would have to be brought up to date. Restart the server with the new release first, or run the command with the server's own `yars` ([docs/deploy.md](docs/deploy.md#upgrade)).
 - `yars token revoke` exits 1 for a number that is no token of the account, and for a number below 1. It prints what it revoked. `yars token list` takes no name.
@@ -37,6 +42,17 @@ What changed for people who run or use YARS. Newest first.
 - A wrong password or code in **Settings**, or for the token of an MCP account, has a row in **Admin › Activity** and a line in the log: `wrong password of a signed-in account` or `wrong code of a signed-in account`. The fail2ban filter of the guide does not count these lines. While the account is locked out, Settings says when to try again.
 - When the database cannot be read or written, a login, a page, Log out, git and MCP answer with an internal error, and the log has the cause. This does not count as a failed login, and nobody is logged out by it. `yars token list` ends with the error ([docs/deploy.md](docs/deploy.md#failed-logins)).
 - MCP: a tool that writes into a finding that is approved, completed, reported, withdrawn or merged says so in its answer, as `note`: `F-001 is withdrawn: merged into F-005`. Nothing is refused for it.
+- A rules file with a mistake holds Submit, Sign off, Approve and Complete of every finding, with Require Check on and off, and the refusal names the file, on the page, in the bulk bar and over MCP. That goes for a rule that is off too. It cannot be dismissed, and it ends when the file is right ([docs/rules.md](docs/rules.md#failures)).
+- A result dismissed as a warning is open again once its rule is an error. Somebody who may dismiss an error dismisses it then ([docs/rules.md](docs/rules.md#dismissing-a-result)).
+- When somebody becomes an author of a finding, by Hand over, as a co-author or through a merge, the errors they had dismissed on it count again. In the simple workflow nothing changes.
+- A script or an AI rule that says several things about one place without a quote has a result for each. Before, only the first one was shown, and its dismissal covered the others. Over MCP, `dismiss_check` and `restore_check` take the `message` to name one ([docs/mcp.md](docs/mcp.md#tools)).
+- The key saved on **Admin › AI** counts for the provider and the address it was entered for. With another one the page shows No key until you enter its key. Another model keeps the key. If AI is off and no address is set, enter the key again when you turn AI on. The row of a save in **Admin › Activity** names the address ([docs/config.md](docs/config.md)).
+- A script uploaded on **Admin › Rules** replaces the script of its own rule only. When another file in the rules folder has that name, the save is refused. The same file can still be used by a second rule.
+- When somebody saved a rule while you had it open, Save on **Admin › Rules** is refused once and keeps what you typed. Pressing it again replaces the rule.
+- A script that prints `null` has failed: `rule failed: invalid output`. Print `[]` when there is nothing to report.
+- A program that a rule script, an export script or pandoc started and left running ends with it.
+- An AI rule and Fix with AI give an Anthropic model 16,000 tokens for its reply, before 4,096 and 8,192. What the model thinks before it answers counts in them. The time limits are the same.
+- The Checks table has no Action column for somebody who may dismiss nothing on the finding. In a wide window Section has room for the whole name.
 
 ### Fixed
 
@@ -86,6 +102,17 @@ What changed for people who run or use YARS. Newest first.
 - Chat: an edited message that cannot be saved stays in its box, with a message that says why: the thread was resolved, the message was deleted, or the text is too long. Before, the new text was gone.
 - Insert, the link of a file and **Quote request** are kept as a draft like typed text, and Ctrl+Z takes them back. Before, Ctrl+Z did nothing any more after them, also to what was typed before. A link that comes while you are in another box still ends the undo steps of its own.
 - Nothing on a page is refreshed under a word that an input method (Japanese, Chinese, Korean) has not put in yet.
+- Fix with AI works for a rule with more than 20 hits, and beside one. Before, each fix was refused with `the rule finds a new problem`.
+- An AI model that declines to answer is named so: `AI check failed: the model declined to answer`. It read as an empty reply or as broken JSON.
+- The first Check after a change of a Python helper was out of date as soon as it ended.
+- A script result with the target `ai` or `rules` was left out. It is a result about the finding.
+- A second list of rules in one file, after `---`, was left out without a message. **Admin › Rules** names the file.
+- Rules and export destinations were not found when the path of the data folder has a `[`.
+- The starter rule `no-double-space` found code in backticks between two spaces, and the columns of an aligned table. No rule with Skip code finds code alone any more.
+- Try and Run on engagement on the Test bench count as a Check does: the same wording in one place once, and the hits past the 20 that are listed.
+- **Admin › Rules** says `file too large` beside the script and keeps the other fields. Before, the page answered with an error and they were gone.
+- After a refused save on **Admin › Rules** the refused field has the focus and is in view.
+- The rules that are off are easier to read on **Admin › Rules**.
 
 ## 1.3.0 (2026-12-26)
 
