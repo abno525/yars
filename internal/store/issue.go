@@ -200,9 +200,6 @@ func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.Rep
 	if _, err := s.Engagement(n.Eng); err != nil {
 		return none, err
 	}
-	if err := s.leadsNow(u, n.Eng, errIssue); err != nil {
-		return none, err
-	}
 	if err := s.writable(n.Eng); err != nil { // under the lock, as Archive
 		return none, err
 	}
@@ -221,6 +218,10 @@ func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.Rep
 		if err := n.Fresh(); err != nil {
 			return none, err
 		}
+	}
+	// after Fresh, whose refusal has the caller's own words for it
+	if err := s.leadsNow(u, n.Eng, errIssue); err != nil {
+		return none, err
 	}
 	if err := s.root.MkdirAll(issuedDir(n.Eng), 0o700); err != nil {
 		return none, fmt.Errorf("the issued report is not stored: %w", pathless(err))
