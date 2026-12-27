@@ -219,7 +219,7 @@ A send of several findings reads each one when its turn comes. One that was reop
 
 A finding sent to Jira again updates its issue. When Jira does not find that issue, YARS makes a new one, and the result says so: `PEN-7 was not found, a new issue was made`. Jira answers the same 404 for an issue that was deleted and for one that the key's account may not see. If the old issue is still there, there are two now: give the account the permission Browse projects, and close one of them.
 
-When two people send the same finding at the same time, the second send waits for the first one's page or issue and updates it. It waits for that finding alone, not for the whole send of the other.
+When two people send the same finding at the same time, the second send waits for the first one's page or issue and updates it. When the first send has marked the finding reported by then and the destination takes only complete ones, the second one does not send it: `not sent: F-001 is reported; the destination takes complete`. It waits for that finding alone, not for the whole send of the other.
 
 `yars export` holds to the same, but for the wait: it does not know of a send that runs on the server. It prints the address of each issue it made or updated and goes on after one that failed; it ends with exit code 1 then. `--mark --as <account>` marks what arrived: the account is a director or a lead of the engagement. Nothing of an archived engagement is sent or marked. A file can still be made of it.
 

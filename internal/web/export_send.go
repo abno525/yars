@@ -110,7 +110,8 @@ func (s *Server) send(ctx context.Context, u config.User, eng store.Engagement, 
 // since it was read for the send. A service can take minutes for many findings,
 // so each is read again when its turn comes (sendable), and one that may not
 // leave any more is not sent. One that another send has at this moment waits for
-// that (sendLocks), and then updates what became of it. It returns the
+// that (sendLocks), and then updates what became of it, or is not sent when the
+// other one marked it reported and ex takes only complete ones. It returns the
 // history row with the file, or with how many findings a service got, and why
 // the file was not made. A file a stop of the server cut off (a job's) is no
 // failure of the account's: nothing is marked or recorded, and the error is

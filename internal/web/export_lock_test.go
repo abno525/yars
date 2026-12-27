@@ -21,14 +21,16 @@ func (f beforeCall) Do(r *http.Request) (*http.Response, error) {
 }
 
 // Two people send one finding at the same time, on the website or over MCP: it
-// becomes one issue, which the second send updates.
+// becomes one issue, which the second send updates. The destination marks
+// nothing: a finding that the first send marked reported before the second one
+// reads it would not be sent again.
 func TestTwoSendsAtOnceMakeOneIssue(t *testing.T) {
 	for _, over := range []string{"the website", "MCP"} {
 		t.Run(over, func(t *testing.T) {
 			e := setupSerial(t)
 			e.toComplete(t)
 			e.exporters(t, fakePandoc)
-			j := e.jira(t, true)
+			j := e.jira(t, false)
 			var mu sync.Mutex
 			searches, both := 0, make(chan struct{})
 			e.srv.Export.HTTP = beforeCall(func(r *http.Request) {
