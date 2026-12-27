@@ -15,7 +15,7 @@ statuses: [complete, reported]
 mark_reported: false
 ```
 
-**Upload script** in the editor of the destination puts the file there and makes it executable; Save takes both. The form takes 2 MB at most. A new file takes the place of the old one, which is deleted when no other destination names it, and so is the script of a destination you delete. The script runs on the server as the account of the service, so only directors (in the simple workflow, every account) may upload one. **Upload template** does the same for the template of a pandoc destination.
+**Upload script** in the editor of the destination puts the file there and makes it executable; Save takes both. The form takes 2 MB at most. A new file takes the place of the old one, which is deleted when no other destination names it, and so is the script of a destination you delete. A file of the same name as the destination's own replaces it, for every destination that names it. The name of another destination's file is refused: `sum.sh is used by: totals`. The script runs on the server as the account of the service, so only directors (in the simple workflow, every account) may upload one. **Upload template** does the same for the template of a pandoc destination.
 
 ### stdin
 
@@ -121,6 +121,19 @@ A file is not made when a part of it is there and cannot be read: a report secti
 
 The preview opens and names what is missing. `yars check` finds a file of the engagement that does not load, and the service log has the reason ([deploy.md](deploy.md#logs)).
 
+A finding whose `finding.md` cannot be read is on Export under the name of its folder, marked `Unreadable`. It cannot be ticked. When the file breaks while the server runs, the finding can keep its old row and its tick until the next commit in the engagement, a restart or **Rebuild index** under Admin › System › Operations. An export with it ticked is refused.
+
+| What you make | With such a finding |
+|---|---|
+| a file or the preview, with every other finding ticked | refused: `F-002 cannot be read` |
+| a file or the preview, with a finished finding left out too | made |
+| an issued report | refused, whatever is ticked |
+| a send to Jira or Confluence | the ticked findings are sent, and the result page names the one that cannot be read |
+| `yars export` | without named findings it ends with an error and sends nothing · with named ones it exports those |
+| an export over MCP | as on the website: the named findings are the ticked ones · after a send to Jira or Confluence `get_export` has the finding in `unreadable` |
+
+Such a finding counts whatever its status is, also as a draft or a withdrawn one. When only one other finding is finished, there is none to leave out, and no file is made until this one is corrected. [Correct the file on the server](git.md#changing-a-file-on-the-server).
+
 ## Jira priorities
 
 A destination of type `jira` sends each finding's severity as a Jira priority. The key `priorities` under `jira:` names the priority of a severity. Write it in the file: Export › Destinations has no field for it and keeps it on save. The address and the key are described in [deploy.md](deploy.md#confluence-and-jira).
@@ -157,6 +170,13 @@ jira:
 | a code block with a language Jira knows | `{code:<language>}` · `js` is `javascript`, `sh` is `bash`, `py` is `python`, `yml` is `yaml` |
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
+| an indented code block | `{code}` without a language |
+| a list, also one in another | a Jira list · `#*` is a bullet under a number · more than 20 lists deep the marks are text |
+| a numbered list that does not begin at 1, or has an empty line, code, an HTML element or a second paragraph between its items | its numbers as text, such as `2. Send it` · Jira counts by itself and would begin at 1 again |
+| a step without text, or one that begins with another list, as in `1. - Open` | the same · the number has a line of its own above that list |
+| a bullet that begins with a numbered list, as in `- 1. Open` | the number as text, without the bullet |
+| a line in a paragraph that begins with a number, such as `2021. Nobody` | text |
+| a quotation, `> said` | as typed |
 | a table | a Jira table · the line of dashes is left out |
 | a code block's text | as written |
 | raw HTML, such as `<tenant>` or `<br>` | its text, as written, as in the reports |
@@ -223,7 +243,7 @@ The tag has the name the status has in Jira. Its colour comes from the key of th
 | Jira answers that there is no such issue (404) | `not found`, red |
 | not read yet | none, only the issue's key |
 
-- **Permission.** The account of the server's key must be allowed to see the issues (Browse projects). What Jira answers without that was not confirmed: after a 404 the tag says `not found`, after a 403 the last status stays.
+- **Permission.** The account of the server's key must be allowed to see the issues (Browse projects). By Atlassian's documentation Jira answers 404 without it, as for a deleted issue: the tag says `not found`. The next send updates the issue when its key sees it, such as an author's own key. With one that does not, [it makes a new issue](deploy.md#confluence-and-jira). After a 403 the last status stays.
 - **Limits of Jira.** When Jira answers that it had too many requests (429), YARS stops asking it and waits as long as the answer says, a day at most. Without a time it asks again 15 minutes later. One Jira is asked for 5 minutes at a time at most; the rest is first the next time.
 - **Errors.** When a status cannot be read, the last one stays. The log says why ([deploy.md](deploy.md#logs)). A send asks no more after the first status it did not get.
 - **Changed destinations.** The status of an issue is not read any more when its destination was removed or renamed (its file has another name), or has another address or project. The page goes on showing the last status, and nothing marks it as old. The next send to a destination replaces it on the page with the issue of that send.

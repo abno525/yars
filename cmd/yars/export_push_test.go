@@ -292,6 +292,36 @@ func TestCLIJiraStoresStatus(t *testing.T) {
 	}
 }
 
+// An issue that Jira does not find any more, or not with this key, is made again,
+// and the command says so.
+func TestCLIJiraSaysIssueIsNotFound(t *testing.T) {
+	dir := exportFixture(t)
+	k := &tracker{files: map[string][]string{}}
+	gone := false
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if gone && r.Method == "PUT" {
+			rw.WriteHeader(404)
+			return
+		}
+		k.ServeHTTP(rw, r)
+	}))
+	defer srv.Close()
+	base := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
+	yaml := "name: Jira\ntype: jira\njira:\n    base_url: " + base + "\n    project: PEN\n    user_env: JIRA_U\n    token_env: JIRA_T\n"
+	if err := os.WriteFile(filepath.Join(dir, ".yars", "exporters", "jira.yaml"), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JIRA_U", "bot")
+	t.Setenv("JIRA_T", "tok")
+	for _, want := range []string{"published: " + base + "/browse/PEN-1\n", "published: " + base + "/browse/PEN-2\nF-001: PEN-1 was not found, a new issue was made\n"} {
+		var log bytes.Buffer
+		if code, err := cmdExport([]string{"--data", dir, "--exporter", "jira", "acme", "F-001"}, &log); code != 0 || err != nil || log.String() != want {
+			t.Errorf("code %d, %v\n%s\nwant\n%s", code, err, log.String(), want)
+		}
+		gone, k.labels[0] = true, "" // nor does the search find it
+	}
+}
+
 // yars export asks a Jira that gives no status for one once, and remembers the
 // issue before it asks: a run stopped meanwhile leaves none that the next one
 // would make again.

@@ -115,10 +115,12 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			fields["priority"] = map[string]string{"name": p}
 		}
 		update, _ := json.Marshal(map[string]any{"fields": fields})
-		// put updates an issue; false when it is gone
+		lost := "" // the issue that was not found
+		// put updates an issue; false when it is deleted, or the key may not see it
 		put := func(key string) (bool, error) {
 			_, err := call("PUT", base+"/rest/api/2/issue/"+url.PathEscape(key), update)
 			if notFound(err) {
+				lost = key
 				return false, nil
 			}
 			return err == nil, err
@@ -182,6 +184,9 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			key, action = out.Key, "created"
 		}
 		it := Item{ID: f.Meta.ID, URL: base + "/browse/" + key, Remote: Remote{ID: key}, Action: action}
+		if action == "created" {
+			it.NotFound = lost
+		}
 		res.Items = append(res.Items, it)
 		if res.URL == "" {
 			res.URL = it.URL
@@ -298,8 +303,7 @@ func jiraFit(rows []string, room int) string {
 
 var (
 	mdHeading = regexp.MustCompile(`^(#{1,6})\s+(.*)$`)
-	mdBullet  = regexp.MustCompile(`^(\s*)[-*+]\s+(.*)$`)
-	mdNumber  = regexp.MustCompile(`^(\s*)\d+[.)]\s+(.*)$`)
+	mdMarker  = regexp.MustCompile(`^\s*(?:[-*+]|[0-9]{1,9}[.)])\s+`)
 	mdRule    = regexp.MustCompile(`^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$`)
 	mdEscaped = regexp.MustCompile("\\\\[!-/:-@\\[-`{-~]|&(?:#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|[A-Za-z][A-Za-z0-9]*);")
 )
@@ -650,7 +654,8 @@ func jiraBlock(info string, body []string) []string {
 }
 
 // fence reads a line that opens or closes a fenced code block: its
-// character, how many of them, and what follows them.
+// character, how many of them, and what follows them. Backticks with another
+// behind them are inline code.
 func fence(line string) (c byte, n int, info string, ok bool) {
 	t := strings.TrimSpace(line)
 	if !strings.HasPrefix(t, "```") && !strings.HasPrefix(t, "~~~") {
@@ -660,39 +665,170 @@ func fence(line string) (c byte, n int, info string, ok bool) {
 	for n < len(t) && t[n] == c {
 		n++
 	}
+	if c == '`' && strings.Contains(t[n:], "`") {
+		return 0, 0, "", false
+	}
 	return c, n, strings.TrimSpace(t[n:]), true
 }
 
-// jiraTableMD reads tables as the pages' renderer does.
-var jiraTableMD = goldmark.New(goldmark.WithExtensions(render.Tables))
+// jiraBlockMD reads the blocks of a text as the pages' renderer does.
+var jiraBlockMD = goldmark.New(goldmark.WithExtensions(render.Tables))
 
-// jiraTable is a Markdown table in Jira's markup: its rows, and where the
-// table's last line ends in the source.
-type jiraTable struct {
+// lineStart is where the line of src with the offset at begins.
+func lineStart(src []byte, at int) int { return bytes.LastIndexByte(src[:at], '\n') + 1 }
+
+// quoted reports whether n stands in a quotation, whose lines stay as typed.
+func quoted(n ast.Node) bool {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		if p.Kind() == ast.KindBlockquote {
+			return true
+		}
+	}
+	return false
+}
+
+// jiraDepth is how many lists of an issue stand in each other at most. The
+// markers of a deeper one are text.
+const jiraDepth = 20
+
+// jiraItems finds the lines of doc that begin a list item, by their offset, and
+// what stands in Jira for the markers of each, from the outer list to the inner:
+// "- - x" has two. A line of a paragraph can look like one: "2021. Nobody". A
+// mark is a character for each list the item is in, or its number, as text, where
+// Jira would give it another one. The lines of a quotation stay as typed.
+func jiraItems(doc ast.Node, src []byte) map[int][]string {
+	out := map[int][]string{}
+	marks := map[ast.Node]string{} // a list → its items' mark, none for one with numbers as text
+	depth := 0
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		l, ok := n.(*ast.List)
+		switch {
+		case n.Kind() == ast.KindBlockquote:
+			return ast.WalkSkipChildren, nil
+		case !ok:
+			return ast.WalkContinue, nil
+		case !entering:
+			depth--
+			return ast.WalkContinue, nil
+		}
+		if depth++; depth > jiraDepth {
+			return ast.WalkSkipChildren, nil
+		}
+		// Jira would join a list that begins an item to the one of the item before
+		begins := l.PreviousSibling() == nil && l.Parent().Kind() == ast.KindListItem
+		numbers := l.IsOrdered() && (begins || !jiraCounts(l, src, depth))
+		if outer := marks[l.Parent().Parent()]; !l.IsOrdered() {
+			marks[l] = outer + "*"
+		} else if !numbers {
+			marks[l] = outer + "#"
+		}
+		num := l.Start
+		for item := l.FirstChild(); item != nil; item = item.NextSibling() {
+			mark := marks[l]
+			if numbers {
+				mark = fmt.Sprintf("%d%c", num, l.Marker)
+				num++
+			}
+			if at, ok := itemLine(item, src); ok {
+				out[at] = append(out[at], mark)
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	return out
+}
+
+// itemLine is the line on which the text of a list item begins; ok is false for
+// one without text, or with a code block before it, whose lines begin under the
+// marker.
+func itemLine(item ast.Node, src []byte) (at int, ok bool) {
+	first := item.FirstChild()
+	for first != nil && (first.Kind() == ast.KindList || first.Kind() == ast.KindListItem || first.Kind() == ast.KindBlockquote) {
+		first = first.FirstChild()
+	}
+	if first == nil || first.Lines().Len() == 0 {
+		return 0, false
+	}
+	switch first.Kind() {
+	case ast.KindTextBlock, ast.KindParagraph, ast.KindHeading, ast.KindHTMLBlock: // "- <tenant>" is HTML
+		return lineStart(src, first.Lines().At(0).Start), true
+	}
+	return 0, false
+}
+
+// jiraCounts reports whether Jira numbers the list l as the finding does: it
+// counts from 1, and begins again after anything but another item with its text
+// behind its marker. depth is 1 for a list that is in no other, 2 for one in it.
+func jiraCounts(l *ast.List, src []byte, depth int) bool {
+	ok := true
+	ast.Walk(l, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			if n.Kind() == ast.KindList {
+				depth--
+			}
+			return ast.WalkContinue, nil
+		}
+		switch n := n.(type) {
+		case *ast.List:
+			ok = n.IsTight && (!n.IsOrdered() || n.Start == 1) && depth <= jiraDepth
+			depth++
+		case *ast.ListItem:
+			t, isText := n.FirstChild().(*ast.TextBlock)
+			if ok = isText && t.Lines().Len() > 0; ok {
+				at := t.Lines().At(0).Start
+				ok = len(bytes.TrimSpace(src[lineStart(src, at):at])) > 0 // else the marker has a line of its own
+			}
+		case *ast.TextBlock:
+			return ast.WalkSkipChildren, nil
+		default:
+			ok = false
+		}
+		if !ok {
+			return ast.WalkStop, nil
+		}
+		return ast.WalkContinue, nil
+	})
+	return ok
+}
+
+// jiraWhole is a table or an indented code block in Jira's markup: its lines, and
+// where the last one ends in the source.
+type jiraWhole struct {
 	rows []string
 	end  int
 }
 
-// jiraTables finds the tables of md as the renderer reads them (none in a
-// code block), by the offset of the line each starts on. The line of dashes
-// under the header is no row.
-func jiraTables(md string, att jiraFiles) map[int]jiraTable {
-	if !strings.Contains(md, "|") {
-		return nil
-	}
-	src := []byte(md)
+// jiraWholes finds the tables and the indented code of doc, by the offset of the
+// line each starts on. The line of dashes under a table's header is no row.
+func jiraWholes(doc ast.Node, src []byte, att jiraFiles) map[int]jiraWhole {
 	lineEnd := func(at int) int {
 		if i := bytes.IndexByte(src[min(at, len(src)):], '\n'); i >= 0 {
 			return at + i
 		}
 		return len(src)
 	}
-	out := map[int]jiraTable{}
-	ast.Walk(jiraTableMD.Parser().Parse(text.NewReader(src)), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+	// the number of an item that begins with n, on the line of the offset at
+	number := func(n ast.Node, at int) []string {
+		if m := strings.Trim(string(src[lineStart(src, at):at]), " \t|"); strings.ContainsAny(m, "0123456789") && !quoted(n) {
+			return []string{jiraInline(m, nil)}
+		}
+		return nil
+	}
+	out := map[int]jiraWhole{}
+	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering && n.Kind() == ast.KindCodeBlock && n.Lines().Len() > 0 && !quoted(n) {
+			lines := n.Lines().Sliced(0, n.Lines().Len())
+			var body []string
+			for _, seg := range lines {
+				body = append(body, strings.TrimRight(string(seg.Value(src)), "\r\n"))
+			}
+			rows := append(number(n, lines[0].Start), jiraBlock("", body)...)
+			out[lineStart(src, lines[0].Start)] = jiraWhole{rows, lineEnd(lines[len(lines)-1].Start)}
+		}
 		if !entering || n.Kind() != east.KindTable {
 			return ast.WalkContinue, nil
 		}
-		tb, start := jiraTable{}, -1
+		tb, start := jiraWhole{}, -1
 		for row := n.FirstChild(); row != nil; row = row.NextSibling() {
 			sep, at := "|", -1
 			if row.Kind() == east.KindTableHeader {
@@ -718,7 +854,8 @@ func jiraTables(md string, att jiraFiles) map[int]jiraTable {
 				return ast.WalkSkipChildren, nil // a row without a place: the table stays as written
 			}
 			if start < 0 {
-				start = bytes.LastIndexByte(src[:at], '\n') + 1
+				start = lineStart(src, at)
+				tb.rows = number(n, at)
 				tb.end = lineEnd(lineEnd(start) + 1) // the line of dashes
 			}
 			tb.end = max(tb.end, lineEnd(at))
@@ -739,13 +876,18 @@ func jiraTables(md string, att jiraFiles) map[int]jiraTable {
 // and a code block cannot end itself (jiraBlock).
 func jiraMarkup(md string, att jiraFiles) string {
 	var out, block []string
-	tables := jiraTables(md, att)
+	src := []byte(md)
+	doc := jiraBlockMD.Parser().Parse(text.NewReader(src))
+	wholes, items := jiraWholes(doc, src, att), jiraItems(doc, src)
 	var open byte // the fence character of the code block the line is in, or 0
 	openLen, info, off, skip := 0, "", 0, 0
 	for _, line := range strings.Split(md, "\n") {
 		at := off
 		off += len(line) + 1
-		if c, n, rest, ok := fence(line); ok && open == 0 {
+		if at < skip {
+			continue // a line of a table or of indented code already written
+		}
+		if c, n, rest, ok := fence(line); ok && open == 0 && wholes[at].rows == nil {
 			open, openLen, info, block = c, n, rest, nil
 			continue
 		} else if ok && c == open && n >= openLen && rest == "" {
@@ -757,12 +899,9 @@ func jiraMarkup(md string, att jiraFiles) string {
 			block = append(block, line)
 			continue
 		}
-		if at < skip {
-			continue // a line of a table already written
-		}
-		if tb, ok := tables[at]; ok {
-			out = append(out, tb.rows...)
-			skip = tb.end
+		if w, ok := wholes[at]; ok {
+			out = append(out, w.rows...)
+			skip = w.end
 			continue
 		}
 		if mdRule.MatchString(line) {
@@ -770,16 +909,25 @@ func jiraMarkup(md string, att jiraFiles) string {
 			continue
 		}
 		prefix := ""
-		switch {
-		case mdHeading.MatchString(line):
-			m := mdHeading.FindStringSubmatch(line)
+		if m := mdHeading.FindStringSubmatch(line); m != nil {
 			prefix, line = fmt.Sprintf("h%d. ", max(len(m[1]), 3)), m[2] // below the section's h2
-		case mdBullet.MatchString(line):
-			m := mdBullet.FindStringSubmatch(line)
-			prefix, line = strings.Repeat("*", len(m[1])/2+1)+" ", m[2]
-		case mdNumber.MatchString(line):
-			m := mdNumber.FindStringSubmatch(line)
-			prefix, line = strings.Repeat("#", len(m[1])/2+1)+" ", m[2]
+		} else {
+			marks := items[at]
+			for i := range marks {
+				m := mdMarker.FindString(line)
+				if m == "" { // the outer markers have lines of their own
+					marks = marks[len(marks)-i:]
+					break
+				}
+				line = line[len(m):]
+			}
+			for i, m := range marks {
+				if i == len(marks)-1 {
+					prefix = m + " "
+				} else if strings.Trim(m, "*#") != "" { // a number as text, which the inner mark has not
+					out = append(out, m)
+				}
+			}
 		}
 		out = append(out, prefix+jiraInline(line, att))
 	}

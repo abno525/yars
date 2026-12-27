@@ -159,7 +159,7 @@ func Approved(st db.State, hash string) bool {
 
 // FindingDirs lists the engagement's finding folders (those holding a
 // finding.md, readable or not), in the order of CompareIDs, without reading
-// them.
+// them. One where it cannot be told whether there is a finding.md is listed too.
 func (s *Store) FindingDirs(engID string) ([]string, error) {
 	if _, err := s.Engagement(engID); err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func (s *Store) FindingDirs(engID string) ([]string, error) {
 		if !e.IsDir() || !ValidID(e.Name()) {
 			continue
 		}
-		if _, err := s.root.Stat(findingPath(engID, e.Name())); err == nil {
+		if _, err := s.root.Stat(findingPath(engID, e.Name())); !errors.Is(err, fs.ErrNotExist) {
 			out = append(out, e.Name())
 		}
 	}

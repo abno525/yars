@@ -137,7 +137,7 @@ func (s *Server) issueBase(w http.ResponseWriter, r *http.Request, form url.Valu
 	}
 	var refs, wd []store.FindingRef
 	if p.Error = s.noIssue(p.Eng); p.Error == "" {
-		refs, wd, p.Error = s.pickedReport(p.Eng.ID, ticksOf(form))
+		refs, wd, p.Error = s.pickedReport(p.Eng.ID, ticksOf(form), true)
 	}
 	switch {
 	case p.Error == "":
@@ -357,7 +357,7 @@ func (s *Server) readIssue(ctx context.Context, engID string, t ticks, v, status
 	if eng.Archived {
 		return none, store.ErrArchived
 	}
-	refs, wd, msg := s.pickedReport(engID, t)
+	refs, wd, msg := s.pickedReport(engID, t, true)
 	if msg != "" {
 		return none, jobRefusal(msg)
 	}
@@ -440,7 +440,7 @@ func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note,
 			})
 		}
 		if errors.Is(err, store.ErrIssueReport) {
-			if _, _, msg := s.pickedReport(engID, t); msg != "" { // which finding it is
+			if _, _, msg := s.pickedReport(engID, t, true); msg != "" { // which finding it is
 				err = jobRefusal(msg)
 			}
 		}
@@ -481,7 +481,7 @@ func (s *Server) stillIssues(u config.User, engID, v string, t ticks, rd issueRe
 	// no commit shows that a finding was finished, which a report without one
 	// would lack
 	if len(t.Findings) == 0 {
-		if _, _, msg := s.pickedReport(engID, t); msg != "" {
+		if _, _, msg := s.pickedReport(engID, t, true); msg != "" {
 			return jobRefusal(msg)
 		}
 	}

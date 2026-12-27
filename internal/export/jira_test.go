@@ -113,6 +113,87 @@ func TestMdToJira(t *testing.T) {
 	}
 }
 
+// A line begins a list item, or is code, where the pages have one there, and no
+// number of the text is lost. Jira counts the items of a list itself, from 1 and
+// without a gap: where the finding's numbers are others, they are text.
+func TestJiraLists(t *testing.T) {
+	for name, c := range map[string]struct{ md, want string }{
+		"code in three backticks":    {"```whoami```\n\nThe answer is **root**.\n\n```\nuid=0\n```\n\nEnd.", "{{whoami}}\n\nThe answer is *root*.\n\n{code}\nuid=0\n{code}\n\nEnd."},
+		"such a line in a block":     {"````\n```a```\n````\nafter", "{code}\n```a```\n{code}\nafter"},
+		"tildes behind tildes":       {"~~~ a~b\nx\n~~~\nafter", "{code}\nx\n{code}\nafter"},
+		"a number in a paragraph":    {"last patched in\n2021. Nobody has\nchanged it", "last patched in\n2021. Nobody has\nchanged it"},
+		"one in a paragraph":         {"Steps:\n1. Open\n2. Send", "Steps:\n# Open\n# Send"},
+		"a number in an item":        {"- patched in\n  2021. Nobody", "* patched in\n  2021. Nobody"},
+		"a wrapped item":             {"1. Open\nthe page\n2. Send", "# Open\nthe page\n# Send"},
+		"a list from 3":              {"3. third\n4. fourth", "3. third\n4. fourth"},
+		"the pages count too":        {"1. a\n1. b\n\n3) c\n3) d", "# a\n# b\n\n3) c\n4) d"},
+		"code between steps":         {"1. Open\n\n```\ncurl x\n```\n\n2. Send\n3. Look", "# Open\n\n{code}\ncurl x\n{code}\n\n2. Send\n3. Look"},
+		"code in a step":             {"1. Open\n   ```\n   curl x\n   ```\n2. Send", "1. Open\n{code}\n   curl x\n{code}\n2. Send"},
+		"text in a step":             {"1. Open\n\n   It loads.\n\n2. Send\n   - by hand", "1. Open\n\n   It loads.\n\n2. Send\n* by hand"},
+		"empty lines between":        {"1. Open\n\n2. Send", "1. Open\n\n2. Send"},
+		"an item with a tab":         {"- one\n\t- two\n\t\t- three", "* one\n** two\n*** three"},
+		"by three spaces":            {"1. one\n   1. two\n      1. three\n2. four", "# one\n## two\n### three\n# four"},
+		"bullets under a number":     {"1. one\n   - two\n2. three", "# one\n#* two\n# three"},
+		"numbers under a bullet":     {"- one\n  1. two\n  2. three", "* one\n*# two\n*# three"},
+		"by one space":               {"- one\n - two", "* one\n* two"},
+		"two marks on a line":        {"- - two\n  - three", "** two\n** three"},
+		"text in a list in a step":   {"1. one\n   - x\n\n     y\n2. two", "1. one\n* x\n\n     y\n2. two"},
+		"a marker on its own line":   {"-\n  - x\n- y", "\\-\n** x\n* y"},
+		"a quotation in an item":     {"- > said", "* > said"},
+		"a list in a quotation":      {"> - a\n> 2. b", "> - a\n> 2. b"},
+		"an empty item":              {"1.\n- ", "1.\n\\-"},
+		"indented code":              {"Request:\n\n    GET /a_b?x=[1]\n\n      Host: *.test\n\nEnd.", "Request:\n\n{code}\nGET /a_b?x=[1]\n\n  Host: *.test\n{code}\n\nEnd."},
+		"indented code with a fence": {"    a\n    ```\n    - b\n\nafter {x}", "{code}\na\n```\n- b\n{code}\n\nafter \\{x\\}"},
+		"indented code in a step":    {"1. Open\n\n       curl {x}\n\n2. Send", "1. Open\n\n{code}\ncurl {x}\n{code}\n\n2. Send"},
+		"a step that is code":        {"1.     curl {x}\n2. Send", "1.\n{code}\ncurl {x}\n{code}\n2. Send"},
+		"a step that is a table":     {"1. | A | B |\n   |---|---|\n   | 1 | 2 |\n2. Send", "1.\n||A||B||\n|1|2|\n2. Send"},
+		"an item that is a table":    {"- | A | B |\n  |---|---|\n  | 1 | 2 |", "||A||B||\n|1|2|"},
+		"{code} in indented code":    {"    {code}\n    [~x]", "{noformat}\n{code}\n[~x]\n{noformat}"},
+		"a wide wrapped line":        {"text\n        - more", "text\n        \\- more"},
+		"an element in an item":      {"- a\n- <script>x()</script>\n- b", "* a\n* <script>x()</script>\n* b"},
+		"a name in angle brackets":   {"* <tenant>\n* b", "* <tenant>\n* b"},
+		"one in a list in a list":    {"- a\n  - <tenant>\n- b", "* a\n** <tenant>\n* b"},
+		"one under a number":         {"1. a\n   - <tenant>\n2. b", "1. a\n* <tenant>\n2. b"},
+		"one as a step":              {"1. a\n2. <tenant>\n3. b", "1. a\n2. <tenant>\n3. b"},
+		"steps that are lists":       {"1. - Open\n   - Log in\n\n2. - Send\n   - Look", "1.\n* Open\n* Log in\n\n2.\n* Send\n* Look"},
+		"without an empty line":      {"1. - Open\n   - Log in\n2. - Send", "1.\n* Open\n* Log in\n2.\n* Send"},
+		"from 3":                     {"3. - x\n4. - y", "3.\n* x\n4.\n* y"},
+		"numbers in a step from 3":   {"3. 1. x\n   2. y\n4. z", "3.\n1. x\n2. y\n4. z"},
+		"bullets that are numbers":   {"- 1. x\n- 1. y", "1. x\n1. y"},
+		"numbers without a gap":      {"1. 5. - x", "1.\n5.\n* x"},
+		"steps under their number":   {"1.\n   - x\n2.\n   y\n3. z", "1.\n* x\n2.\n   y\n3. z"},
+		"a step without text":        {"1. a\n2.\n3. c", "1. a\n2.\n3. c"},
+		"a bullet over its text":     {"1. a\n   - b\n   -\n     x\n2. c", "1. a\n* b\n   \\-\n     x\n2. c"},
+		"a step over its text":       {"1. a\n2.\n   x\n3. c", "1. a\n2.\n   x\n3. c"},
+		"a bullet without text":      {"1. a\n   - b\n   -\n2. c", "1. a\n* b\n   \\-\n2. c"},
+	} {
+		if got := mdToJira(c.md); got != c.want {
+			t.Errorf("%s:\n%q\ngot\n%q\nwant\n%q", name, c.md, got, c.want)
+		}
+	}
+}
+
+// Lists stand in each other up to 20 deep; the marks of a deeper one are text,
+// however many there are.
+func TestJiraListDepth(t *testing.T) {
+	for deep, typed := range map[int]string{20: "", 21: `\+ `, 60_000: `\+ ` + strings.Repeat("+ ", 59_979)} {
+		if got, want := mdToJira(strings.Repeat("+ ", deep)+"x"), strings.Repeat("*", 20)+" "+typed+"x"; got != want {
+			t.Errorf("%d lists on a line: %d bytes, want %d: %.60q", deep, len(got), len(want), got)
+		}
+	}
+	var lines []string
+	for i := range 22 {
+		lines = append(lines, strings.Repeat("  ", i)+"- x")
+	}
+	got := strings.Split(mdToJira(strings.Join(lines, "\n")), "\n")
+	if want := strings.Repeat("*", 20) + " x"; got[19] != want || got[20] != strings.Repeat("  ", 20)+`\- x` {
+		t.Errorf("a list on each line: %q", got[19:])
+	}
+	if got := mdToJira(strings.Repeat("1. ", 21) + "x"); got != strings.Repeat("1.\n", 19)+"1. 1. x" {
+		t.Errorf("21 numbers on a line: %q", got)
+	}
+}
+
 // What the wiki notation reads as markup is text when a finding says it: only
 // what Markdown means by it becomes markup of Jira's. A code block stays as it
 // is.

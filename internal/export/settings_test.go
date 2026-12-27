@@ -177,6 +177,74 @@ func TestLanguageSettings(t *testing.T) {
 	}
 }
 
+// An uploaded template or script takes the place of a file its own exporter
+// named before, also of one it shares, and never that of another exporter's.
+func TestExporterFileOfAnother(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(r, config.Default(), nil)
+	director := config.User{Username: "dan", Role: "director"}
+	folder := filepath.Join(r.Dir, ".yars", "exporters")
+	word := func(id, template string) Exporter {
+		return Exporter{ID: id, Name: id, Type: "pandoc", Format: "docx", Template: template, Statuses: []string{"complete"}}
+	}
+	has := func(when, name, body string) {
+		t.Helper()
+		if b, err := os.ReadFile(filepath.Join(folder, name)); err != nil || string(b) != body {
+			t.Errorf("%s: %s holds %q %v, want %q", when, name, b, err, body)
+		}
+	}
+	refused := func(when string, prev *Exporter, ex Exporter, says string) {
+		t.Helper()
+		var no *Refused
+		if err := SaveExporter(st, prev, ex, []byte("new"), director); !errors.As(err, &no) || no.Msg != says {
+			t.Errorf("%s: %v, want %q", when, err, says)
+		}
+	}
+	saved := func(when string, prev *Exporter, ex Exporter, own string) {
+		t.Helper()
+		var b []byte
+		if own != "" {
+			b = []byte(own)
+		}
+		if err := SaveExporter(st, prev, ex, b, director); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+	}
+	a, b := word("client-a", "report.docx"), word("client-b", "b.docx")
+	saved("the first", nil, a, "of a")
+	refused("a new exporter", nil, word("client-b", "report.docx"), "report.docx is used by: client-a")
+	saved("under its own name", nil, b, "of b")
+	refused("in place of its own file", &b, word("client-b", "report.docx"), "report.docx is used by: client-a")
+	script := Exporter{ID: "sum", Name: "sum", Type: "script", Script: "report.docx", Extension: "csv", Statuses: []string{"complete"}}
+	refused("a script", nil, script, "report.docx is used by: client-a")
+	has("after the refusals", "report.docx", "of a")
+	has("after the refusals", "b.docx", "of b")
+
+	shares := word("client-c", "report.docx")
+	saved("the name alone", nil, shares, "")
+	saved("a file two name, sent by one of them", &shares, shares, "of c")
+	has("renewed", "report.docx", "of c")
+	refused("a file two name", &b, word("client-b", "report.docx"), "report.docx is used by: client-a, client-c")
+
+	// one that does not read may name the file
+	if err := os.WriteFile(filepath.Join(folder, "broken.yaml"), []byte("template: old.docx\nx: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "old.docx"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var no *Refused
+	if err := SaveExporter(st, nil, word("client-d", "old.docx"), []byte("new"), director); !errors.As(err, &no) || !strings.HasPrefix(no.Msg, "broken.yaml: ") {
+		t.Errorf("beside one that does not read: %v", err)
+	}
+	has("beside one that does not read", "old.docx", "old")
+	saved("a new file beside it", nil, word("client-d", "d.docx"), "of d")
+	saved("its own file beside it", &a, a, "of a again")
+}
+
 // A script or a template goes into the folder with the exporter it is uploaded
 // for, in one commit, and out of it when no exporter names it any more.
 func TestExporterOwnFile(t *testing.T) {

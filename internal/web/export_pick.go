@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -27,6 +28,15 @@ func (t ticks) any() bool { return len(t.Findings)+len(t.Withdrawn) > 0 }
 
 const noTicks = "select at least one finding"
 
+// notRead is why the finding in the folder dir is refused when reading it ended
+// with err.
+func notRead(dir string, err error) string {
+	if errors.Is(err, store.ErrNotFound) {
+		return "unknown finding " + dir
+	}
+	return store.LogID(dir) + " cannot be read"
+}
+
 // picked loads the chosen findings; each must be complete or reported
 // (and in the destination's statuses, when given).
 func (s *Server) picked(eng string, dirs []string, statuses []string) ([]store.FindingRef, string) {
@@ -37,7 +47,7 @@ func (s *Server) picked(eng string, dirs []string, statuses []string) ([]store.F
 	for _, d := range dirs {
 		ref, err := s.Store.Finding(eng, d)
 		if err != nil {
-			return nil, "unknown finding " + d
+			return nil, notRead(d, err)
 		}
 		st := ref.F.Meta.Status
 		if !slices.Contains(exportable, st) {
@@ -60,7 +70,7 @@ func (s *Server) pickedWithdrawn(eng string, dirs []string) ([]store.FindingRef,
 	for _, d := range dirs {
 		ref, err := s.Store.Finding(eng, d)
 		if err != nil {
-			return nil, "unknown finding " + d
+			return nil, notRead(d, err)
 		}
 		if st := ref.F.Meta.Status; st != workflow.Withdrawn {
 			return nil, ref.F.Meta.ID + " is " + st
@@ -81,23 +91,92 @@ func (s *Server) pickedTicks(eng string, t ticks, statuses []string) (refs, wd [
 	return refs, wd, msg
 }
 
+// pickedFor loads all that is ticked for a send to ex: what its statuses take,
+// no withdrawn finding where it has no place for one (noAppendix), and for a file
+// what lacks asks. A service gets each finding alone, so none is missing in what
+// it gets.
+func (s *Server) pickedFor(ex export.Exporter, eng string, t ticks) (refs, wd []store.FindingRef, msg string) {
+	if refs, wd, msg = s.pickedTicks(eng, t, ex.Statuses); msg == "" {
+		msg = noAppendix(ex, wd)
+	}
+	if msg == "" && !ex.Service() {
+		msg = s.lacks(eng, refs, ex.Statuses, false)
+	}
+	return refs, wd, msg
+}
+
+// lacks refuses a file of refs when a finding of eng cannot be read: it cannot be
+// ticked, may be a finished one, and nothing in the file says that it is missing.
+// With one left out that could be ticked too (it has one of statuses), refs is a
+// choice, and the file is made. An issued version is the whole report and is
+// never made then.
+func (s *Server) lacks(eng string, refs []store.FindingRef, statuses []string, issue bool) string {
+	dirs, err := s.Store.FindingDirs(eng)
+	if err != nil {
+		return s.notListed(eng, err)
+	}
+	msg := ""
+	for _, d := range dirs {
+		if slices.ContainsFunc(refs, func(r store.FindingRef) bool { return r.Dir == d }) {
+			continue
+		}
+		ref, err := s.Store.Finding(eng, d)
+		switch {
+		case errors.Is(err, store.ErrNotFound): // it went meanwhile
+		case err != nil:
+			if msg == "" {
+				msg = notRead(d, err)
+			}
+		case !issue && slices.Contains(statuses, ref.F.Meta.Status):
+			return ""
+		}
+	}
+	return msg
+}
+
+// unreadable are the IDs of the findings of eng whose file cannot be read, nil
+// for none.
+func (s *Server) unreadable(eng string) []string {
+	dirs, err := s.Store.FindingDirs(eng)
+	if err != nil {
+		s.notListed(eng, err)
+		return nil
+	}
+	var ids []string
+	for _, d := range dirs {
+		if _, err := s.Store.Finding(eng, d); err != nil && !errors.Is(err, store.ErrNotFound) {
+			ids = append(ids, store.LogID(d))
+		}
+	}
+	return ids
+}
+
+// notListed logs that the findings of eng are not listed, and is what a page
+// says of it.
+func (s *Server) notListed(eng string, err error) string {
+	s.log().Error("export: the findings are not listed", "eng", eng, "err", err)
+	return "the findings cannot be read"
+}
+
 // pickedReport loads all that is ticked for a document that is not sent: the
-// preview, a download, an issued version. It may have no finding when the
-// engagement has none to tick; where there is a finished one, or one that
-// cannot be read, a report without a tick is a mistake.
-func (s *Server) pickedReport(eng string, t ticks) (refs, wd []store.FindingRef, msg string) {
+// preview, a download, or with issue an issued version (lacks). It may have no
+// finding when the engagement has none to tick; where there is a finished one, or
+// one that cannot be read, a report without a tick is a mistake.
+func (s *Server) pickedReport(eng string, t ticks, issue bool) (refs, wd []store.FindingRef, msg string) {
 	if len(t.Findings) > 0 {
-		return s.pickedTicks(eng, t, nil)
+		if refs, wd, msg = s.pickedTicks(eng, t, nil); msg == "" {
+			msg = s.lacks(eng, refs, exportable, issue)
+		}
+		return refs, wd, msg
 	}
 	dirs, err := s.Store.FindingDirs(eng)
 	if err != nil {
-		s.log().Error("export: the findings are not listed", "eng", eng, "err", err)
-		return nil, nil, "the findings cannot be read"
+		return nil, nil, s.notListed(eng, err)
 	}
 	for _, d := range dirs {
 		ref, err := s.Store.Finding(eng, d)
 		if err != nil {
-			return nil, nil, store.LogID(d) + " cannot be read"
+			return nil, nil, notRead(d, err)
 		}
 		if slices.Contains(exportable, ref.F.Meta.Status) {
 			return nil, nil, noTicks

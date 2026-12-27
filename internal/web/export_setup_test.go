@@ -176,6 +176,12 @@ func TestDestUpload(t *testing.T) {
 	if b := form(rec.Body.String()); rec.Code != http.StatusBadRequest || !strings.Contains(b, ">invalid file name</span>") || !strings.Contains(b, `name="name" value="Totals"`) {
 		t.Errorf("a name with a space: %d\n%s", rec.Code, b)
 	}
+	// nor is the file of another destination replaced
+	other := map[string]string{"new": "1", "id": "other", "name": "Other", "type": "pandoc", "format": "docx", "status": "complete", "mark_for": "file"}
+	rec = e.postFile(t, "dir2", page, other, "template_file", "firm.docx", []byte("PK other"))
+	if b := form(rec.Body.String()); rec.Code != http.StatusBadRequest || !strings.Contains(b, ">firm.docx is used by: firm</span>") {
+		t.Errorf("the template of another destination: %d\n%s", rec.Code, b)
+	}
 	if rec := e.postFile(t, "alice", page, fields, "script_file", "sum.sh", []byte("x")); rec.Code != http.StatusForbidden {
 		t.Errorf("alice: %d", rec.Code)
 	}

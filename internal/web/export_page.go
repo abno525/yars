@@ -1,7 +1,9 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -28,6 +30,7 @@ type pickRow struct {
 	Dir, ID, Title, Status, Author, Keys string
 	Shown                                string // the state the UI shows (workflow.Shown)
 	On, Off                              bool   // ticked; not exportable (not complete or reported)
+	Unreadable                           bool   // its file cannot be read: Title is its folder
 	OwnKey                               bool   // the author has a personal key
 	OOB                                  bool   // its state, beside the last poll of a job
 }
@@ -160,6 +163,53 @@ func destName(es []export.Exporter, id string) string {
 	return id
 }
 
+// withUnlisted is rows, every finding of eng in the table of findings that is not
+// in gone (the withdrawn ones), by severity, with those the table lacks though
+// their file is there. One that cannot be read has no status, its folder as the
+// title and no severity, so it stands after those with one. One that can be was
+// mended by hand since the table was made.
+func (s *Server) withUnlisted(eng string, rows, gone []index.Row) ([]index.Row, error) {
+	dirs, err := s.Store.FindingDirs(eng)
+	if err != nil {
+		return nil, err
+	}
+	listed := map[string]bool{}
+	for _, row := range slices.Concat(rows, gone) {
+		listed[row.Dir] = true
+	}
+	n := len(rows)
+	for _, dir := range dirs {
+		if listed[dir] {
+			continue
+		}
+		ref, err := s.Store.Finding(eng, dir)
+		if errors.Is(err, store.ErrNotFound) { // it went meanwhile
+			continue
+		}
+		row := index.Row{EngID: eng, Dir: dir, ID: store.LogID(dir), Title: dir}
+		if err == nil {
+			m := ref.F.Meta
+			row.ID, row.Title, row.Status, row.Shown = m.ID, m.Title, m.Status, workflow.Shown(m)
+			row.Severity, row.Author = store.SeverityOf(m), m.Author
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) == n {
+		return rows, nil
+	}
+	sevs := s.conf().Severities
+	rank := func(row index.Row) int {
+		if i := slices.IndexFunc(sevs, func(v string) bool { return strings.EqualFold(v, row.Severity) }); i >= 0 {
+			return i
+		}
+		return len(sevs)
+	}
+	slices.SortFunc(rows, func(a, b index.Row) int {
+		return cmp.Or(rank(a)-rank(b), store.CompareIDs(a.Dir, b.Dir))
+	})
+	return rows, nil
+}
+
 // exportPage is the export page's data; form, when not nil, is what the
 // user had ticked.
 func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
@@ -173,6 +223,9 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 	}
 	gone, err := s.Index.Rows(index.Query{EngID: p.Eng.ID, Status: workflow.Withdrawn}) // by ID
 	if err != nil {
+		return nil, err
+	}
+	if rows, err = s.withUnlisted(p.Eng.ID, rows, gone); err != nil {
 		return nil, err
 	}
 	v := &p.ExportV
@@ -214,7 +267,7 @@ func (s *Server) exportPage(r *http.Request, form url.Values) (*page, error) {
 		if !workflow.Active(row.Status) {
 			continue // a withdrawn finding is no finding of a report
 		}
-		pr := pickRow{Dir: row.Dir, ID: row.ID, Title: row.Title, Status: row.Status, Shown: row.Shown, Author: row.Author}
+		pr := pickRow{Dir: row.Dir, ID: row.ID, Title: row.Title, Status: row.Status, Shown: row.Shown, Author: row.Author, Unreadable: row.Status == ""}
 		pr.Off = !slices.Contains(exportable, row.Status)
 		if form != nil {
 			pr.On = !pr.Off && checkedIn(form, "finding", row.Dir)
@@ -318,10 +371,16 @@ func (s *Server) exportForm(w http.ResponseWriter, r *http.Request) {
 			items := itemsOf(rec)
 			res := &sendResult{Dest: destName(p.ExportV.exporters, rec.Destination), State: stateOf(rec, items), Items: items,
 				Total: len(items), RetryURL: s.retryURL(p, rec), Viewer: p.User.Username}
-			if ex, ok := findExporter(p.ExportV.exporters, rec.Destination); ok && ex.Service() && !rec.OK {
-				res.Renew = "/settings#conn-" + ex.KeyName()
-				if p.ExportV.CanSend && s.Export.Getenv(ex.TokenEnv()) != "" {
-					res.ServerURL = "/e/" + p.Eng.ID + "/export/history/" + strconv.FormatInt(rec.ID, 10) + "/server"
+			if ex, ok := findExporter(p.ExportV.exporters, rec.Destination); ok && ex.Service() {
+				// it was sent beside one that cannot be read, which refuses a file
+				if i := slices.IndexFunc(p.ExportV.Picks, func(pr pickRow) bool { return pr.Unreadable }); i >= 0 {
+					p.Error = notRead(p.ExportV.Picks[i].Dir, store.ErrUnreadable)
+				}
+				if !rec.OK {
+					res.Renew = "/settings#conn-" + ex.KeyName()
+					if p.ExportV.CanSend && s.Export.Getenv(ex.TokenEnv()) != "" {
+						res.ServerURL = "/e/" + p.Eng.ID + "/export/history/" + strconv.FormatInt(rec.ID, 10) + "/server"
+					}
 				}
 			}
 			for _, it := range items {

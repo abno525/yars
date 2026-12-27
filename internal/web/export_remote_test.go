@@ -56,12 +56,23 @@ func TestExportUpdatesSentFinding(t *testing.T) {
 		t.Fatalf("send after a revert %v", j.writes)
 	}
 	delete(j.issues, "PEN-1")
-	send()
+	page = send()
 	if strings.Join(j.writes, " ") != "POST PUT PEN-1 PUT PEN-1 POST" {
 		t.Fatalf("after delete %v", j.writes)
 	}
+	if want := `title="PEN-1 was not found, a new issue was made">sent · PEN-1 was not found, a new issue was made</td>`; !strings.Contains(page, want) {
+		t.Errorf("the result lacks %q:\n%s", want, between(page, `role="status"`, "</section>"))
+	}
 	if rm, _, _ := e.srv.Store.DB().ExportRemote("jira", "acme", "F-001"); rm.RemoteID != "PEN-2" {
 		t.Fatalf("not replaced %+v", rm)
+	}
+	if page = send(); strings.Contains(page, "not found") {
+		t.Errorf("the send after it:\n%s", between(page, `role="status"`, "</section>"))
+	}
+	// over MCP too
+	delete(j.issues, "PEN-2")
+	if job := e.mcpEnded(t, wDora, e.mcpStart(t, wDora, "jira", fdir)); len(job.Sent) != 1 || !job.Sent[0].OK || job.Sent[0].Note != "PEN-2 was not found, a new issue was made" {
+		t.Errorf("over MCP: %+v", job)
 	}
 }
 

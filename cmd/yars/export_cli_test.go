@@ -203,6 +203,28 @@ func TestExportCLIUnknownFinding(t *testing.T) {
 	}
 }
 
+// yars export of all findings writes no file when one of them cannot be read, and
+// names it: it may be a finished one. The findings named are a choice.
+func TestExportCLIUnreadableFinding(t *testing.T) {
+	dir := exportFixture2(t)
+	writeTestFile(t, filepath.Join(dir, "engagements", "acme", "findings", "F-002-open-redirect", "finding.md"), "---\n: [\n---\n")
+	for _, c := range []struct {
+		names []string
+		code  int
+		why   string
+	}{{nil, 1, "acme/F-002-open-redirect: cannot be read: "}, {[]string{"F-002"}, 2, "acme/F-002-open-redirect: cannot be read: "}, {[]string{"F-001"}, 0, ""}} {
+		out := filepath.Join(t.TempDir(), "r.html")
+		var log bytes.Buffer
+		code, err := cmdExport(append([]string{"--data", dir, "--exporter", "confluence", "--out", out, "acme"}, c.names...), &log)
+		if code != c.code || (err != nil) != (c.why != "") || err != nil && !strings.HasPrefix(err.Error(), c.why) {
+			t.Errorf("%v: code %d err %v: %s", c.names, code, err, log.String())
+		}
+		if _, err := os.Stat(out); (err == nil) != (c.why == "") {
+			t.Errorf("%v: the file: %v", c.names, err)
+		}
+	}
+}
+
 // Flags go before the engagement: one after it is refused, not taken for
 // a finding (backlog, M8).
 func TestExportCLIFlagAfterEngagement(t *testing.T) {

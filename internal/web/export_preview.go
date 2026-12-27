@@ -17,7 +17,7 @@ func (s *Server) exportPreview(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	refs, wd, msg := s.pickedReport(p.Eng.ID, ticksOf(q))
+	refs, wd, msg := s.pickedReport(p.Eng.ID, ticksOf(q), false)
 	if msg != "" {
 		p.Error = msg
 		s.renderStatus(w, http.StatusBadRequest, "export.html", p)

@@ -157,6 +157,22 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	if len(missing) > 0 {
 		return 2, fmt.Errorf("no finding matches %s", strings.Join(missing, ", "))
 	}
+	if fs.NArg() == 1 {
+		// all of them: one that cannot be read may be a finished one, and nothing
+		// would say that it is missing. Who names the findings has chosen.
+		dirs, err := st.FindingDirs(e.ID)
+		if err != nil {
+			return 1, err
+		}
+		for _, dir := range dirs {
+			if slices.ContainsFunc(refs, func(r store.FindingRef) bool { return r.Dir == dir }) {
+				continue
+			}
+			if _, err := st.Finding(e.ID, dir); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return 1, err
+			}
+		}
+	}
 	var picked []store.FindingRef
 	for _, ref := range refs {
 		if !workflow.Active(ref.F.Meta.Status) {
@@ -320,17 +336,23 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			one, err := run.Run(ctx, *ex, in)
 			in.SkipStatus = in.SkipStatus || one.StatusFailed // another read could take as long
 			remember(one)
+			if len(one.Items) == 1 {
+				it.Note = one.Items[0].Note()
+			}
 			if err != nil {
 				failed, pause = append(failed, err), export.TooMany(err)
 				it.Error = err.Error()
-				continue
+			} else {
+				it.OK, it.URL = true, one.URL
+				if len(one.Items) == 1 {
+					it.Action = one.Items[0].Action
+				}
+				arrived = append(arrived, ref)
+				fmt.Fprintln(out, "published:", one.URL)
 			}
-			it.OK, it.URL = true, one.URL
-			if len(one.Items) == 1 {
-				it.Action = one.Items[0].Action
+			if it.Note != "" {
+				fmt.Fprintln(out, id+":", it.Note)
 			}
-			arrived = append(arrived, ref)
-			fmt.Fprintln(out, "published:", one.URL)
 		}
 	} else {
 		for _, p := range picked {

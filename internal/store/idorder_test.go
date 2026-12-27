@@ -40,6 +40,36 @@ func TestFindingsListedByNumber(t *testing.T) {
 	}
 }
 
+// A folder without a finding.md is no finding. One that cannot be entered, or
+// whose finding.md leads out of the data folder, is listed: what is in it is not
+// known.
+func TestFindingDirsOutOfReach(t *testing.T) {
+	s, dir := withEngagement(t)
+	folder := func(name string) string {
+		p := filepath.Join(dir, "engagements", eng, "findings", name)
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	folder("F-001-empty")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "finding.md"), filepath.Join(folder("F-002-link"), "finding.md")); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"F-002-link"}
+	if os.Geteuid() != 0 { // root enters every folder
+		closed := folder("F-003-closed")
+		if err := os.Chmod(closed, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(closed, 0o700)
+		want = append(want, "F-003-closed")
+	}
+	if dirs, err := s.FindingDirs(eng); err != nil || !slices.Equal(dirs, want) {
+		t.Fatalf("FindingDirs %v %v, want %v", dirs, err, want)
+	}
+}
+
 func TestCompareIDs(t *testing.T) {
 	// in order: each is before every one after it
 	order := []string{"F-1", "F-002", "F-2", "F-2-b", "F-9", "F-10", "F-999", "F-1000", "F-99999999999999999999", "F-100000000000000000000", "A", "F-", "F-1x", "G"}

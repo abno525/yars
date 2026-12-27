@@ -83,7 +83,7 @@
 </form>
 {{end}}
 
-{{define "pick_state"}}<span class="tag status-{{.Shown}}" id="state-{{.Dir}}"{{if .OOB}} hx-swap-oob="true"{{end}}>{{statusLabel .Shown}}</span>{{end}}
+{{define "pick_state"}}<span class="tag {{if .Unreadable}}bad{{else}}status-{{.Shown}}{{end}}" id="state-{{.Dir}}"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if .Unreadable}}Unreadable{{else}}{{statusLabel .Shown}}{{end}}</span>{{end}}
 
 {{define "history_panel"}}<section class="panel compact" id="history"{{if .OOB}} hx-swap-oob="true"{{end}}>
     <div class="panelhead"><h2>History</h2>{{template "count" (len .Rows)}}</div>
@@ -155,7 +155,7 @@
         <td class="fid">{{.ID}}</td>
         <td>{{.Author}}</td>
         <td class="mono{{if and .SentAs (ne .SentAs "server")}} ownkey{{end}}">{{if eq .SentAs ""}}—{{else if eq .SentAs "server"}}server key{{else}}own key{{end}}</td>
-        <td class="clip{{if not .OK}} error{{end}}" title="{{.Error}}">{{if .OK}}{{if .Marked}}sent · marked reported{{else}}sent{{with .Error}} · {{.}}{{end}}{{end}}{{else}}{{.Error}}{{end}}</td>
+        <td class="clip{{if not .OK}} error{{end}}" title="{{.Error}}{{if and .Error .Note}} · {{end}}{{.Note}}">{{if .OK}}{{if .Marked}}sent · marked reported{{else}}sent{{with .Error}} · {{.}}{{end}}{{end}}{{else}}{{.Error}}{{end}}{{with .Note}} · {{.}}{{end}}</td>
         {{if $.HasChange}}<td>{{if .Action}}<span class="tag sent-{{.Action}}">{{.Action}}</span>{{else}}<span class="tag none"></span>{{end}}</td>{{end}}
         {{if $.HasAction}}<td><div class="actions">
           {{- if $.CanUseServerKey .}}<button class="btn secondary sm w136" formaction="{{$.ServerURL}}" name="dir" value="{{.Dir}}">Use server key</button>{{else}}<span class="slot w136"></span>{{end -}}

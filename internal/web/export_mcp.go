@@ -74,6 +74,7 @@ func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (str
 		return "", mcp.Refuse("invalid", msg)
 	}
 	var work jobWork
+	file, statuses := true, exportable // what lacks asks of a file
 	if send {
 		if msg := s.maySend(u, engID, refs); msg != "" {
 			return "", mcp.Refuse("not_allowed", msg)
@@ -83,10 +84,16 @@ func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (str
 		if !ok { // deleted meanwhile
 			return "", mcp.Refuse("invalid", "unknown destination "+strconv.Quote(dest))
 		}
+		file, statuses = !ex.Service(), ex.Statuses
 		work = jobWork{name: ex.Name, dest: ex.ID, pdf: ex.PDF(), service: ex.Service(), build: s.sendJob(u, engID, ex, ticks{Findings: dirsOf(refs)}, nil)}
 	} else {
 		dl := dest[len(mcpDownload):]
 		work = jobWork{name: d.Name, dest: dest, pdf: dl == "pdf", build: s.downloadJob(u, engID, dl, ticks{Findings: dirsOf(refs)})}
+	}
+	if file {
+		if msg := s.lacks(engID, refs, statuses, false); msg != "" {
+			return "", mcp.Refuse("invalid", msg)
+		}
 	}
 	tok, err := s.reserveJobFor(u.Username, engID, work.name)
 	if err != nil { // one of theirs runs, the server's are full or it stops
@@ -97,7 +104,9 @@ func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (str
 }
 
 // Job is u's job tok under engID ("" the newest). What it sent is read from the
-// export history: its row says of each finding what the result page says.
+// export history: its row says of each finding what the result page says. Beside
+// a send to a service it names the findings that cannot be read, as that page
+// does.
 func (x mcpExports) Job(u config.User, engID, tok string) (mcp.ExportJob, bool) {
 	s := x.s
 	var it cachedExport
@@ -111,6 +120,9 @@ func (x mcpExports) Job(u config.User, engID, tok string) (mcp.ExportJob, bool) 
 		return mcp.ExportJob{}, false
 	}
 	j := mcp.ExportJob{ID: tok, State: it.state, File: it.Filename, Size: int64(len(it.Data)), Reason: it.reason}
+	if it.sent != nil {
+		j.Unreadable = s.unreadable(engID)
+	}
 	if it.row == 0 {
 		return j, true
 	}
@@ -120,7 +132,7 @@ func (x mcpExports) Job(u config.User, engID, tok string) (mcp.ExportJob, bool) 
 	}
 	if ok && !strings.HasPrefix(rec.Destination, mcpDownload) {
 		for _, i := range itemsOf(rec) {
-			j.Sent = append(j.Sent, mcp.SentFinding{ID: i.ID, URL: i.URL, Error: i.Error, OK: i.OK, Marked: i.Marked})
+			j.Sent = append(j.Sent, mcp.SentFinding{ID: i.ID, URL: i.URL, Error: i.Error, Note: i.Note, OK: i.OK, Marked: i.Marked})
 		}
 	}
 	return j, true
