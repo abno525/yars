@@ -85,6 +85,8 @@ func TestRawHTMLComments(t *testing.T) {
 		{"empty", "<!--> The text <!-- note -->", "The text"},
 		{"empty in a line", "The <!--> text <!---> goes on.", "The text goes on."},
 		{"in an attribute", "The element <a title=\"<!-- x -->\"> is written.", `The element <a title="<!-- x -->"> is written.`},
+		{"in an attribute at the start of a line", "<div title=\"<!-- note -->\"> is written.", `<div title=""> is written.`},
+		{"in a script", "<script><!-- note --></script> is written.", "<script></script> is written."},
 		{"in code", "`<!-- x -->` is written.", "<!-- x --> is written."},
 		{"without its end", "<!-- is typed.\n\nThe text.", "<!-- is typed. The text."},
 	} {

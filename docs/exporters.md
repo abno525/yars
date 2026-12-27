@@ -159,7 +159,7 @@ jira:
 | a table | a Jira table · the line of dashes is left out |
 | a code block's text | as written |
 | raw HTML, such as `<tenant>` or `<br>` | its text, as written, as in the reports |
-| an HTML comment | its text, as written · the reports leave it out. One without its `-->` is text there too |
+| an HTML comment | its text, as written · the reports leave it out, also one inside `<script>…</script>` or in an attribute of an element that starts a line: write it as code to keep it. One without its `-->` is text there too |
 | a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text · [with attachments on](#jira-attachments) a link to the file |
 | a picture | `[image: <text>]` · [with attachments on](#jira-attachments) the picture |
 
