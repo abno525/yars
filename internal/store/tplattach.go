@@ -9,10 +9,11 @@ import (
 )
 
 // An attachment in the text of a section, as the editor writes it: a picture,
-// ![name](attachments/file), or a link, [text](attachments/file). The address
-// can stand in <> and have a title behind it.
+// ![name](attachments/file), or a link, [text](attachments/file). The text can
+// have brackets in it, one level deep. The address can stand in <> and have a
+// title behind it.
 const (
-	inlineText = `\[((?:[^\[\]\\]|\\.)*)\]`
+	inlineText = `\[((?:[^\[\]\\]|\\.|\[(?:[^\[\]\\]|\\.)*\])*)\]`
 	inlineFile = `\([ \t]*<?attachments/((?:\\?[A-Za-z0-9._-])+)>?(?:[ \t]+"[^"\n]*")?[ \t]*\)`
 )
 

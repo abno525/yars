@@ -19,6 +19,7 @@ func TestUnlinkAttachments(t *testing.T) {
 		"in a line":            {"The page ![a](attachments/a.png) shows it.", "The page shows it.", []string{"a.png"}},
 		"the last line":        {"One.\n\n![](attachments/a.png)", "One.", []string{"a.png"}},
 		"a link":               {"See [the \\[old\\] report](attachments/r.pdf \"scan\"), page 2.", "See the \\[old\\] report, page 2.", []string{"r.pdf"}},
+		"brackets":             {"One.\n\n![shot [1]](attachments/a.png)\n\nSee [the [old] report](attachments/r.pdf) [2].", "One.\n\nSee the [old] report [2].", []string{"a.png", "r.pdf"}},
 		"twice, escaped":       {"[a](attachments/my\\_a.txt) [b](<attachments/my_a.txt>)", "a b", []string{"my_a.txt"}},
 		"an outside address":   {"![a](https://yars.example/attachments/a.png)", "![a](https://yars.example/attachments/a.png)", nil},
 		"another folder":       {"![a](attachments/../a.png)", "![a](attachments/../a.png)", nil},
