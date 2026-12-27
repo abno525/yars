@@ -160,7 +160,7 @@ func TestSimpleTokenScopes(t *testing.T) {
 	if rec := e.do(t, "ben", "POST", "/settings/tokens/new", f, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("create %d", rec.Code)
 	}
-	l := e.srv.Tokens.ListFor("ben")
+	l := e.tokensOf(t, "ben")
 	if len(l) != 1 || !slices.Equal(l[0].Scopes, []string{"approve", "status"}) {
 		t.Fatalf("tokens %+v", l)
 	}

@@ -137,8 +137,12 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, v
 		if err != nil {
 			return err
 		}
+		tokens, err := s.Tokens.List()
+		if err != nil {
+			return err
+		}
 		count := map[string]int{}
-		for _, t := range s.Tokens.List() {
+		for _, t := range tokens {
 			count[t.User]++
 		}
 		locks, err := s.Store.DB().Lockouts()

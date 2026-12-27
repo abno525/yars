@@ -82,8 +82,8 @@ func TestTokenForAnother(t *testing.T) {
 		if errors.Is(err, ErrNotOwn) != c.refused || !c.refused && err != nil {
 			t.Errorf("%s makes one for %s: %v", c.actor, c.user, err)
 		}
-		if n := len(tk.ListFor(c.user)); (n == 0) != c.refused {
-			t.Errorf("%s for %s: %d tokens", c.actor, c.user, n)
+		if l, err := tk.ListFor(c.user); err != nil || (len(l) == 0) != c.refused {
+			t.Errorf("%s for %s: %d tokens, %v", c.actor, c.user, len(l), err)
 		}
 	}
 }

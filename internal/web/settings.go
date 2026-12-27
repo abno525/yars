@@ -216,7 +216,11 @@ func (s *Server) settingsBase(r *http.Request) (*page, error) {
 		return nil, err
 	}
 	now := time.Now()
-	for _, t := range s.Tokens.ListFor(u.Username) {
+	tokens, err := s.Tokens.ListFor(u.Username)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tokens {
 		p.Settings.Tokens = append(p.Settings.Tokens, tokenRowOf(t, now, s.flow().Simple))
 	}
 	conns, err := d.Connections(u.Username)

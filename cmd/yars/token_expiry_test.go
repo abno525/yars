@@ -66,6 +66,18 @@ func TestTokenListTakesNoName(t *testing.T) {
 	}
 }
 
+// yars token list that cannot read the tokens says so: an empty list would say
+// that there are none.
+func TestTokenListFails(t *testing.T) {
+	dir := accounts(t, false, "ann")
+	if _, err := openDB(t, dir).Exec("ALTER TABLE tokens RENAME TO gone"); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, e := yars(t, "", "token", "list", "--data", dir); code != 1 || out != "" || !strings.Contains(e, "no such table") {
+		t.Errorf("exit %d %q %q", code, out, e)
+	}
+}
+
 // yars token add gives a token 90 days unless told otherwise: --days N,
 // --expires <date> (to the end of that day, UTC) or --expires never. A date
 // that is past or does not read, and both flags together, make no token.

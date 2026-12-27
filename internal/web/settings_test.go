@@ -127,7 +127,7 @@ func TestTokenCreatedOnce(t *testing.T) {
 	if first.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("page with the secret is cacheable")
 	}
-	if n := len(auth.NewTokens(e.srv.Store.DB()).ListFor("alice")); n != 1 {
+	if n := len(e.tokensOf(t, "alice")); n != 1 {
 		t.Fatalf("tokens after create and reload: %d", n)
 	}
 	tokens := auth.NewTokens(e.srv.Store.DB())
@@ -173,7 +173,7 @@ func TestTokenCreatedOnce(t *testing.T) {
 	if rec := e.do(t, "alice", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", url.Values{}, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("revoke: %d", rec.Code)
 	}
-	if l := tokens.ListFor("alice"); len(l) != 1 {
+	if l := e.tokensOf(t, "alice"); len(l) != 1 {
 		t.Fatalf("tokens left %d", len(l))
 	}
 }
@@ -276,7 +276,7 @@ func TestTokenNeedsPassword(t *testing.T) {
 		if rec.Code != http.StatusBadRequest || !strings.Contains(body, `<p class="error" title="Password is wrong">Password is wrong</p>`) {
 			t.Fatalf("%s: %d\n%s", name, rec.Code, body)
 		}
-		if secretRe.MatchString(body) || strings.Contains(body, "not-the-password") || len(tokens.ListFor("alice")) != 0 {
+		if secretRe.MatchString(body) || strings.Contains(body, "not-the-password") || len(e.tokensOf(t, "alice")) != 0 {
 			t.Fatalf("%s: a token was made, or the password is back in the form", name)
 		}
 		// the other choices are kept
@@ -299,7 +299,7 @@ func TestTokenNeedsPassword(t *testing.T) {
 	// the right password: one token, and it works
 	rec := e.do(t, "alice", "POST", "/settings/tokens/new", form("pw"), nil)
 	tok := secretRe.FindString(e.follow(t, "alice", rec))
-	if u, info, ok := tokens.Verify(tok, db.TokenMCP); !ok || u.Username != "alice" || info.Name != "laptop" || len(tokens.ListFor("alice")) != 1 {
+	if u, info, ok := tokens.Verify(tok, db.TokenMCP); !ok || u.Username != "alice" || info.Name != "laptop" || len(e.tokensOf(t, "alice")) != 1 {
 		t.Fatalf("token with the password: %v %+v", ok, info)
 	}
 	// Q2: the token stays after a password change
@@ -329,7 +329,7 @@ func TestTokenPasswordCountsAttempts(t *testing.T) {
 	if _, ok := e.srv.Auth.Check("alice", "pw"); ok {
 		t.Fatal("five wrong passwords on the token form did not count as login attempts")
 	}
-	if n := len(auth.NewTokens(e.srv.Store.DB()).ListFor("alice")); n != 0 {
+	if n := len(e.tokensOf(t, "alice")); n != 0 {
 		t.Fatalf("%d tokens", n)
 	}
 }

@@ -113,7 +113,7 @@ func TestMCPAccountToken(t *testing.T) {
 	form := func(pw string) url.Values {
 		return url.Values{"name": {"laptop"}, "kind": {"mcp"}, "access": {"actions"}, "action": {"create", "edit"}, "engs": {"all"}, "expires": {"30"}, "password": {pw}}
 	}
-	tokens := func() []db.TokenInfo { return e.srv.Tokens.ListFor("bot") }
+	tokens := func() []db.TokenInfo { return e.tokensOf(t, "bot") }
 	if rec := e.do(t, "dora", "POST", botToken, form("wrong"), nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Password is wrong") || !strings.Contains(rec.Body.String(), `action="`+botToken+`"`) || len(tokens()) != 0 {
 		t.Fatalf("a wrong password: %d, %d tokens", rec.Code, len(tokens()))
 	}
@@ -153,7 +153,7 @@ func TestTokenForAPersonRefused(t *testing.T) {
 		if rec := e.do(t, "dora", "GET", p, nil, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s: %d", p, rec.Code)
 		}
-		if rec := e.do(t, "dora", "POST", p, f, nil); rec.Code != http.StatusNotFound || len(e.srv.Tokens.ListFor(name)) != 0 {
+		if rec := e.do(t, "dora", "POST", p, f, nil); rec.Code != http.StatusNotFound || len(e.tokensOf(t, name)) != 0 {
 			t.Errorf("POST %s: %d", p, rec.Code)
 		}
 	}

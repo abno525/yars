@@ -24,6 +24,30 @@ type factor struct {
 	at       time.Time
 }
 
+// Start, Finish and Waiting are Auth's with a yes or no; no is ErrRefused, on a
+// database that works.
+func (f *factor) Start(username, pw string) (token, pending string, ok bool) {
+	token, pending, err := f.Auth.Start(username, pw)
+	return token, pending, yes(err)
+}
+
+func (f *factor) Finish(pending, code string) (token, username string, ok bool) {
+	token, username, err := f.Auth.Finish(pending, code)
+	return token, username, yes(err)
+}
+
+func (f *factor) Waiting(pending string) (string, bool) {
+	name, err := f.Auth.Waiting(pending)
+	return name, yes(err)
+}
+
+func yes(err error) bool {
+	if err != nil && err != ErrRefused {
+		panic(err)
+	}
+	return err == nil
+}
+
 func newBox(t *testing.T, b byte) func() (*secret.Box, error) {
 	t.Helper()
 	box, err := secret.New([]byte(strings.Repeat(string(rune(b)), 32)))

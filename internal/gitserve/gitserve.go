@@ -53,7 +53,7 @@ type Server struct {
 	CanSee func(u config.User, eng string) bool
 	// NeedsTwoFactor, when set, reports whether u has to set two-factor login
 	// up first: its password is refused with that, a token goes on working.
-	NeedsTwoFactor func(u config.User) bool
+	NeedsTwoFactor func(u config.User) (bool, error)
 	// MaxBody caps the body of a git request, with or without a length; each
 	// is spooled to a temporary file before git starts. 0 = DefaultMaxBody.
 	MaxBody int64
@@ -63,7 +63,7 @@ type Server struct {
 	// cut. 0 = DefaultIdleTimeout.
 	IdleTimeout time.Duration
 	// Logger takes what git http-backend and its CGI wrapper write to
-	// stderr, a line each; nil writes none.
+	// stderr, a line each, and the server's own; nil writes none.
 	Logger *slog.Logger
 
 	mu      sync.Mutex
@@ -251,7 +251,11 @@ func (s *Server) check(user, pw string) (config.User, error) {
 	c, ok := s.cache[key]
 	s.mu.Unlock()
 	if ok && time.Now().Before(c.exp) {
-		if cur, found := s.Auth.Lookup(user); found && cur.PasswordHash == c.user.PasswordHash && !cur.TwoFactor {
+		cur, found, err := s.Auth.Account(user)
+		if err != nil {
+			return config.User{}, err
+		}
+		if found && cur.PasswordHash == c.user.PasswordHash && !cur.TwoFactor {
 			return cur, nil
 		}
 		s.mu.Lock()
@@ -365,7 +369,7 @@ func (s *Server) Handler() http.Handler {
 			var info db.TokenInfo
 			var owner config.User
 			owner, info, err = s.Tokens.Lookup(pw, db.TokenGit)
-			if err != auth.ErrRefused && info.User != name {
+			if (err == nil || err == auth.ErrMustChange) && info.User != name {
 				err = auth.ErrRefused // the token's own account only
 			}
 			u, tok = owner, &info
@@ -376,16 +380,16 @@ func (s *Server) Handler() http.Handler {
 			}
 		}
 		if err != nil {
-			refuseLogin(w, err)
+			s.refuseLogin(w, r, err)
 			return
 		}
 		rq.SetUser(u.Username)
 		if tok != nil {
 			rq.SetToken(tok.ID)
-		} else if s.NeedsTwoFactor != nil && s.NeedsTwoFactor(u) {
+		} else if err := s.factorFirst(u); err != nil {
 			// asked for each request, never kept with the login: an admin can
 			// require it while git's password is in the cache
-			refuseLogin(w, auth.ErrSetUpTwoFactor)
+			s.refuseLogin(w, r, err)
 			return
 		}
 		if p := r.URL.Path; !strings.HasPrefix(p, "/git/e/") {
@@ -488,7 +492,7 @@ func (s *Server) Handler() http.Handler {
 			defer func() { f.Close(); os.Remove(f.Name()) }()
 			r2.Body, r2.ContentLength, r2.TransferEncoding = f, body.n, nil
 			// the body can have taken long: what let the request in is asked again
-			if !s.again(w, name, pw, u, tok, eng) {
+			if !s.again(w, r, name, pw, u, tok, eng) {
 				return
 			}
 		}

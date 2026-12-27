@@ -84,14 +84,21 @@ func (t *Tokens) Verify(token, kind string) (config.User, db.TokenInfo, bool) {
 // Lookup is Verify with the reason of a refusal: ErrMustChange for a good
 // token of an account that must set a new password first (it is told so;
 // the token's info comes back, its account does not), ErrRefused for
-// everything else.
+// everything else. Any other error is the database's and says nothing about
+// the token.
 func (t *Tokens) Lookup(token, kind string) (config.User, db.TokenInfo, error) {
 	info, ok, err := t.db.TokenByHash(hashSecret(token))
-	if err != nil || !ok || info.Kind != kind || !info.Valid(t.now()) {
+	if err != nil {
+		return config.User{}, db.TokenInfo{}, err
+	}
+	if !ok || info.Kind != kind || !info.Valid(t.now()) {
 		return config.User{}, db.TokenInfo{}, ErrRefused
 	}
 	u, ok, err := t.db.User(info.User)
-	if err != nil || !ok || u.Disabled {
+	if err != nil {
+		return config.User{}, db.TokenInfo{}, err
+	}
+	if !ok || u.Disabled {
 		return config.User{}, db.TokenInfo{}, ErrRefused
 	}
 	if u.MustChange {
@@ -124,13 +131,7 @@ func (t *Tokens) RevokeID(actor string, id int64, owner, last4 string) error {
 }
 
 // List returns every token.
-func (t *Tokens) List() []db.TokenInfo {
-	l, _ := t.db.Tokens()
-	return l
-}
+func (t *Tokens) List() ([]db.TokenInfo, error) { return t.db.Tokens() }
 
 // ListFor returns user's tokens.
-func (t *Tokens) ListFor(user string) []db.TokenInfo {
-	l, _ := t.db.UserTokens(user)
-	return l
-}
+func (t *Tokens) ListFor(user string) ([]db.TokenInfo, error) { return t.db.UserTokens(user) }

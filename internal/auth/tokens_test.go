@@ -46,7 +46,7 @@ func TestTokens(t *testing.T) {
 		t.Fatal("token for an unknown account")
 	}
 	// another process (yars token revoke) shares the database: instant effect
-	if l := NewTokens(d).List(); len(l) != 1 || l[0].User != "bob" {
+	if l, err := NewTokens(d).List(); err != nil || len(l) != 1 || l[0].User != "bob" {
 		t.Fatalf("list %+v", l)
 	}
 	if err := NewTokens(d).Revoke("cli", "bob"); err != nil {
@@ -79,7 +79,7 @@ func TestScopedTokenVerify(t *testing.T) {
 	if !ok || u.Username != "bob" || got.ID != info.ID || !got.ReadOnly() {
 		t.Fatalf("verify %+v %+v %v", u, got, ok)
 	}
-	if l := tk.ListFor("bob"); len(l) != 1 || l[0].LastUsed == "" {
+	if l, err := tk.ListFor("bob"); err != nil || len(l) != 1 || l[0].LastUsed == "" {
 		t.Fatalf("last use not recorded: %+v", l)
 	}
 	// expired

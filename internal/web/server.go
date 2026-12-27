@@ -245,6 +245,9 @@ func (s *Server) Handler() http.Handler {
 	if s.Auth.LoginURL == nil {
 		s.Auth.LoginURL = loginURL
 	}
+	if s.Auth.Fail == nil {
+		s.Auth.Fail = s.fail
+	}
 	if s.Auth.Box == nil {
 		s.Auth.Box = s.secrets
 	}

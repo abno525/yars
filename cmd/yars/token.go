@@ -70,7 +70,11 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 	tk.Logger = termLogger()
 	switch args[0] {
 	case "list":
-		for _, t := range tk.List() {
+		tokens, err := tk.List()
+		if err != nil {
+			return 1, err
+		}
+		for _, t := range tokens {
 			e := strings.Join(t.Engagements, ",")
 			if e == "" {
 				e = "all"

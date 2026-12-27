@@ -2,9 +2,12 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -105,6 +108,83 @@ func TestErrorPageReasonAndRequest(t *testing.T) {
 		!strings.Contains(b, `<tr><th scope="row">Reason</th><td class="text">internal error</td></tr>`) ||
 		!strings.Contains(b, `<tr><th scope="row">Request</th><td class="text mono">`+id+`</td></tr>`) {
 		t.Fatalf("500: %d id %q\n%s", rec.Code, id, b)
+	}
+}
+
+// A database that fails is an internal error, and its cause is in the log with
+// the request's ID. It is no wrong password, no ended session, no logout and no
+// empty list of tokens.
+func TestFailingDatabaseIsAnInternalError(t *testing.T) {
+	const noRoom = " BEGIN SELECT RAISE(ABORT, 'no room left'); END"
+	login := url.Values{"username": {"alice"}, "password": {"pw"}}
+	for _, c := range []struct {
+		breaks, user, method, path string
+		form                       url.Values
+		hdr                        map[string]string
+	}{
+		{"CREATE TRIGGER full BEFORE INSERT ON login_attempts" + noRoom, "", "POST", "/login", login, nil},
+		{"CREATE TRIGGER full BEFORE INSERT ON sessions" + noRoom, "", "POST", "/login", login, nil},
+		{"ALTER TABLE users RENAME TO gone", "", "POST", "/login", login, nil},
+		{"ALTER TABLE users RENAME TO gone", "alice", "GET", "/settings", nil, nil},
+		{"ALTER TABLE sessions RENAME TO gone", "alice", "GET", "/settings", nil, asPage},
+		{"ALTER TABLE sessions RENAME TO gone", "alice", "POST", fpath + "/chat", url.Values{"text": {"hi"}}, hxReq},
+		{"CREATE TRIGGER full BEFORE DELETE ON sessions" + noRoom, "alice", "POST", "/logout", url.Values{}, nil},
+		{"ALTER TABLE tokens RENAME TO gone", "dora", "GET", "/admin/tokens", nil, nil},
+		{"ALTER TABLE tokens RENAME TO gone", "dora", "GET", "/admin/users", nil, nil},
+		{"ALTER TABLE tokens RENAME TO gone", "alice", "GET", "/settings", nil, nil},
+		{"ALTER TABLE tokens RENAME TO gone", "alice", "GET", "/docs/mcp", nil, nil},
+	} {
+		e := setup(t)
+		what := c.breaks + ", " + c.method + " " + c.path
+		if _, err := e.srv.Store.DB().Exec(c.breaks); err != nil {
+			t.Fatal(err)
+		}
+		rec := e.do(t, c.user, c.method, c.path, c.form, c.hdr)
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "internal error") {
+			t.Errorf("%s: %d to %q", what, rec.Code, rec.Header().Get("Location"))
+		}
+		if l := e.log.With("request failed"); len(l) != 1 || l[0].Str("req") != rec.Header().Get("X-Request-ID") ||
+			!strings.Contains(l[0].Str("err"), "no room left") && !strings.Contains(l[0].Str("err"), "no such table") {
+			t.Errorf("%s: the log:\n%s", what, e.log.Text())
+		}
+		if strings.Contains(e.log.Text(), "login failed") || len(e.auditOf(t, db.LoginFail)) != 0 {
+			t.Errorf("%s: it is told as a failed login:\n%s", what, e.log.Text())
+		}
+		if c.path == "/logout" && len(rec.Result().Cookies()) != 0 {
+			t.Errorf("%s: the browser's cookies: %v", what, rec.Result().Cookies())
+		}
+	}
+}
+
+// So it is for the login's code, which may be sent again once the database
+// works.
+func TestFailingDatabaseAtTheCode(t *testing.T) {
+	e := setup(t)
+	d := e.srv.Store.DB()
+	sec, codes := e.factorOn(t, "alice")
+	_, wait := e.password(t, "alice", "")
+	for what, c := range map[string]struct{ breaks, mends, code string }{
+		"a try":           {"CREATE TRIGGER full BEFORE INSERT ON login_attempts BEGIN SELECT RAISE(ABORT, 'no room left'); END", "DROP TRIGGER full", "x"},
+		"a code":          {"CREATE TRIGGER full BEFORE UPDATE ON two_factor BEGIN SELECT RAISE(ABORT, 'no room left'); END", "DROP TRIGGER full", e.code(t, sec)},
+		"a recovery code": {"ALTER TABLE recovery_codes RENAME TO gone", "ALTER TABLE gone RENAME TO recovery_codes", codes[0]},
+		"the account":     {"ALTER TABLE users RENAME TO gone", "ALTER TABLE gone RENAME TO users", "x"},
+	} {
+		if _, err := d.Exec(c.breaks); err != nil {
+			t.Fatal(err)
+		}
+		e.log.Reset()
+		if rec := e.do(t, "", "POST", "/login/code", url.Values{"code": {c.code}}, wait); rec.Code != http.StatusInternalServerError {
+			t.Errorf("%s: %d to %q", what, rec.Code, rec.Header().Get("Location"))
+		}
+		if l := e.log.With("request failed"); len(l) != 1 || strings.Contains(e.log.Text(), "login failed") || len(e.auditOf(t, db.LoginCodeFail)) != 0 {
+			t.Errorf("%s: the log:\n%s", what, e.log.Text())
+		}
+		if _, err := d.Exec(c.mends); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rec := e.do(t, "", "POST", "/login/code", url.Values{"code": {codes[0]}}, wait); rec.Code != http.StatusSeeOther || cookieOf(rec, auth.CookieName) == "" {
+		t.Errorf("the same code afterwards: %d", rec.Code)
 	}
 }
 

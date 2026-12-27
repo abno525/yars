@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/auth"
-	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/secret"
 	"github.com/abno525/yars/internal/store"
@@ -19,10 +18,7 @@ import (
 // already ends when an admin switches it on. A Git token goes on working.
 func TestGitPasswordTwoFactorRequired(t *testing.T) {
 	e := setupEnv(t)
-	e.gs.NeedsTwoFactor = func(u config.User) bool {
-		need, err := e.st.NeedsTwoFactor(u)
-		return need || err != nil
-	}
+	e.gs.NeedsTwoFactor = e.st.NeedsTwoFactor
 	fetch := e.srv.URL + "/git/e/acme/info/refs?service=git-upload-pack"
 	if c, body := statusBody(t, fetch, "alice", "pw"); c != 200 {
 		t.Fatalf("before: %d %q", c, body)

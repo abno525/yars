@@ -44,6 +44,58 @@ func TestFailedGitPasswordReachesTheServiceLog(t *testing.T) {
 	}
 }
 
+// A login that cannot be looked up is the server's failure, for a password, a
+// password git has already and a token alike: the answer asks for no other one,
+// and the cause is in the service log.
+func TestGitLoginOnFailingDatabase(t *testing.T) {
+	const path = "/git/e/acme/info/refs?service=git-upload-pack"
+	for name, c := range map[string]struct {
+		token, before bool
+		gone          string // the table
+	}{
+		"password":         {false, false, "users"},
+		"password, cached": {false, true, "users"},
+		"password, a rule": {false, true, "server_settings"},
+		"token":            {true, false, "tokens"},
+		"token's account":  {true, false, "users"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setupEnv(t)
+			lg, out := logs.NewRecorder()
+			e.gs.Logger, e.gs.Auth.Logger, e.gs.NeedsTwoFactor = lg, lg, e.st.NeedsTwoFactor
+			pw := "pw"
+			if c.token {
+				pw = e.tokR
+			}
+			if c.before {
+				if code, body := statusBody(t, e.srv.URL+path, "alice", pw); code != 200 {
+					t.Fatalf("before: %d %q", code, body)
+				}
+			}
+			if _, err := e.d.Exec("ALTER TABLE " + c.gone + " RENAME TO gone"); err != nil {
+				t.Fatal(err)
+			}
+			if code, body := statusBody(t, e.srv.URL+path, "alice", pw); code != http.StatusInternalServerError || body != "internal error\n" {
+				t.Errorf("%d %q", code, body)
+			}
+			if l := out.With("git: a login is not checked"); len(l) != 1 || !strings.Contains(l[0].Str("err"), "no such table") || strings.Contains(out.Text(), "login failed") {
+				t.Errorf("log:\n%s", out.Text())
+			}
+		})
+	}
+	// so it is when the login is asked again after a request's body
+	for name, token := range map[string]bool{"password": false, "token": true} {
+		e := setupEnv(t)
+		pw := "pw"
+		if token {
+			pw = e.tokR
+		}
+		if code, body := e.slowFetch(t, pw, func() error { _, err := e.d.Exec("ALTER TABLE users RENAME TO gone"); return err }); code != http.StatusInternalServerError {
+			t.Errorf("%s, after the body: %d %q", name, code, body)
+		}
+	}
+}
+
 // What git http-backend writes to stderr is a line of the service log each,
 // with the engagement and the account, never free text on the process's own
 // stderr.

@@ -36,6 +36,10 @@ type Auth struct {
 	// means "/login". The website sets it, to come back to the page after the
 	// login; what it returns is used as the redirect's address as it is.
 	LoginURL func(*http.Request) string
+	// Fail is how Require answers a request whose session cannot be read; nil
+	// writes a line and answers 500. The website sets it to its own internal
+	// error.
+	Fail func(http.ResponseWriter, error)
 	// Box opens the box that encrypts the keys of the second factor
 	// (web.Server.Handler sets it to the server's own when nil).
 	Box func() (*secret.Box, error)
@@ -68,19 +72,33 @@ func New(d *db.DB) *Auth {
 	return &Auth{db: d, dummy: dummyHash}
 }
 
-// Users returns all accounts sorted by username.
+// Users returns all accounts sorted by username: none, and a line in the log,
+// when they cannot be read.
 func (a *Auth) Users() []config.User {
-	us, _ := a.db.Users()
+	us, err := a.db.Users()
+	if err != nil {
+		a.log().Error("the accounts are not read", "err", err)
+	}
 	return us
 }
 
-// Lookup returns one active account (a disabled one is not found).
-func (a *Auth) Lookup(name string) (config.User, bool) {
-	u, ok, _ := a.db.User(name)
-	if !ok || u.Disabled {
-		return config.User{}, false
+// Account returns one active account (a disabled one is not found).
+func (a *Auth) Account(name string) (config.User, bool, error) {
+	u, ok, err := a.db.User(name)
+	if err != nil || !ok || u.Disabled {
+		return config.User{}, false, err
 	}
-	return u, true
+	return u, true, nil
+}
+
+// Lookup is Account for a caller with no error to answer: one that cannot be
+// read is not found, and the log says why.
+func (a *Auth) Lookup(name string) (config.User, bool) {
+	u, ok, err := a.Account(name)
+	if err != nil {
+		a.log().Error("an account is not read", "err", err)
+	}
+	return u, ok
 }
 
 // MinPassword is the shortest password YARS accepts, in characters, and
@@ -162,12 +180,15 @@ func (a *Auth) Verify(username, pw string) bool {
 // count, only a good code does (Code): else who knows the password could
 // guess codes for ever. An MCP account has no password: a try of one takes as
 // long, and ends as, a try of a name without an account. The error of a wrong
-// password and of a locked name is ErrRefused.
+// password and of a locked name is ErrRefused; any other is the database's.
 func (a *Auth) verify(username, pw string) (config.User, error) {
 	if err := a.attempt(username); err != nil {
 		return config.User{}, err
 	}
-	u, ok := a.Lookup(username)
+	u, ok, err := a.Account(username)
+	if err != nil {
+		return config.User{}, err
+	}
 	ok = ok && !u.MCP
 	hash := a.dummy
 	if ok {
@@ -180,7 +201,7 @@ func (a *Auth) verify(username, pw string) (config.User, error) {
 	case u.TwoFactor:
 		return u, a.db.LoginHalf(username)
 	}
-	_, _, err := a.db.LoginDone(username, true)
+	_, _, err = a.db.LoginDone(username, true)
 	return u, err
 }
 
@@ -263,50 +284,73 @@ func (a *Auth) whoFrom(username string, r *http.Request) []any {
 // LockedUntil reports whether username is locked out of password logins
 // now, and until when.
 func (a *Auth) LockedUntil(username string) (time.Time, bool) {
-	t, ok, _ := a.db.LockedUntil(username)
+	t, ok, err := a.db.LockedUntil(username)
+	if err != nil {
+		a.log().Error("a lockout is not read", "err", err)
+	}
 	return t, ok
 }
 
 // Login is Start for an account without a second factor (the first run); one
 // that needs a code is refused.
 func (a *Auth) Login(username, pw string) (string, bool) {
-	tok, _, ok := a.Start(username, pw)
-	return tok, ok && tok != ""
+	tok, _, err := a.Start(username, pw)
+	if err != nil && err != ErrRefused {
+		a.log().Error("a login is not checked", "err", err)
+	}
+	return tok, err == nil && tok != ""
 }
 
-func (a *Auth) Logout(token string) { a.db.DeleteSession(hashSecret(token)) }
+// Logout ends the session of token; with an error it goes on.
+func (a *Auth) Logout(token string) error { return a.db.DeleteSession(hashSecret(token)) }
 
-func (a *Auth) User(r *http.Request) (config.User, bool) {
-	c, err := r.Cookie(CookieName)
-	if err != nil {
-		return config.User{}, false
-	}
-	name, ok, _ := a.db.SessionUser(hashSecret(c.Value))
-	if !ok {
-		return config.User{}, false
-	}
-	return a.Lookup(name)
-}
+// User is the account r is signed in as; ErrRefused without a session.
+func (a *Auth) User(r *http.Request) (config.User, error) { return a.signedIn(r, a.db.SessionUser) }
 
 // Still is User for a request that was let in before and is still being
 // answered (an open event stream, a large upload): the account as it is now,
 // while its session holds. It is no use of the session: nothing is written.
-func (a *Auth) Still(r *http.Request) (config.User, bool) {
+func (a *Auth) Still(r *http.Request) (config.User, error) { return a.signedIn(r, a.db.SessionAlive) }
+
+// signedIn is the active account of r's session, which session finds.
+func (a *Auth) signedIn(r *http.Request, session func(hash string) (string, bool, error)) (config.User, error) {
 	c, err := r.Cookie(CookieName)
 	if err != nil {
-		return config.User{}, false
+		return config.User{}, ErrRefused
 	}
-	name, ok, _ := a.db.SessionAlive(hashSecret(c.Value))
+	name, ok, err := session(hashSecret(c.Value))
+	if err != nil {
+		return config.User{}, err
+	}
 	if !ok {
-		return config.User{}, false
+		return config.User{}, ErrRefused
 	}
-	return a.Lookup(name)
+	u, ok, err := a.Account(name)
+	if err == nil && !ok {
+		err = ErrRefused
+	}
+	return u, err
+}
+
+// notRead answers a request whose session cannot be read: it is no request
+// without one.
+func (a *Auth) notRead(w http.ResponseWriter, err error) {
+	if a.Fail != nil {
+		a.Fail(w, err)
+		return
+	}
+	a.log().Error("a session is not read", "err", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
 func (a *Auth) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u, ok := a.User(r)
-		if !ok {
+		u, err := a.User(r)
+		if err != nil && err != ErrRefused {
+			a.notRead(w, err)
+			return
+		}
+		if err != nil {
 			// htmx requests from an open page: the page keeps what was typed
 			if r.Header.Get("HX-Request") == "true" {
 				http.Error(w, "Session expired", http.StatusUnauthorized)

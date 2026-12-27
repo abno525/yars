@@ -51,7 +51,7 @@ func TestMustChangeRefusesTokensAndCheck(t *testing.T) {
 	if _, _, ok := tk.Verify(git, db.TokenGit); !ok {
 		t.Fatal("the git token after the new password")
 	}
-	if l := tk.ListFor("pen2"); len(l) != 2 {
+	if l, err := tk.ListFor("pen2"); err != nil || len(l) != 2 {
 		t.Fatalf("tokens after the reset: %d", len(l))
 	}
 	if _, ok := a.Check("pen2", "new-password-1"); !ok {

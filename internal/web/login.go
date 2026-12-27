@@ -16,11 +16,15 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// a disabled account gets the same answer as a wrong password
-	tok, pending, ok := s.Auth.Start(r.FormValue("username"), r.FormValue("password"))
+	tok, pending, err := s.Auth.Start(r.FormValue("username"), r.FormValue("password"))
+	if err != nil && !errors.Is(err, auth.ErrRefused) {
+		s.fail(w, err)
+		return
+	}
 	// the page to go on to: the form's field is the client's, so it is judged
 	// again here (safeNext); it goes into no log line
 	next := safeNext(r.FormValue("next"))
-	if !ok {
+	if err != nil {
 		s.Auth.LogFailedLogin("login", r.FormValue("username"), r)
 		// the username stays filled in (never the password)
 		form := url.Values{"username": {r.FormValue("username")}}
@@ -75,7 +79,11 @@ func lockLeft(d time.Duration) string {
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(auth.CookieName); err == nil {
-		s.Auth.Logout(c.Value)
+		// a session that goes on keeps its cookie: Log out can be pressed again
+		if err := s.Auth.Logout(c.Value); err != nil {
+			s.fail(w, err)
+			return
+		}
 	}
 	s.Auth.ClearCookie(w)
 	http.SetCookie(w, &http.Cookie{Name: lastEngCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: s.Auth.Secure})

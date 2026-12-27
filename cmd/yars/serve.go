@@ -430,10 +430,7 @@ func serverParts(r *gitrepo.Repo, cfg config.Config, d *db.DB, st *store.Store, 
 
 // gitServer is the git endpoint of yars serve.
 func gitServer(r *gitrepo.Repo, au *auth.Auth, tokens *auth.Tokens, st *store.Store) *gitserve.Server {
-	return &gitserve.Server{Repo: r, Auth: au, Tokens: tokens, CanSee: st.CanSee,
-		// an error holds the password back: who may not log in on the website
-		// does not get in here
-		NeedsTwoFactor: func(u config.User) bool { need, err := st.NeedsTwoFactor(u); return need || err != nil }}
+	return &gitserve.Server{Repo: r, Auth: au, Tokens: tokens, CanSee: st.CanSee, NeedsTwoFactor: st.NeedsTwoFactor}
 }
 
 // serve runs the server until ctx is cancelled, then stops it: queued

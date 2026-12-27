@@ -21,10 +21,12 @@ var (
 // "" = none), asked again in a request that takes long: the account as it is
 // now, or why it may not go on.
 func (s *Server) still(r *http.Request, eng string) (config.User, error) {
-	u, ok := s.Auth.Still(r)
+	u, err := s.Auth.Still(r)
 	switch {
-	case !ok:
+	case errors.Is(err, auth.ErrRefused):
 		return config.User{}, errNoSession
+	case err != nil:
+		return config.User{}, err
 	case u.MustChange:
 		return config.User{}, errNewPassword
 	}
