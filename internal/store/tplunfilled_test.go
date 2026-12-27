@@ -1,6 +1,9 @@
 package store
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -88,7 +91,7 @@ func TestUnfilledHoldsComplete(t *testing.T) {
 // hold their placeholders: it is refused until they are filled. The details
 // rows and the CVSS reasons do not move, so theirs do not count.
 func TestUnfilledHoldsMerge(t *testing.T) {
-	s, _ := withEngagement(t)
+	s, dir := withEngagement(t)
 	dst, err := s.CreateFinding(eng, "Target", alice)
 	if err != nil {
 		t.Fatal(err)
@@ -97,34 +100,31 @@ func TestUnfilledHoldsMerge(t *testing.T) {
 	src := fromTpl(t, s, "asked").Dir
 	const all = "cannot merge F-002: fill {{host}} in Description; fill {{url}} in Description"
 	was := bodyOf(load(t, s, dst.Dir).F, "Description")
-	refused := func(want string) {
+	refused := func(want string, err error) {
 		t.Helper()
-		if err := s.Merge(eng, src, dst.Dir, uDora); !denied(err) || err.Error() != want {
+		if !denied(err) || err.Error() != want {
 			t.Errorf("merge: %v", err)
 		}
 		if m := load(t, s, src).F.Meta; m.Status != "draft" || m.Withdrawn != nil || bodyOf(load(t, s, dst.Dir).F, "Description") != was {
 			t.Errorf("a refused merge changed something: %+v", m)
 		}
 	}
-	refused(all)
+	refused(all, s.Merge(eng, src, dst.Dir, uDora))
 	if err := s.UpdateSection(eng, src, "Description", "On api.", "", alice); err != nil {
 		t.Fatal(err)
 	}
-	// one that comes back between the first look and the commit
-	back := true
-	s.OnEvent(func(e Event) {
-		if back && e.Kind == EventStatus && e.Action == string(workflow.Withdraw) {
-			back = false
-			if err := s.UpdateSection(eng, src, "Impact", "Of {{client}}.", "", uDora); err != nil {
-				t.Error(err)
-			}
-		}
-	})
-	refused("cannot merge F-002: fill {{client}} in Impact")
-	if back {
-		t.Error("nothing was written meanwhile")
-	}
 	if err := s.UpdateSection(eng, src, "Impact", "Of ACME.", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	// one that comes back between the first look and the commit
+	filled := rawFile(t, dir, src)
+	fp := filepath.Join(dir, "engagements", eng, "findings", src, "finding.md")
+	end := waitingMerge(t, s, src, dst.Dir)
+	if err := os.WriteFile(fp, bytes.Replace(filled, []byte("Of ACME."), []byte("Of {{client}}."), 1), 0o644); err != nil {
+		t.Error(err)
+	}
+	refused("cannot merge F-002: fill {{client}} in Impact", end())
+	if err := os.WriteFile(fp, filled, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Merge(eng, src, dst.Dir, uDora); err != nil {

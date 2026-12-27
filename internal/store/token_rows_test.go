@@ -163,8 +163,7 @@ func TestDismissNamesTheToken(t *testing.T) {
 }
 
 // A merge through a token names it in both findings: the source's withdraw,
-// the target's merge event and commit; and when the merge fails, on the
-// event and the chat row that put the source back.
+// the target's merge event and commit. One that fails says nothing in either.
 func TestMergeNamesTheToken(t *testing.T) {
 	s, dir := withEngagement(t)
 	rec := &recorder{}
@@ -182,11 +181,8 @@ func TestMergeNamesTheToken(t *testing.T) {
 	if err := s.Merge(eng, src.Dir, dst.Dir, withToken(uDora, 15)); !errors.Is(err, ErrInvalidBody) {
 		t.Fatalf("merge into a broken target: %v", err)
 	}
-	if m := lastEvent(t, s, eng, src.Dir, "revise"); m.Token != 15 {
-		t.Errorf("the source put back: %+v", m)
-	}
-	if e := rec.last(EventStatus); e.Action != "revise" || e.Token != 15 {
-		t.Errorf("the event of the source put back: %+v", e)
+	if n := eventsOf(t, s, src.Dir) + eventsOf(t, s, dst.Dir) + rec.count(EventStatus); n != 0 {
+		t.Errorf("%d events of a merge that failed", n)
 	}
 	os.WriteFile(fp, b, 0o644)
 	if err := s.Merge(eng, src.Dir, dst.Dir, withToken(uDora, 16)); err != nil {

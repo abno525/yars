@@ -383,11 +383,7 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 		if err := check(ref.F.Meta); err != nil {
 			return nil, err
 		}
-		uncleared := func() {
-			for i := range st.Reviewers {
-				st.Reviewers[i].ClearedHash = ""
-			}
-		}
+		uncleared := func() { dropSignOffs(st) }
 		ev := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: string(act), Token: u.Token}
 		switch act {
 		case workflow.Submit:
@@ -413,11 +409,8 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 					return nil, err
 				}
 			}
-			uncleared()
-			st.ApprovedHash = ""
-			st.ReturnedBy, st.ReturnedReason = "", ""
-			st.WithdrawnBy, st.WithdrawnReason, ev.Text = u.Username, r, r
-			st.WithdrawnType, st.WithdrawnDup = typ, dup
+			withdrawState(st, u.Username, r, typ, dup)
+			ev.Text = r
 			done.WithdrawType, done.DuplicateOf = typ, dup
 		case workflow.Revise:
 			uncleared()

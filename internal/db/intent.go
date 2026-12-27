@@ -24,6 +24,7 @@ const (
 	IntentCarry  = "carry"  // a director's edit of an approved finding: the approval follows the text
 	IntentRename = "rename" // a structure rename: approval, sign-offs, check run and chat sections follow
 	IntentResult = "result" // a stored retest result written into the file: as a rename, and the stored one goes
+	IntentMerge  = "merge"  // another finding was merged in: that one is withdrawn, and the approval is carried
 )
 
 // Intent is one journaled write: for finding Fid of engagement Eng, whose
@@ -41,8 +42,21 @@ type Intent struct {
 	// Details is the same of a details row's rename: what checks stored under
 	// the old name follows.
 	Details map[string]string `json:"details,omitempty"`
+	// Merge is what an IntentMerge writes.
+	Merge *Merge `json:"merge,omitempty"`
 
 	key string // the row's key as stored (Intents)
+}
+
+// Merge is a merge of the finding Source into Fid.
+type Merge struct {
+	Source string `json:"source"`
+	User   string `json:"user"` // who merged, and the token they acted through (0: none)
+	Token  int64  `json:"token,omitempty"`
+	Carry  bool   `json:"carry,omitempty"` // Fid was approved when it was read
+	// File is the name of an attachment the commit adds to Fid ("" = none): a
+	// merge of attachments alone leaves finding.md, and so Old and New, the same.
+	File string `json:"file,omitempty"`
 }
 
 func intentKey(eng, fid string) string { return intentPrefix + eng + "/" + fid }

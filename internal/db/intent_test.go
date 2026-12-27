@@ -17,8 +17,10 @@ func TestIntentJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 	rename := Intent{Eng: "beta", Fid: "F-002", Kind: IntentRename, Old: "o", New: "n", Sections: map[string]string{"Impact": "Business impact"}}
+	merge := Intent{Eng: "acme", Fid: "F-002", Kind: IntentMerge, Old: "a", New: "a", Merge: &Merge{Source: "F-003", User: "dora", Token: 7, Carry: true, File: "proof.png"}}
 	for _, in := range []Intent{
 		rename,
+		merge,
 		{Eng: "acme", Fid: "F-001", Kind: IntentCarry, Old: "a", New: "b"},
 		{Eng: "acme", Fid: "F-001", Kind: IntentCarry, Old: "b", New: "c"}, // in place of the one before
 	} {
@@ -34,7 +36,7 @@ func TestIntentJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := d.Intents()
-	if err != nil || len(got) != 4 {
+	if err != nil || len(got) != 5 {
 		t.Fatalf("journal %+v %v", got, err)
 	}
 	for i := range got {
@@ -42,6 +44,7 @@ func TestIntentJournal(t *testing.T) {
 	}
 	want := []Intent{
 		{Eng: "acme", Fid: "F-001", Kind: IntentCarry, Old: "b", New: "c"},
+		merge,
 		{Eng: "acme", Fid: "F-009"},
 		rename,
 		{Eng: "lonely", Kind: IntentCarry},
@@ -54,7 +57,7 @@ func TestIntentJournal(t *testing.T) {
 	if err := d.Tx(func(tx *Tx) error { return tx.DropIntent("acme", "F-001") }); err != nil {
 		t.Fatal(err)
 	}
-	if left, _ := d.Intents(); len(left) != 3 {
+	if left, _ := d.Intents(); len(left) != 4 {
 		t.Fatalf("after the write's transaction: %+v", left)
 	}
 	for _, in := range rows {

@@ -1,6 +1,9 @@
 package store
 
 import (
+	"path"
+	"strings"
+
 	"github.com/abno525/yars/internal/db"
 )
 
@@ -23,15 +26,16 @@ const (
 // finding's file has the digest the row says the commit gave it, and it is
 // made as the live code makes it: in one transaction that reads the state as
 // it is now. So an approval is carried only while it still counts for the
-// text before the commit, and a rename moves only what is still bound to
-// it. A row whose file has the digest from before the commit is a commit
-// that never landed; it goes. Any other row is said in one warn line and
-// goes too: it can never apply later.
+// text before the commit, a rename moves only what is still bound to it, and
+// a merge withdraws its source while the target is in the report. A row whose
+// file has the digest from before the commit is a commit that never landed; it
+// goes. Any other row is said in one warn line and goes too: it can never apply
+// later.
 //
 // Each write made is named in an audit row (system.repair, by yars) and a
 // warn line, by engagement and finding ID. No event is sent: a replay keeps
-// an approval or moves hashes to text that reads the same, and nobody's
-// decision changes.
+// an approval, moves hashes to text that reads the same or ends a merge
+// somebody asked for, and nobody's decision changes.
 func (s *Store) Recover() (Integrity, error) {
 	if s.db == nil {
 		return Integrity{}, ErrNoDB
@@ -82,6 +86,31 @@ func (s *Store) AtStart() (Integrity, bool) {
 	return Integrity{}, false
 }
 
+// usableKind reports whether in is of a kind Recover knows, with what that kind
+// needs. Only a merge can leave the finding's digest as it is.
+func usableKind(in db.Intent) bool {
+	switch in.Kind {
+	case db.IntentCarry, db.IntentRename, db.IntentResult:
+		return in.Old != in.New
+	case db.IntentMerge:
+		m := in.Merge
+		return m != nil && idOnlyRe.MatchString(m.Source) && m.Source != in.Fid && (in.Old != in.New || attachmentRe.MatchString("attachments/"+m.File))
+	}
+	return false
+}
+
+// inHead reports whether the file p of an engagement (a data-dir path) is in
+// the last commit.
+func (s *Store) inHead(p string) (bool, error) {
+	eng, rel, _ := strings.Cut(strings.TrimPrefix(p, "engagements/"), "/")
+	repo, err := s.EngRepo(eng)
+	if err != nil {
+		return false, err
+	}
+	id, err := repo.BlobAt("HEAD", rel)
+	return id != "", err
+}
+
 // replay handles one journal row, under its engagement's lock.
 func (s *Store) replay(in db.Intent) int {
 	eng, fid := shownEng(in.Eng), LogID(in.Fid)
@@ -97,8 +126,7 @@ func (s *Store) replay(in db.Intent) int {
 	}
 	// the row is data (a database can be restored from an uploaded backup):
 	// its names are checked before they reach a path
-	if !ValidID(in.Eng) || !idOnlyRe.MatchString(in.Fid) || in.Old == "" || in.New == "" || in.Old == in.New ||
-		(in.Kind != db.IntentCarry && in.Kind != db.IntentRename && in.Kind != db.IntentResult) {
+	if !ValidID(in.Eng) || !idOnlyRe.MatchString(in.Fid) || in.Old == "" || in.New == "" || !usableKind(in) {
 		return unusable()
 	}
 	unlock := s.LockEngagement(in.Eng)
@@ -107,11 +135,19 @@ func (s *Store) replay(in db.Intent) int {
 	if err != nil || ref.F.Meta.ID != in.Fid {
 		return unusable()
 	}
-	switch ref.Full {
-	case in.Old:
+	landed := ref.Full == in.New
+	if landed && in.Old == in.New { // a merge of attachments alone
+		if landed, err = s.inHead(path.Join(attachDir(in.Eng, ref.Dir), in.Merge.File)); err != nil {
+			// the row stays, as below
+			s.Log().Error("start: a journaled write is not made", "eng", eng, "finding", fid, "kind", in.Kind, "err", err)
+			return rowUnusable
+		}
+	}
+	switch {
+	case landed:
+	case ref.Full == in.Old:
 		drop() // the commit never landed
 		return rowNothing
-	case in.New:
 	default:
 		return unusable()
 	}
@@ -132,6 +168,11 @@ func (s *Store) replay(in db.Intent) int {
 			// yars is in no other audit row
 			detail, wrote = "retest result written into the file; approval, sign-offs and check run moved to the new text", true
 			return resultMovedTx(tx, in.Eng, in.Fid, in.Old, in.New)
+		case db.IntentMerge:
+			detail = in.Merge.Source + " withdrawn as merged into it"
+			_, refused, err := mergedTx(tx, in.Eng, in.Fid, in.Old, in.New, *in.Merge)
+			wrote = refused == nil
+			return err
 		default:
 			detail = "approval, sign-offs and check run moved to the renamed text"
 			before, err := tx.Changed()

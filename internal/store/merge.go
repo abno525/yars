@@ -27,12 +27,12 @@ var errMerge = &workflow.Denied{Reason: "only a director or a lead can merge fin
 // appended to dst's under a "### Merged from <ID>" heading, its assets
 // and its references are added to dst's, its attachments are copied (renamed when dst has one of
 // the same name), its authors become co-authors of dst (mergeAuthors) and its
-// finders dst's (mergeFinders), all in one commit. src is withdrawn first, as a duplicate
-// of dst with the reason "merged into <dst ID>", so a second merge of it is
-// refused, and so is one into a dst that was withdrawn meanwhile or has
-// src's ID; when the commit fails its state is put back. Placeholders left in
-// src's sections are to be filled first (mergeFilled). A src with nothing
-// to move makes no commit. Then dst gets a merge event.
+// finders dst's (mergeFinders), all in one commit. Then, still under the
+// engagement's lock, src is withdrawn as a duplicate of dst with the reason
+// "merged into <dst ID>", and dst gets a merge event (mergedTx): until the commit
+// is made src stays in the report, and a stop between the two is ended by the
+// next start (Recover). Placeholders left in src's sections are to be filled
+// first (mergeFilled). A src with nothing to move makes no commit.
 func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -51,13 +51,7 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if u = s.In(u, engID); !workflow.AtLeast(u, "director") {
 		return errMerge
 	}
-	if err := s.Flow().Check(u, src.F.Meta, workflow.Withdraw); err != nil {
-		return err
-	}
-	if !workflow.Active(dst.F.Meta.Status) {
-		return &workflow.Denied{Reason: dst.F.Meta.ID + " is withdrawn"}
-	}
-	if err := s.mergeFilled(src); err != nil {
+	if err := s.mayMerge(src, dst, u); err != nil {
 		return err
 	}
 	key := engID + "/" + src.Dir
@@ -65,31 +59,32 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 		return fmt.Errorf("%w: %s is being merged", ErrConflict, src.F.Meta.ID)
 	}
 	defer s.merging.Delete(key)
-	prev, err := s.db.State(engID, src.F.Meta.ID)
+	if err := s.writable(engID); err != nil {
+		return err
+	}
+	srcID, err := s.merge(engID, src.Dir, dst.Dir, u)
 	if err != nil {
 		return err
-	}
-	dstID := dst.F.Meta.ID
-	if err := s.Withdraw(engID, src.Dir, WithdrawAs{Type: workflow.Duplicate, DuplicateOf: dst.Dir}, "merged into "+dstID, u, nil); err != nil {
-		return err
-	}
-	srcID, err := s.mergeContent(engID, src.Dir, dst.Dir, u)
-	if err != nil {
-		if rerr := s.unwithdraw(engID, src.Dir, prev, dstID, u); rerr != nil {
-			s.Log().Error("merge: the source is not put back", "eng", engID, "finding", src.F.Meta.ID, "err", rerr)
-		}
-		return err
-	}
-	err = s.changeState(engID, dst.Dir, func(FindingRef, *db.State, string) ([]chat.Message, error) {
-		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: EventMerge, Text: srcID, Token: u.Token}}, nil
-	})
-	if err != nil { // the merge itself is done; only its event is missing
-		s.Log().Error("merge: the event is not written", "eng", engID, "finding", dstID, "err", err)
 	}
 	ev := userEvent(EventMerged, u, dst)
 	ev.Source = srcID
 	s.Emit(ev)
 	return nil
+}
+
+// mayMerge refuses the merge of src into dst as the two are now: before the
+// engagement's lock, and again under it.
+func (s *Store) mayMerge(src, dst FindingRef, u config.User) error {
+	if err := s.Flow().Check(u, src.F.Meta, workflow.Withdraw); err != nil {
+		return err
+	}
+	if !workflow.Active(dst.F.Meta.Status) {
+		return &workflow.Denied{Reason: dst.F.Meta.ID + " is withdrawn"}
+	}
+	if src.F.Meta.ID == dst.F.Meta.ID { // two folders with one ID
+		return errOwnDuplicate
+	}
+	return s.mergeFilled(src)
 }
 
 // mergeFilled refuses the merge of src while a section of it, which the target
@@ -115,7 +110,7 @@ func (s *Store) mergedInto(ref FindingRef) (to FindingRef, ok bool, err error) {
 			return FindingRef{}, false, nil
 		}
 		seen = append(seen, ref.Dir)
-		id, cut := strings.CutPrefix(w.Reason, "merged into ")
+		id, cut := strings.CutPrefix(w.Reason, mergedReason)
 		if !cut || !ValidID(id) {
 			return FindingRef{}, false, nil
 		}
@@ -138,20 +133,56 @@ func (s *Store) mergedInto(ref FindingRef) (to FindingRef, ok bool, err error) {
 	return ref, true, nil
 }
 
-// unwithdraw puts back the state a merge's source had before it was
-// withdrawn, with a restore event.
-func (s *Store) unwithdraw(engID, dir string, prev db.State, dstID string, u config.User) error {
-	var done Event
-	err := s.changeState(engID, dir, func(ref FindingRef, st *db.State, _ string) ([]chat.Message, error) {
-		done = userEvent(EventStatus, u, ref)
-		done.Action, done.From, done.To = string(workflow.Revise), ref.F.Meta.Status, prev.Status
-		*st = prev
-		return []chat.Message{{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: string(workflow.Revise), Text: "merge into " + dstID + " failed", Token: u.Token}}, nil
-	})
-	if err == nil {
-		s.Emit(done)
+// mergedReason starts the reason of a merged finding's withdrawal; the target's
+// ID ends it.
+const mergedReason = "merged into "
+
+// mergedTx is the database write that belongs to a merge into dst: its source is
+// withdrawn as dst's duplicate, and each of the two gets its event. was is the
+// source's state before; one that is withdrawn already (a workflow step takes no
+// lock) stays as it is. When dst was withdrawn meanwhile the source stays in the
+// report, and refused says why.
+//
+// oldHash and newHash are dst's digests before and after the merge's commit (""
+// when it had none): the journal row of the commit goes, and the approval of a
+// target that was approved when it was read is carried, as with any edit of it
+// (carryApproval).
+func mergedTx(tx *db.Tx, eng, dst, oldHash, newHash string, m db.Merge) (was db.State, refused, err error) {
+	if newHash != "" {
+		if err := tx.DropIntent(eng, dst); err != nil {
+			return was, nil, err
+		}
+		if m.Carry {
+			if _, err := carryApprovalTx(tx, eng, dst, oldHash, newHash); err != nil {
+				return was, nil, err
+			}
+		}
 	}
-	return err
+	err = checkDuplicate(tx, eng, m.Source, dst)
+	if den := (*workflow.Denied)(nil); errors.As(err, &den) {
+		return was, err, nil
+	}
+	if err != nil {
+		return was, nil, err
+	}
+	if was, err = tx.State(eng, m.Source); err != nil {
+		return was, nil, err
+	}
+	event := func(fid, kind, text string) error {
+		return tx.AddMessage(eng, fid, chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: m.User, Event: kind, Text: text, Token: m.Token})
+	}
+	if workflow.Active(was.Status) {
+		next := was
+		next.Reviewers = slices.Clone(was.Reviewers)
+		withdrawState(&next, m.User, mergedReason+dst, workflow.Duplicate, dst)
+		if err := tx.PutState(eng, m.Source, next); err != nil {
+			return was, nil, err
+		}
+		if err := event(m.Source, string(workflow.Withdraw), mergedReason+dst); err != nil {
+			return was, nil, err
+		}
+	}
+	return was, nil, event(dst, EventMerge, m.Source)
 }
 
 // attachLinkRe finds attachment links in Markdown; a trailing dot is
@@ -178,93 +209,161 @@ func relink(body string, renames map[string]string) string {
 	})
 }
 
-// mergeContent is Merge's commit into dst; it returns src's ID.
-func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (string, error) {
-	var srcID string
-	_, err := s.changeFiles(engID, dstDir, u, func(ref FindingRef) (map[string][]byte, string, error) {
-		if err := s.leadsNow(u, engID, errMerge); err != nil {
-			return nil, "", err
+// merge is Merge's commit into dst and the database write that belongs to it
+// (mergedTx), both under the engagement's lock; the write is journaled before the
+// commit (db.Merge). It returns src's ID, and tells once the lock is released
+// what became of the two.
+func (s *Store) merge(engID, srcDir, dstDir string, u config.User) (string, error) {
+	row := db.Merge{User: u.Username, Token: u.Token}
+	var src FindingRef
+	status := "" // the target's, as read
+	var gone Event
+	var told []Change
+	write := func(dst FindingRef, oldHash, newHash string) error {
+		var was db.State
+		var refused error
+		dstID := dst.F.Meta.ID
+		seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) (err error) {
+			was, refused, err = mergedTx(tx, engID, dstID, oldHash, newHash, row)
+			return err
+		})
+		if err != nil || refused != nil {
+			return cmpErr(err, refused)
 		}
-		sr, _, err := s.read(engID, srcDir, nil)
-		if err != nil {
-			return nil, "", err
+		for _, fid := range []string{row.Source, dstID} {
+			told = append(told, Change{Eng: engID, Fid: fid, Kind: ChangeState, Seq: seq})
 		}
-		if err := s.mergeFilled(sr); err != nil { // edited since Merge looked
-			return nil, "", err
+		if workflow.Active(was.Status) {
+			applyState(&src.F.Meta, was, src.Full, s.Flow())
+			gone = userEvent(EventStatus, u, src)
+			gone.Action, gone.From, gone.To = string(workflow.Withdraw), src.F.Meta.Status, workflow.Withdrawn
+			gone.Reason, gone.WithdrawType, gone.DuplicateOf = mergedReason+dstID, workflow.Duplicate, dstID
 		}
-		f, before := ref.F, slices.Clone(ref.F.Bytes())
-		srcID = sr.F.Meta.ID
-		files := map[string][]byte{}
-		// attachments: copy, renaming on a clash
-		renames := map[string]string{}
-		atts, err := s.AttachmentsOf(sr)
-		if err != nil {
-			return nil, "", err
-		}
-		dad := attachDir(engID, ref.Dir)
-		have, err := s.namesIn(dad)
-		if err != nil {
-			return nil, "", err
-		}
-		taken := func(n string) bool { return have[strings.ToLower(n)] }
-		for _, at := range atts {
-			b, err := s.readAttachment(engID, sr.Dir, "attachments/"+at.Name, 0)
-			if err != nil {
-				return nil, "", fmt.Errorf("%w: attachment %s of %s can't be read", ErrInvalidValue, at.Name, srcID)
-			}
-			n := at.Name
-			if taken(n) {
-				n = FreeName(srcID+"-"+n, taken)
-				renames[at.Name] = n
-			}
-			have[strings.ToLower(n)] = true
-			files[path.Join(dad, n)] = b
-		}
-		for _, sec := range sr.F.Sections {
-			body := strings.Trim(sec.Body, "\n")
-			if strings.TrimSpace(body) == "" {
-				continue
-			}
-			body = relink(body, renames)
-			cur, _ := f.Section(sec.Name)
-			merged := "### Merged from " + srcID + "\n\n" + body
-			if c := strings.Trim(cur, "\n"); strings.TrimSpace(c) != "" {
-				merged = c + "\n\n" + merged
-			}
-			if err := finding.ValidateBody(merged); err != nil {
-				return nil, "", &SectionError{sec.Name, err}
-			}
-			f.SetSection(sec.Name, merged)
-		}
-		assets := slices.Clone(f.Meta.Assets)
-		add := sr.F.Meta.Assets
-		if f.Meta.Retest == nil { // only a copy's assets have results
-			add, _ = withoutResults(add)
-		}
-		for _, a := range add {
-			if !slices.ContainsFunc(assets, func(x finding.Asset) bool { return x.Key() == a.Key() }) {
-				assets = append(assets, a)
-			}
-		}
-		if len(assets) > len(f.Meta.Assets) {
-			if err := f.SetMeta("assets", assets); err != nil {
+		return nil
+	}
+	_, ev, err := s.writeFinding(findingEdit{eng: engID, dir: dstDir, by: u.GitAuthor(),
+		files: func(dst FindingRef, _ []byte) (map[string][]byte, string, error) {
+			if err := s.mayEdit(u, engID, dst.F.Meta); err != nil {
 				return nil, "", err
 			}
-		}
-		if err := mergeReferences(f, sr.F.Meta); err != nil {
-			return nil, "", err
-		}
-		if err := mergeFinders(f, sr.F.Meta); err != nil {
-			return nil, "", err
-		}
-		if err := mergeAuthors(f, sr.F.Meta); err != nil {
-			return nil, "", err
-		}
-		// git has no commit for a source with nothing to move
-		if b := f.Bytes(); len(files) > 0 || !bytes.Equal(b, before) {
-			files[findingPath(engID, ref.Dir)] = b
-		}
-		return files, "merge " + srcID, nil
+			if err := s.leadsNow(u, engID, errMerge); err != nil {
+				return nil, "", err
+			}
+			var err error
+			if src, _, err = s.read(engID, srcDir, nil); err != nil {
+				return nil, "", err
+			}
+			if err := s.mayMerge(src, dst, u); err != nil { // changed since Merge looked
+				return nil, "", err
+			}
+			row.Source, status = src.F.Meta.ID, dst.F.Meta.Status
+			files, err := s.mergeFiles(engID, src, dst)
+			for p := range files {
+				if p != findingPath(engID, dst.Dir) {
+					row.File = path.Base(p)
+				}
+			}
+			if err == nil && len(files) == 0 { // git has no commit for a source with nothing to move
+				err = write(dst, "", "")
+			}
+			return files, "merge " + row.Source, err
+		},
+		intent: func() *db.Intent {
+			row.Carry = carryIntent(status) != nil
+			return &db.Intent{Kind: db.IntentMerge, Merge: &row}
+		},
+		then: func(dst FindingRef, oldHash, newHash string) error {
+			err := write(dst, oldHash, newHash)
+			if den := (*workflow.Denied)(nil); err != nil && !errors.As(err, &den) {
+				s.Log().Error("merge: the source is not withdrawn; the next start does it", "eng", engID, "finding", LogID(row.Source), "err", err)
+			}
+			return err
+		},
 	})
-	return srcID, err
+	for _, c := range told {
+		s.notify(c)
+	}
+	for _, e := range []Event{gone, ev} {
+		if e.Kind != "" {
+			s.Emit(e)
+		}
+	}
+	return row.Source, err
+}
+
+// mergeFiles are the files a merge of src writes into dst: none when src has
+// nothing to move.
+func (s *Store) mergeFiles(engID string, src, dst FindingRef) (map[string][]byte, error) {
+	f, before := dst.F, slices.Clone(dst.F.Bytes())
+	srcID := src.F.Meta.ID
+	files := map[string][]byte{}
+	// attachments: copy, renaming on a clash
+	renames := map[string]string{}
+	atts, err := s.AttachmentsOf(src)
+	if err != nil {
+		return nil, err
+	}
+	dad := attachDir(engID, dst.Dir)
+	have, err := s.namesIn(dad)
+	if err != nil {
+		return nil, err
+	}
+	taken := func(n string) bool { return have[strings.ToLower(n)] }
+	for _, at := range atts {
+		b, err := s.readAttachment(engID, src.Dir, "attachments/"+at.Name, 0)
+		if err != nil {
+			return nil, fmt.Errorf("%w: attachment %s of %s can't be read", ErrInvalidValue, at.Name, srcID)
+		}
+		n := at.Name
+		if taken(n) {
+			n = FreeName(srcID+"-"+n, taken)
+			renames[at.Name] = n
+		}
+		have[strings.ToLower(n)] = true
+		files[path.Join(dad, n)] = b
+	}
+	for _, sec := range src.F.Sections {
+		body := strings.Trim(sec.Body, "\n")
+		if strings.TrimSpace(body) == "" {
+			continue
+		}
+		body = relink(body, renames)
+		cur, _ := f.Section(sec.Name)
+		merged := "### Merged from " + srcID + "\n\n" + body
+		if c := strings.Trim(cur, "\n"); strings.TrimSpace(c) != "" {
+			merged = c + "\n\n" + merged
+		}
+		if err := finding.ValidateBody(merged); err != nil {
+			return nil, &SectionError{sec.Name, err}
+		}
+		f.SetSection(sec.Name, merged)
+	}
+	assets := slices.Clone(f.Meta.Assets)
+	add := src.F.Meta.Assets
+	if f.Meta.Retest == nil { // only a copy's assets have results
+		add, _ = withoutResults(add)
+	}
+	for _, a := range add {
+		if !slices.ContainsFunc(assets, func(x finding.Asset) bool { return x.Key() == a.Key() }) {
+			assets = append(assets, a)
+		}
+	}
+	if len(assets) > len(f.Meta.Assets) {
+		if err := f.SetMeta("assets", assets); err != nil {
+			return nil, err
+		}
+	}
+	if err := mergeReferences(f, src.F.Meta); err != nil {
+		return nil, err
+	}
+	if err := mergeFinders(f, src.F.Meta); err != nil {
+		return nil, err
+	}
+	if err := mergeAuthors(f, src.F.Meta); err != nil {
+		return nil, err
+	}
+	if b := f.Bytes(); len(files) > 0 || !bytes.Equal(b, before) {
+		files[findingPath(engID, dst.Dir)] = b
+	}
+	return files, nil
 }
