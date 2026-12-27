@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"image/color"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -284,6 +285,53 @@ func TestRedactSameIsNoChange(t *testing.T) {
 	}
 	if last(t, dir, "%H") != head || hasOriginal(t, s, fd, "req.txt") {
 		t.Fatal("a commit or a mark was made")
+	}
+}
+
+// The file as it is, saved without a box or a mask, changes nothing: no
+// commit, no mark, and the sign-offs stay. Also a stored WebP or BMP, which an
+// upload would turn into a PNG, and a report picture.
+func TestRedactSavedAsItIs(t *testing.T) {
+	s, dir, fd := ready(t)
+	files := map[string][]byte{"shot.png": pngBytes(t, color.White), "shot.webp": webpBytes(t), "shot.bmp": bmpBytes(t, color.White), "loop.gif": gifBytes(t), "req.txt": []byte(reqText)}
+	at := filepath.Join(reportDir(dir), "attachments")
+	if err := os.MkdirAll(at, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range files {
+		attachFile(t, dir, fd, name, data)
+		if err := os.WriteFile(filepath.Join(at, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitAs(t, dir, "add", "findings", "report")
+	commitAs(t, dir, "commit", "-q", "-m", "files")
+	s.Invalidate(eng)
+	if err := s.Transition(eng, fd, workflow.Submit, "", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Transition(eng, fd, workflow.Clear, "", uBob); err != nil {
+		t.Fatal(err)
+	}
+	head := last(t, dir, "%H")
+	for name, data := range files {
+		if rd, err := s.RedactAttachmentAt(eng, fd, name, BodyHash(string(data)), data, uAlice); err != nil || !reflect.DeepEqual(rd, Redaction{}) {
+			t.Errorf("%s: %+v %v", name, rd, err)
+		}
+		if hasOriginal(t, s, fd, name) {
+			t.Errorf("%s: marked", name)
+		}
+		if name != "req.txt" {
+			if err := s.RedactReportAttachment(eng, name, BodyHash(string(data)), data, uAlice); err != nil || reportPic(t, s, name).HasOriginal {
+				t.Errorf("the report's %s: %v, marked %v", name, err, reportPic(t, s, name).HasOriginal)
+			}
+		}
+	}
+	if last(t, dir, "%H") != head {
+		t.Errorf("a commit was made: %s", last(t, dir, "%s"))
+	}
+	if m := load(t, s, fd).F.Meta; !reflect.DeepEqual(m.ClearedBy, []string{"bob"}) {
+		t.Errorf("signed off by %v", m.ClearedBy)
 	}
 }
 

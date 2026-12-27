@@ -104,6 +104,7 @@ func (s *Store) RedactReportAttachment(eng, name, base string, data []byte, a Ac
 		return err
 	}
 	// a BMP or WebP copy is stored as a PNG, as an upload is; the name stays
+	sent := data
 	data, _, err := PNGOf(data)
 	if err != nil {
 		return err
@@ -117,7 +118,7 @@ func (s *Store) RedactReportAttachment(eng, name, base string, data []byte, a Ac
 			return "", nil, ErrConflict
 		case redactKind(cur) != "image":
 			return "", nil, errRedactKind
-		case bytes.Equal(cur, data):
+		case bytes.Equal(cur, sent), bytes.Equal(cur, data):
 			return "", nil, nil // no commit for it, and no original to note
 		}
 		return name, data, nil

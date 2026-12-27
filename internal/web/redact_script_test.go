@@ -93,11 +93,14 @@ func TestTextRedactScript(t *testing.T) {
 		t.Error("the dialog puts something in the place of the file")
 	}
 
-	// Save: a new file without masks as it is, a stored text without masks not
-	// at all, else the whole text as UTF-8
+	// Save: without a box or a mask the file as it is, new or stored, a picture
+	// or a text: a picture drawn anew would be another file. The server sees a
+	// stored one is the same (TestRedactSavedAsItIs). Else the whole text as
+	// UTF-8, or the canvas
+	wantAll(t, "yarsRedactOpen", jsFunc(t, js, "function yarsRedactOpen(o)", "\n}\n"), "if (!blob) { end(); return null; }\n    o.whole = blob;")
 	save := jsFunc(t, js, "var save = evt.target.closest('[data-redact-save]');", "\n});")
-	inOrder(t, "Save", save, "if (r.pre && !r.o.upload && r.boxes.length === 0) { yarsRedactClose(); return; }", "r.saving = true;",
-		"if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true, say, save).then(done); return; }",
+	inOrder(t, "Save", save, "r.saving = true;",
+		"if (r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.whole, r.o.name, r.o.upload, say, save).then(done); return; }",
 		"if (r.pre) yarsMaskedCopy(r).then(send, function () { send(null); });",
 		"else r.cv.toBlob(send, r.o.type || 'image/png', 0.92);")
 	// the copy is looked at as the file was: what the masks moved into its first

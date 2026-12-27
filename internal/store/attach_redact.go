@@ -65,6 +65,7 @@ func (s *Store) RedactAttachmentAt(engID, dir, name, base string, data []byte, a
 		return Redaction{}, errRedactKind
 	}
 	// a BMP or WebP copy is stored as a PNG, as an upload is; the name stays
+	sent := data
 	data, _, err := PNGOf(data)
 	if err != nil {
 		return Redaction{}, err
@@ -75,11 +76,13 @@ func (s *Store) RedactAttachmentAt(engID, dir, name, base string, data []byte, a
 	if !attachmentRe.MatchString("attachments/" + name) {
 		return Redaction{}, ErrNotFound
 	}
-	ref, orig, _, err := s.redact(engID, dir, name, base, data, nil, a)
+	same := func(cur []byte) bool { return bytes.Equal(cur, sent) || bytes.Equal(cur, data) }
+	ref, orig, _, err := s.redact(engID, dir, name, base, data, same, nil, a)
 	if err != nil {
 		return Redaction{}, err
 	}
-	if bytes.Equal(orig, data) {
+	if same(orig) {
+		data = orig
 		// the file is redacted already: a copy that the redaction left (locked,
 		// archived, failed) is reached now. A file no redaction wrote is no
 		// redacted copy of what a retest has under its name.
@@ -114,11 +117,12 @@ func (s *Store) wroteByRedaction(ref FindingRef, name string) (bool, error) {
 func redactMsg(name string) string { return "redact " + name }
 
 // redact writes data over the finding's attachment name in one commit and
-// notes the redaction. base, when set, is the BodyHash the file must have.
+// notes the redaction. base, when set, is the BodyHash the file must have, and
+// a file that is the same stays as it is.
 // vers, when set (a retest's copy), are the versions (blob ids) the file
 // may hold: otherwise (or with no such file) nothing is written and done is
 // false. It returns the finding and, without vers, the file replaced.
-func (s *Store) redact(engID, dir, name, base string, data []byte, vers map[string]bool, a Actor) (ref FindingRef, old []byte, done bool, err error) {
+func (s *Store) redact(engID, dir, name, base string, data []byte, same func(cur []byte) bool, vers map[string]bool, a Actor) (ref FindingRef, old []byte, done bool, err error) {
 	ref, err = s.changeFilesThen(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		p := path.Join(attachDir(engID, ref.Dir), name)
 		cur, rerr := s.ReadAttachment(engID, ref.Dir, "attachments/"+name)
@@ -141,7 +145,7 @@ func (s *Store) redact(engID, dir, name, base string, data []byte, vers map[stri
 			return nil, "", errRedactKind
 		}
 		old, done = cur, true
-		if bytes.Equal(cur, data) {
+		if same(cur) {
 			return nil, "", nil // git has no commit for it, and there is no original to note
 		}
 		return map[string][]byte{p: data}, redactMsg(name), nil
@@ -206,7 +210,7 @@ func (s *Store) redactRetests(src FindingRef, name string, data []byte, a Actor)
 			rd.Archived = append(rd.Archived, c.EngID)
 			continue
 		}
-		_, _, done, err := s.redact(c.EngID, c.Dir, name, "", data, vers, a)
+		_, _, done, err := s.redact(c.EngID, c.Dir, name, "", data, nil, vers, a)
 		var d *workflow.Denied
 		switch {
 		case errors.Is(err, ErrArchived): // archived meanwhile
