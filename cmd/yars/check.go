@@ -109,7 +109,7 @@ func (c *checker) all() {
 		c.problem("config", err.Error())
 	}
 	if items := legacyItems(c.dir); len(items) > 0 {
-		c.problem("data folder", "run yars migrate: "+strings.Join(items, ", "))
+		c.problem("data folder", runMigrate+strings.Join(items, ", "))
 	}
 	c.database(cfg, cfgOK)
 	c.repositories()
@@ -261,7 +261,7 @@ func (c *checker) database(cfg config.Config, cfgOK bool) {
 			c.problem("database", err.Error())
 			return
 		}
-		c.problem("database", ".yars/yars.db is missing: the next start makes an empty one, without accounts")
+		c.problem("database", noDatabase)
 		return
 	}
 	before := dbState(path)

@@ -4,13 +4,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/logs"
-	"github.com/abno525/yars/internal/testgit"
 )
 
 // accounts is a new data folder with the given accounts (the password is
@@ -175,25 +175,52 @@ func TestCLIUsers(t *testing.T) {
 	}
 }
 
-// yars users on a folder without a database says so and makes none, and
-// commits nothing to the repository.
-func TestCLIUsersWithoutDatabase(t *testing.T) {
+// A command that works on the server's database makes none where it is
+// missing: it says so in the words of yars check, and the folder stays as it
+// is. A folder from before the database is sent to yars migrate.
+func TestCLIWithoutDatabase(t *testing.T) {
 	dir := accounts(t, false)
 	for _, f := range []string{"", "-wal", "-shm"} {
 		os.Remove(db.Path(dir) + f)
 	}
-	head := func() string { return testgit.Run(t, dir, "rev-parse", "HEAD") }
-	was := head()
-	code, out, errOut := yars(t, "", "users", "--data", dir)
-	if code != 1 || out != "" || errOut != "yars: "+dir+" has no database\n" {
-		t.Fatalf("users: %d %q %q", code, out, errOut)
+	zip := filepath.Join(t.TempDir(), "b.zip")
+	commands := [][]string{
+		{"users", "--data", dir},
+		{"useradd", "--data", dir, "--role", "director", "--admin", "ann"},
+		{"passwd", "--data", dir, "ann"},
+		{"role", "--data", dir, "ann", "director"},
+		{"admin", "--data", dir, "ann", "on"},
+		{"disable", "--data", dir, "ann"},
+		{"enable", "--data", dir, "ann"},
+		{"unlock", "--data", dir, "ann"},
+		{"2fa", "--data", dir, "ann", "off"},
+		{"userdel", "--data", dir, "ann"},
+		{"token", "add", "--data", dir, "ann"},
+		{"token", "list", "--data", dir},
+		{"token", "revoke", "--data", dir, "ann"},
+		{"backup", "--data", dir, "--out", zip},
 	}
-	if _, err := os.Stat(db.Path(dir)); err == nil {
-		t.Fatal("the list made a database")
+	refused := func(want string) {
+		t.Helper()
+		before := tree(t, dir)
+		for _, args := range commands {
+			if code, out, errOut := yars(t, "password-1\n", args...); code == 0 || out != "" || errOut != "yars: "+dir+": "+want+"\n" {
+				t.Errorf("%s: exit %d %q %q", strings.Join(args[:2], " "), code, out, errOut)
+			}
+		}
+		if after := tree(t, dir); after != before {
+			t.Errorf("the folder changed:\n%s", treeDiff(before, after))
+		}
+		if _, err := os.Stat(zip); err == nil {
+			t.Error("a backup was made")
+		}
 	}
-	if head() != was {
-		t.Fatal("the list made a commit")
+	refused(".yars/yars.db is missing: the next start makes an empty one, without accounts")
+	if _, out, _ := yars(t, "", "check", "--data", dir); !strings.Contains(out, "database: .yars/yars.db is missing: the next start makes an empty one, without accounts\n") {
+		t.Errorf("yars check says:\n%s", out)
 	}
+	writeTestFile(t, filepath.Join(dir, ".yars", "users.yaml"), "[]\n")
+	refused("run yars migrate: .yars/users.yaml")
 }
 
 // Beside a running server: yars disable is a write to the database the

@@ -33,9 +33,9 @@ func lastAdmin(err error, name, stays string) error {
 //
 //	yars users --data <dir>
 //
-// It only reads: no audit row, nothing committed to the main repository and
-// no database made where there is none. Neither the email (free text of
-// yars useradd --email) nor the password hash is printed.
+// It only reads: no audit row, and nothing committed to the main repository.
+// Neither the email (free text of yars useradd --email) nor the password hash
+// is printed.
 func cmdUsers(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("users", flag.ContinueOnError)
 	data := dataFlag(fs)
@@ -45,16 +45,13 @@ func cmdUsers(args []string, out io.Writer) error {
 	if fs.NArg() != 0 {
 		return fmt.Errorf("usage: yars users --data <dir>")
 	}
-	r, err := openData(fs, *data)
+	r, err := openServerData(fs, *data)
 	if err != nil {
 		return err
 	}
-	d, err := existingDB(r.Dir)
+	d, err := commandDB(r.Dir)
 	if err != nil {
 		return err
-	}
-	if d == nil {
-		return fmt.Errorf("%s has no database", r.Dir)
 	}
 	defer d.Close()
 	simple, err := simpleData(d)

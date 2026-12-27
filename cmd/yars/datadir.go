@@ -97,9 +97,9 @@ func openData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 // refuseClone refuses a clone of a data folder: a repository with a git
 // remote and no .yars/yars.db. yars init makes the database and git ignores
 // it, so a clone has none. The start's reset would
-// discard what its owner has not committed, and an account command would make
-// a database there. A server's folder with a remote has the database; one
-// that lost it and has no remote still gets a new one.
+// discard what its owner has not committed. A server's folder with a remote
+// has the database; one that lost it and has no remote still gets a new one
+// at the start.
 func refuseClone(dir string) error {
 	if exists(db.Path(dir)) {
 		return nil
@@ -112,14 +112,31 @@ func refuseClone(dir string) error {
 	return fmt.Errorf("%s is a clone, not the server's data folder (it has a git remote and no .yars/yars.db)", dir)
 }
 
-// openServerData is openData for a command that writes the server's
-// database: it refuses a clone.
+// The words of yars check for a folder that lost its database, and for one
+// from before there was any.
+const (
+	noDatabase = ".yars/yars.db is missing: the next start makes an empty one, without accounts"
+	runMigrate = "run yars migrate: "
+)
+
+// openServerData is openData for a command that works on the server's
+// database: it refuses a clone, and a folder without the database. An empty
+// one made here would look like the server's, with its accounts gone.
 func openServerData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 	r, err := openData(f, v)
 	if err != nil {
 		return nil, err
 	}
-	return r, refuseClone(r.Dir)
+	if err := refuseClone(r.Dir); err != nil {
+		return nil, err
+	}
+	if !exists(db.Path(r.Dir)) {
+		if items := legacyItems(r.Dir); len(items) > 0 {
+			return nil, fmt.Errorf("%s: %s%s", r.Dir, runMigrate, strings.Join(items, ", "))
+		}
+		return nil, fmt.Errorf("%s: %s", r.Dir, noDatabase)
+	}
+	return r, nil
 }
 
 // checkDataFolder refuses a git repository that is no YARS data folder: one
