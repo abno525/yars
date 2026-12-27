@@ -115,6 +115,9 @@ type cvssView struct {
 	Missing    []string
 	Reasons    []cvssReason
 	Severity   string
+	// SevWas is the severity that a template's panel was drawn with (tpl_sev):
+	// one that is sent back unchanged is not saved.
+	SevWas     string
 	Severities []string
 	// Override: the severity is set over the vector's rating, and SevReason
 	// says why (store.Override). A template has none. The editor keeps a
@@ -307,7 +310,9 @@ func (s *Server) cvssPanel(x subject) cvssView {
 	if err != nil {
 		sel = cvss.New(s.conf().CVSS.Version)
 	}
-	return s.buildCVSS(x, sel, x.F.Meta.CVSSReasons)
+	v := s.buildCVSS(x, sel, x.F.Meta.CVSSReasons)
+	v.SevWas = v.Severity
+	return v
 }
 
 // cvssStart is the editor's initial state: stored vector, in its version,

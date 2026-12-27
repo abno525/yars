@@ -5,6 +5,7 @@
 
 {{/* a template's severity and score, in its Template panel: the severity to pick until a vector sets it */}}
 {{define "tpl_sev"}}{{if or .HasStored .Locked}}<div class="field" id="tpl-sev"{{if .OOB}} hx-swap-oob="true"{{end}}><span class="flabel">Severity</span><span class="fvalue">{{if .Severity}}<span class="tag sev-{{.Severity}}">{{.Severity}}</span>{{else}}—{{end}}</span></div>{{else}}<label class="field" id="tpl-sev"{{if .OOB}} hx-swap-oob="true"{{end}}>Severity
+      <input type="hidden" name="severity_was" value="{{.SevWas}}">
       <select name="severity">
         <option value=""{{if not .Severity}} selected{{end}}>—</option>
         {{$cur := .Severity}}{{range .Severities}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}

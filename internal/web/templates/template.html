@@ -14,6 +14,7 @@
 {{if $t.CanEdit}}
 <form class="panel" method="post" action="/templates/{{$t.Slug}}" data-guard data-nodraft{{if $t.Error}} data-unsaved{{end}}>
   <div class="panelhead"><h2>Template</h2><span class="pstate error" title="{{$t.Error}}">{{$t.Error}}</span></div>
+  <input type="hidden" name="title_was" value="{{$t.TitleWas}}">
   <div class="fgrid tplmeta">
     <label class="field">Title<input name="title" value="{{$t.Title}}" required maxlength="200"></label>
     {{template "tpl_sev" .CVSS}}

@@ -92,6 +92,7 @@ type tplView struct {
 	Preview   tplPreview
 	// one template (edit page; its severity and CVSS are the page's CVSS)
 	Slug, Title, Error string
+	TitleWas           string // the title the Template panel was drawn with
 	Used               int
 	Own                tplOwner
 	OOB                bool // the head sent along with a saved panel (execSaved)
@@ -231,7 +232,7 @@ func (s *Server) templateHead(slug string) (tplView, error) {
 
 func (s *Server) templateView(t store.Template, u config.User) (tplView, error) {
 	v, err := s.templateHead(t.Slug)
-	v.CanEdit, v.Title = canEditTemplates(u), t.F.Meta.Title
+	v.CanEdit, v.Title, v.TitleWas = canEditTemplates(u), t.F.Meta.Title, t.F.Meta.Title
 	if err != nil {
 		return v, err
 	}
@@ -327,17 +328,28 @@ func (s *Server) templateSaveMeta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slug := r.PathValue("slug")
-	title := r.FormValue("title")
-	var sev *string // nil: the form shows no severity to pick, the template's stays
-	if r.Form.Has("severity") {
-		v := r.FormValue("severity")
-		sev = &v
+	// only what was changed on the form is saved (nil: it stays): a page opened
+	// before somebody else changed the title or the severity does not put the
+	// older one back. A form without a severity shows none to pick.
+	changed := func(name string) *string {
+		v := r.FormValue(name)
+		if !r.Form.Has(name) || r.Form.Has(name+"_was") && v == r.FormValue(name+"_was") {
+			return nil
+		}
+		return &v
 	}
+	title, sev := changed("title"), changed("severity")
 	refuse := func(why string) {
 		s.renderTemplate(w, r, http.StatusBadRequest, slug, func(p *page) {
-			p.Tpl.Title, p.Tpl.Error = title, why
-			if sev != nil && !p.CVSS.HasStored {
-				p.CVSS.Severity = *sev
+			keep := func(name string, now, was *string) {
+				if *now = r.FormValue(name); r.Form.Has(name + "_was") {
+					*was = r.FormValue(name + "_was")
+				}
+			}
+			p.Tpl.Error = why
+			keep("title", &p.Tpl.Title, &p.Tpl.TitleWas)
+			if r.Form.Has("severity") && !p.CVSS.HasStored {
+				keep("severity", &p.CVSS.Severity, &p.CVSS.SevWas)
 			}
 		})
 	}
@@ -345,7 +357,7 @@ func (s *Server) templateSaveMeta(w http.ResponseWriter, r *http.Request) {
 		refuse("Severity: unknown " + *sev)
 		return
 	}
-	err := s.Store.UpdateTemplateHead(slug, &title, sev, u)
+	err := s.Store.UpdateTemplateHead(slug, title, sev, u)
 	if errors.Is(err, store.ErrInvalidValue) {
 		refuse(store.Refusal(err))
 		return
