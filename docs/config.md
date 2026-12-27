@@ -1,6 +1,6 @@
 # Config
 
-The settings are in `.yars/config.yaml` in the data folder. Admins change most of them under **Admin › Structure**, **AI** and **Rules**. The others are changed [in the file on the server](git.md#changing-a-file-on-the-server): `base_url`, `smtp`, `attachments`, `log` and `ai.api_key_env`. **Admin › AI** saves into the database, not into this file: a provider, an address or a model saved there wins over the one here. A value that is not valid is refused when the server loads the file, except a name in `appendices` that is no report section: `yars check` names that one. Refused too is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
+The settings are in `.yars/config.yaml` in the data folder. Admins change most of them under **Admin › Structure**, **AI** and **Rules**. The others are changed [in the file on the server](git.md#changing-a-file-on-the-server): `base_url`, `smtp`, `attachments`, `log` and `ai.api_key_env`. **Admin › AI** saves into the database, not into this file: a provider, an address or a model saved there wins over the one here. Most values that are not valid are refused when the server loads the file. The names in `sections`, `details_rows`, `report_sections` and `appendices` are not looked at then; `yars check` says what is wrong in `appendices`. A key YARS does not know, such as `base-url` for `base_url`, is refused too: the message names the key and its line.
 
 | Key | Type | Default | Rule |
 |---|---|---|---|
