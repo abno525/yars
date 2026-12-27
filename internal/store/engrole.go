@@ -97,12 +97,13 @@ type rights interface {
 	MemberRole(eng, user string) (string, error)
 }
 
-var errAccount = &workflow.Denied{Reason: "the account is disabled or deleted"}
+// ErrAccount refuses a change by an account that is disabled or deleted.
+var ErrAccount = &workflow.Denied{Reason: "the account is disabled or deleted"}
 
 // nowIn is u as an account of eng now: with the role and the admin flag the
 // account has, and the role on eng's team. A write that waited, for a lock or
 // for a check, asks it again, since u is as the request found it. An account
-// that is disabled or deleted writes nothing (errAccount). A name that never was
+// that is disabled or deleted writes nothing (ErrAccount). A name that never was
 // an account is a command's on the server, and stays as it is.
 func (s *Store) nowIn(r rights, u config.User, eng string) (config.User, error) {
 	u.EngRole = ""
@@ -117,7 +118,7 @@ func (s *Store) nowIn(r rights, u config.User, eng string) (config.User, error) 
 		}
 	}
 	if now.Disabled {
-		return u, errAccount
+		return u, ErrAccount
 	}
 	u.Role, u.IsAdmin = now.Role, now.IsAdmin
 	if s.Flow().Simple || eng == "" {

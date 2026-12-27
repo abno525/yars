@@ -122,6 +122,9 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			}
 			return 2, fmt.Errorf("--mark needs --as <a director or a lead of %s>", e.ID)
 		}
+		if u.Disabled {
+			return 2, store.ErrAccount
+		}
 		if marker = st.In(u, e.ID); !workflow.AtLeast(marker, "director") {
 			return 2, fmt.Errorf("--mark needs --as <a director or a lead of %s>: %s is a %s", e.ID, u.Username, workflow.Role(marker))
 		}
