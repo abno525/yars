@@ -84,6 +84,20 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// The exporters folder is read as a folder: what stands in its path is no
+// pattern.
+func TestLoadBelowABracketedFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "yars [client]", "exporters")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "docx.yaml", "name: DOCX\ntype: pandoc\nformat: docx\n", 0o644)
+	writeFile(t, dir, "csv.py", "#!/bin/sh\n", 0o755)
+	if es, errs := Load(dir); len(es) != 1 || es[0].ID != "docx" || len(errs) != 0 {
+		t.Fatalf("%+v %v", es, errs)
+	}
+}
+
 // An exporter selects only finished findings by status (R10): withdrawn,
 // draft and in-review ones never.
 func TestLoadDropsWithdrawnStatus(t *testing.T) {

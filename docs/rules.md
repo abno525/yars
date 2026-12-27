@@ -69,7 +69,7 @@ A pack is checked before anything is written, and one problem refuses all of it,
 |---|---|
 | Size | 256 KiB · 200 rules |
 | ID | letters, digits, `.`, `_`, `-`, as in the editor |
-| Rule | as a rule file: a known level, exactly one check, a pattern that compiles, a known target, no unknown key, no ID twice |
+| Rule | as a rule file: one list, a known level, exactly one check, a pattern that compiles, a known target, no unknown key, no ID twice |
 | Script rule | the pack brings no script; the rule is taken only when its script is in `.yars/rules` already |
 
 A pack rule whose target names a section or details row your configuration lacks is added; the page then shows the warning for it (Failures, below).
@@ -245,6 +245,7 @@ A rules file with a mistake reports `rule invalid (<file>): …`, always as an e
 | Cause | Message ends with |
 |---|---|
 | The file is not a YAML list | the YAML error |
+| More rules after a second `---` | `more than one YAML document (---)`: put them in one list, or in a file of their own |
 | An unknown key | `unknown field(s) <names>` |
 | No `id` | `rule without id` |
 | An id used twice | `duplicate rule id <id>` |

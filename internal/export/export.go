@@ -156,13 +156,15 @@ func (e Exporter) Endpoint() string {
 
 // Load reads every exporter in dir; invalid files are returned as errors.
 func Load(dir string) ([]Exporter, []error) {
-	names, _ := filepath.Glob(filepath.Join(dir, "*.yaml"))
-	sort.Strings(names)
+	entries, _ := os.ReadDir(dir) // in the order of their names
 	var out []Exporter
 	var errs []error
-	for _, p := range names {
-		file := filepath.Base(p)
-		b, err := os.ReadFile(p)
+	for _, d := range entries {
+		file := d.Name()
+		if filepath.Ext(file) != ".yaml" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, file))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %v", file, err))
 			continue

@@ -131,6 +131,7 @@ func TestParsePackRefuses(t *testing.T) {
 		"bad level":    {"- id: a\n  level: fatal\n  regex_forbid: x\n", "must be error or warning"},
 		"bad target":   {"- id: a\n  target: body\n  regex_forbid: x\n", "unknown target"},
 		"bad check":    {"- id: a\n  check: nope\n", "unknown check"},
+		"two lists":    {"- id: a\n  regex_forbid: x\n---\n- id: b\n  regex_forbid: y\n", "more than one YAML document (---)"},
 	} {
 		rs, err := ParsePack([]byte(c.pack))
 		if err == nil || !strings.Contains(err.Error(), c.want) || rs != nil {
