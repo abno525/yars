@@ -164,7 +164,7 @@ func TestTypedPlainFormsAreGuarded(t *testing.T) {
 }
 
 // A name typed in a New box of Admin › Structure is not lost: Save adds it,
-// and a button of another row leaves it in its box.
+// and a button of another row leaves it in its box, unsaved.
 func TestTypedStructureNewNameIsKept(t *testing.T) {
 	e := setup(t)
 	v := e.structForm()
@@ -173,10 +173,10 @@ func TestTypedStructureNewNameIsKept(t *testing.T) {
 	v.Set("op", "add:section")
 	b := e.do(t, "dora", "POST", "/admin/structure", v, nil).Body.String()
 	wantAll(t, "after Add", b, `name="section" value="Extra"`)
-	if tag := between(b, `<input class="grow" name="new_detail"`, ">"); !strings.Contains(tag, ` value="Affected users"`) {
-		t.Errorf("the other box lost its name: %s", tag)
+	if tag := between(b, `<input class="grow" name="new_detail"`, ">"); !strings.Contains(tag, ` value="Affected users"`) || !strings.HasSuffix(tag, " data-dirty") {
+		t.Errorf("the other box lost its name, or it does not count as unsaved: %s", tag)
 	}
-	if tag := between(b, `<input class="grow" name="new_section"`, ">"); strings.Contains(tag, "Extra") {
+	if tag := between(b, `<input class="grow" name="new_section"`, ">"); strings.Contains(tag, "Extra") || strings.Contains(tag, "data-dirty") {
 		t.Errorf("the added name is still in its box: %s", tag)
 	}
 

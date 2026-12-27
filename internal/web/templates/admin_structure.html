@@ -30,7 +30,7 @@
       {{end}}
       </div>
       <div class="sadd flush">
-        <input class="grow" name="new_{{.Key}}" value="{{.New}}" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
+        <input class="grow" name="new_{{.Key}}" value="{{.New}}" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}"{{if .New}} data-dirty{{end}}>
         <button class="btn secondary sm w152" name="op" value="add:{{.Key}}">Add</button>
       </div>
     </section>
