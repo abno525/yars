@@ -104,7 +104,9 @@ func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (str
 }
 
 // Job is u's job tok under engID ("" the newest). What it sent is read from the
-// export history: its row says of each finding what the result page says.
+// export history: its row says of each finding what the result page says. Beside
+// a send to a service it names the findings that cannot be read, as that page
+// does.
 func (x mcpExports) Job(u config.User, engID, tok string) (mcp.ExportJob, bool) {
 	s := x.s
 	var it cachedExport
@@ -118,6 +120,9 @@ func (x mcpExports) Job(u config.User, engID, tok string) (mcp.ExportJob, bool) 
 		return mcp.ExportJob{}, false
 	}
 	j := mcp.ExportJob{ID: tok, State: it.state, File: it.Filename, Size: int64(len(it.Data)), Reason: it.reason}
+	if it.sent != nil {
+		j.Unreadable = s.unreadable(engID)
+	}
 	if it.row == 0 {
 		return j, true
 	}

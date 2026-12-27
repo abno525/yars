@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,7 +118,14 @@ func TestDocumentNamesUnreadableFinding(t *testing.T) {
 		t.Errorf("a send to Jira: %d issues\n%s", jira.n, between(b, `<div class="errslot">`, "</section>"))
 	}
 	refused("the one that the destination takes", press("dest", "open", fdir)) // F-003 is reported now
+	job := e.mcpStart(t, wDora, "jira", fdir)
+	if j := e.mcpEnded(t, wDora, job); j.State != jobReady || len(j.Sent) != 1 || !j.Sent[0].OK || !slices.Equal(j.Unreadable, []string{"F-002"}) || jira.n != 2 {
+		t.Errorf("a send to Jira over MCP: %d issues, %+v", jira.n, j)
+	}
 	mend()
+	if j := e.mcpEnded(t, wDora, job); j.Unreadable != nil {
+		t.Errorf("the send once it is mended: %+v", j)
+	}
 	made("a CSV once it is mended", press("download", "csv", fdir, f2, f3))
 }
 

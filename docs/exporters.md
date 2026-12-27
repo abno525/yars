@@ -130,9 +130,9 @@ A finding whose `finding.md` cannot be read is on Export under the name of its f
 | an issued report | refused, whatever is ticked |
 | a send to Jira or Confluence | the ticked findings are sent, and the result page names the one that cannot be read |
 | `yars export` | without named findings it ends with an error and sends nothing · with named ones it exports those |
-| an export over MCP | as on the website: the named findings are the ticked ones |
+| an export over MCP | as on the website: the named findings are the ticked ones · after a send to Jira or Confluence `get_export` has the finding in `unreadable` |
 
-[Correct the file on the server](git.md#changing-a-file-on-the-server).
+Such a finding counts whatever its status is, also as a draft or a withdrawn one. When only one other finding is finished, there is none to leave out, and no file is made until this one is corrected. [Correct the file on the server](git.md#changing-a-file-on-the-server).
 
 ## Jira priorities
 

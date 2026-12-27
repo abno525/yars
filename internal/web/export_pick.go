@@ -134,6 +134,23 @@ func (s *Server) lacks(eng string, refs []store.FindingRef, statuses []string, i
 	return msg
 }
 
+// unreadable are the IDs of the findings of eng whose file cannot be read, nil
+// for none.
+func (s *Server) unreadable(eng string) []string {
+	dirs, err := s.Store.FindingDirs(eng)
+	if err != nil {
+		s.notListed(eng, err)
+		return nil
+	}
+	var ids []string
+	for _, d := range dirs {
+		if _, err := s.Store.Finding(eng, d); err != nil && !errors.Is(err, store.ErrNotFound) {
+			ids = append(ids, store.LogID(d))
+		}
+	}
+	return ids
+}
+
 // notListed logs that the findings of eng are not listed, and is what a page
 // says of it.
 func (s *Server) notListed(eng string, err error) string {

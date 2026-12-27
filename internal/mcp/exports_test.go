@@ -102,10 +102,11 @@ func TestExportTools(t *testing.T) {
 	x.job = &ExportJob{ID: "job-1", State: "failed", Reason: planted}
 	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"failed","page":"/e/acme/export","untrusted":{"reason":"`+planted+`"}}`)
 	x.job = &ExportJob{ID: "job-1", State: "ready", Sent: []SentFinding{{ID: "F-001", OK: true, Marked: true, URL: "https://wiki.example/pages/99/" + planted}, {ID: "F-002", Error: planted},
-		{ID: "F-003", OK: true, Error: "not marked reported", Note: "PEN-7 was not found, a new issue was made"}}} // it changed while it was sent
+		{ID: "F-003", OK: true, Error: "not marked reported", Note: "PEN-7 was not found, a new issue was made"}}, // it changed while it was sent
+		Unreadable: []string{"F-004", "F-005"}}
 	wire("get_export", acme, `{"ok":true,"job":"job-1","state":"ready","page":"/e/acme/export","sent":[`+
 		`{"id":"F-001","ok":true,"marked":true,"untrusted":{"url":"https://wiki.example/pages/99/`+planted+`"}},{"id":"F-002","ok":false,"marked":false,"untrusted":{"error":"`+planted+`"}},`+
-		`{"id":"F-003","ok":true,"marked":false,"untrusted":{"error":"not marked reported","note":"PEN-7 was not found, a new issue was made"}}]}`)
+		`{"id":"F-003","ok":true,"marked":false,"untrusted":{"error":"not marked reported","note":"PEN-7 was not found, a new issue was made"}}],"unreadable":["F-004","F-005"]}`)
 
 	cfg := f.s.conf()
 	cfg.BaseURL = "https://yars.example.com"
