@@ -520,7 +520,7 @@ table.kv { width: 100%; border-collapse: collapse; }
 .chatev .time { font: 500 12px var(--mono); color: var(--muted); white-space: nowrap; }
 
 /* chat: list scrolls, composer stays at the bottom */
-.chat { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.chat { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .chat > .panelhead { flex: none; }
 #chat > .composer, #chat > .composer > * { margin: 0; }
 .panel.chat > #chat-list { margin: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -571,7 +571,9 @@ table.kv { width: 100%; border-collapse: collapse; }
 .thread-tools { display: flex; justify-content: flex-end; margin: 0; }
 .ref { height: 22px; padding: 0 8px; display: inline-flex; align-items: center; border: 1px solid var(--ref-line); color: var(--accent-text); font-size: 12px; font-weight: 600; }
 .ref:hover { color: var(--ink); border-color: var(--ink); }
-.threads { font-size: 13px; font-weight: 600; color: var(--accent-text); white-space: nowrap; }
+/* it comes with the list and is seen in the panel's head: the panel places it,
+   so it does not scroll with the list */
+#chat-list > .threads { position: absolute; top: 0; right: 20px; line-height: 47px; font-size: 13px; font-weight: 600; color: var(--accent-text); white-space: nowrap; }
 
 /* a long URL, token or hash breaks only where it would overflow (break-word
    keeps table columns at their word widths); a table wider than the box scrolls */
