@@ -414,7 +414,7 @@ func TestAppJSRemembersChecksStrip(t *testing.T) {
 	}
 	// an empty Dismiss row left in a closed strip does not hold its refreshes
 	// (a typed reason still does)
-	if !strings.Contains(js, "(t.id === 'checks' && !!t.querySelector('details[open] .dismissrow:not([hidden])'))") {
+	if !strings.Contains(js, "case 'checks': return yarsTypedIn(t) || !!t.querySelector('details[open] .dismissrow:not([hidden]), .htmx-request');") {
 		t.Fatal("a closed strip's refreshes wait for a hidden Dismiss row")
 	}
 }

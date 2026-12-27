@@ -18,7 +18,7 @@ func TestOnePlaceTellsWhatIsInUse(t *testing.T) {
 		// a button whose request is out would not hear the answer once it is gone
 		"case 'attachments': return yarsAsking || !!t.querySelector('.htmx-request');", "case 'chat-list': return yarsAsking || !!t.querySelector('.htmx-request')",
 		"details[open], .wfpanel:not([hidden]), .htmx-request", "details[open] .dismissrow:not([hidden]), .htmx-request")
-	wantAll(t, "yarsTyping", jsFunc(t, js, "function yarsTyping(t) {", "\n}\n"), "return !i.closest('[hidden]') && (i.value !== '' || i === document.activeElement);")
+	wantAll(t, "yarsTypedIn", jsFunc(t, js, "function yarsTypedIn(t) {", "\n}\n"), "return !i.closest('[hidden]') && (i.value !== '' || i === document.activeElement);")
 	if strings.Contains(js, "closest('.msg-edit[hidden]')") {
 		t.Error("a closed reason panel with text counts as typed in")
 	}

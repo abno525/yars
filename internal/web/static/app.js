@@ -554,9 +554,9 @@ document.addEventListener('compositionend', function (evt) {
   yarsUnswapped = false;
   evt.target.dispatchEvent(new Event('search', {bubbles: true}));
 });
-// yarsTyping: a text box in t has text or the focus. One in a closed panel does
+// yarsTypedIn: a text box in t has text or the focus. One in a closed panel does
 // not count: a reason after Cancel.
-function yarsTyping(t) {
+function yarsTypedIn(t) {
   return Array.prototype.some.call(t.querySelectorAll('input[name=text], input[name=reason], textarea'), function (i) {
     return !i.closest('[hidden]') && (i.value !== '' || i === document.activeElement);
   });
@@ -583,8 +583,8 @@ function yarsBusy(t) {
   case 'board': return !yarsBoardIdle(t) || !!t.querySelector('.htmx-request');
   case 'attachments': return yarsAsking || !!t.querySelector('.htmx-request');
   case 'chat-list': return yarsAsking || !!t.querySelector('.htmx-request') || (t.yarsBoxless || []).some(yarsReplyTyped);
-  case 'workflow': return yarsAsking || yarsTyping(t) || !!t.querySelector('details[open], .wfpanel:not([hidden]), .htmx-request');
-  case 'checks': return yarsTyping(t) || !!t.querySelector('details[open] .dismissrow:not([hidden]), .htmx-request');
+  case 'workflow': return yarsAsking || yarsTypedIn(t) || !!t.querySelector('details[open], .wfpanel:not([hidden]), .htmx-request');
+  case 'checks': return yarsTypedIn(t) || !!t.querySelector('details[open] .dismissrow:not([hidden]), .htmx-request');
   }
   return false;
 }
