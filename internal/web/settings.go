@@ -503,6 +503,8 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose confi
 		f.Error = "Name: at most 64 characters"
 	case f.Kind != db.TokenMCP && f.Kind != db.TokenGit:
 		f.Error = "Use for: MCP or Git"
+	case f.Access == "read" && f.Kind != db.TokenGit && len(picked) > 0: // what is ticked was meant
+		f.Error = "Actions are ticked: pick Selected actions"
 	case f.Access == "read":
 		spec.Scopes = []string{db.ScopeRead}
 	case f.Access == "actions" && len(picked) > 0:
@@ -513,6 +515,9 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose confi
 	if f.Error == "" {
 		switch f.Engs {
 		case "all":
+			if len(r.Form["eng"]) > 0 {
+				f.Error = "Engagements are ticked: pick Selected"
+			}
 		case "selected":
 			for _, e := range r.Form["eng"] {
 				if !slices.ContainsFunc(engs, func(x store.Engagement) bool { return x.ID == e }) {

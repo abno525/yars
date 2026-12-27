@@ -212,6 +212,47 @@ func TestGitTokenReadsOnly(t *testing.T) {
 	}
 }
 
+// A ticked engagement or action counts: with All, or with Read only, no token is
+// made of the form. The page keeps the two together: a tick picks Selected, and
+// picking the other choice takes the ticks away.
+func TestTokenTicksNeedSelected(t *testing.T) {
+	e := setup(t)
+	e.bot(t)
+	if err := e.srv.Store.DB().AddMembers("acme", "bot"); err != nil {
+		t.Fatal(err)
+	}
+	for user, path := range map[string]string{"alice": "/settings/tokens/new", "dora": botToken} {
+		form := func(access, engs string) url.Values {
+			return url.Values{"name": {"x"}, "kind": {"mcp"}, "access": {access}, "engs": {engs}, "expires": {"30"}, "password": {"pw"}}
+		}
+		engs, actions := form("read", "all"), form("read", "all")
+		engs.Set("eng", "acme")
+		actions.Set("action", "comment")
+		for msg, f := range map[string]url.Values{"Engagements are ticked: pick Selected": engs, "Actions are ticked: pick Selected actions": actions} {
+			rec := e.do(t, user, "POST", path, f, nil)
+			b := rec.Body.String()
+			if rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="error" title="`+msg+`">`+msg+`</p>`) {
+				t.Errorf("%s: %d, no %q", path, rec.Code, msg)
+			}
+			for name := range f {
+				if v := f.Get(name); (name == "eng" || name == "action") && !strings.Contains(b, `name="`+name+`" value="`+v+`" checked`) {
+					t.Errorf("%s: the tick of %s is gone", path, v)
+				}
+			}
+		}
+		if l, err := e.srv.Store.DB().Tokens(); err != nil || len(l) != 0 {
+			t.Errorf("%s: %+v %v", path, l, err)
+		}
+	}
+	wantAll(t, "app.js", script(t, "app.js"),
+		`var form = f.closest('form[action$="/tokens/new"]');`,
+		`if (f.name === 'eng' && f.checked) pick('engs', 'selected');`,
+		`if (f.name === 'action' && f.checked) pick('access', 'actions');`,
+		`if (f.name === 'engs' && f.value === 'all') untick('eng');`,
+		`if (f.name === 'access' && f.value === 'read') untick('action');`,
+		`document.addEventListener('change', function (evt) { yarsTokenTick(evt.target); });`)
+}
+
 // The New token form asks for the account's password: a session alone (a
 // stolen one) makes no token. With the password the token is made and works,
 // and it keeps working after the password changes.
