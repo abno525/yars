@@ -228,6 +228,56 @@ func TestSwitchBackKeepsUserInteraction(t *testing.T) {
 	wantVersion(t, "None picked on the way", b, "4.0", vec40)
 }
 
+// None that the user pasted or picked at the look is theirs, also where the
+// switch had filled in the same: the way back has it. A paste that cannot be
+// read changes nothing.
+func TestSwitchBackKeepsNoneOfTheLook(t *testing.T) {
+	const (
+		vec31 = "CVSS:3.1/AV:L/AC:L/PR:H/UI:N/S:U/C:L/I:L/A:L"
+		vec40 = "CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N"
+	)
+	for _, c := range []struct {
+		team, other string // the version it is picked in, and the stored vector's
+		all, paste  string // a vector of each
+		ui, uiOther string // a User Interaction of each that the other has no word for
+		rest        []string
+	}{
+		{"4.0", "3.1", vec40, vec31, "A", "R", []string{"AT", "N", "SC", "N", "SI", "N", "SA", "N"}},
+		{"3.1", "4.0", vec31, vec40, "R", "P", []string{"S", "U"}},
+	} {
+		e := setup(t)
+		teamIn(e, c.other)
+		if err := e.srv.Store.UpdateCVSS("acme", fdir, strings.Replace(c.paste, "AV:L", "AV:N", 1), nil, "", e.authorOf(wAlice)); err != nil {
+			t.Fatal(err)
+		}
+		teamIn(e, c.team)
+		b := e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "to", c.team))
+		b = e.calc(t, with(editorForm(b), append(c.rest, "UI", c.ui)...))
+		look := e.calc(t, with(editorForm(b), "to", c.other))
+		wantVersion(t, c.other+", a look", look, c.other, strings.Replace(c.paste, "AV:L", "AV:N", 1))
+
+		for _, way := range []struct {
+			what   string
+			steps  [][]string
+			av, ui string // what the way back has
+		}{
+			{"pasted", [][]string{{"paste", c.paste}, {"to", c.team}}, "L", "N"},
+			{"pasted, and the switch without Apply", [][]string{{"paste", c.paste, "to", c.team}}, "L", "N"},
+			{"another value, then None", [][]string{{"UI", c.uiOther}, {"UI", "N"}, {"to", c.team}}, "N", "N"},
+			{"a paste refused", [][]string{{"paste", c.paste + "/XX:Y"}, {"to", c.team}}, "N", c.ui},
+		} {
+			b := look
+			for _, step := range way.steps {
+				b = e.calc(t, with(editorForm(b), step...))
+			}
+			want := strings.NewReplacer("AV:L", "AV:"+way.av, "UI:N", "UI:"+way.ui).Replace(c.all)
+			if form := editorForm(b); form.Get("version") != c.team || form.Get("UI") != way.ui || !strings.Contains(b, `<code class="vector" title="`+want+`">`) {
+				t.Errorf("%s at a look at %s: back in %s with UI:%s, want %s", way.what, c.other, form.Get("version"), form.Get("UI"), want)
+			}
+		}
+	}
+}
+
 // The severity picked over the rating comes back with the version it was
 // picked in. The stored one, untouched, does not count as picked.
 func TestSwitchBackKeepsSeverity(t *testing.T) {

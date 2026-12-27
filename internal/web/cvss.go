@@ -441,8 +441,18 @@ func keptFields(form url.Values) map[string]string {
 
 // filledField prefixes, among the kept fields, the value the switch itself put
 // in the place of a pick that means nothing in the version drawn: it is no
-// pick of the user's (carryTo).
+// pick of the user's (carryTo), until they give the metric a value (dropFilled).
 const filledField = "filled_"
+
+// dropFilled takes the filledField marks out of kept that count no more: all
+// after a vector was pasted, else those whose metric has another value in sel.
+// The same value picked again later is then the user's.
+func dropFilled(kept map[string]string, sel cvss.Vector, pasted bool) {
+	maps.DeleteFunc(kept, func(name, put string) bool {
+		key, ok := strings.CutPrefix(name, filledField)
+		return ok && (pasted || put != sel[cvss.Twin(key, sel.Version())])
+	})
+}
 
 // leftFields are the fields of form, whose metrics are at sel, that its
 // editor drawn in another version (at out) has no place for: a pick that
@@ -508,8 +518,7 @@ func severityBack(form url.Values, kept map[string]string, rating string) url.Va
 func carryTo(sel cvss.Vector, to string, kept map[string]string, stored string) cvss.Vector {
 	out := cvss.Carry(sel, to)
 	for _, mt := range out.Metrics() {
-		put := kept[filledField+mt.Key]
-		filled := put != "" && put == sel[cvss.Twin(mt.Key, sel.Version())]
+		_, filled := kept[filledField+mt.Key]
 		if val := kept[mt.Key]; (out[mt.Key] == "" || filled) && cvss.Valid(to, mt.Key, val) {
 			out[mt.Key] = val
 		}
@@ -605,7 +614,7 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 	}
 	picked := sel
 	pasteErr := ""
-	pasted30 := false
+	pasted, pasted30 := false, false
 	if p := strings.TrimSpace(posted.Get("paste")); p != "" {
 		ver := cvss.Version(p)
 		if pasted30 = ver == "3.0"; pasted30 {
@@ -616,12 +625,13 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 		} else if pv, err := cvss.ParsePartial(p); err != nil {
 			pasteErr = "Pasted vector: " + err.Error()
 		} else {
-			sel = pv
+			sel, pasted = pv, true
 		}
 	}
 	sent, moved := sel, false
 	to := sel.Version()
 	left := keptFields(posted)
+	dropFilled(left, sel, pasted)
 	var back map[string]string // what the switch brings back: a paste does not, Save takes one unseen
 	if asked := posted.Get(switchField); asked != "" && store.CVSSVersionOK(cfg, asked, old) {
 		if to = asked; to != from {
