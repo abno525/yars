@@ -120,13 +120,13 @@
         {{if .Override}}
           <tr>
             <th scope="row"><span class="rname">Severity</span><span class="mchange">{{.Severity}}</span></th>
-            <td><textarea name="reason_severity" rows="2"{{if not .SevReason}} aria-invalid="true" placeholder="Required"{{end}}{{if .SevRefused}} autofocus{{end}}>{{.SevReason}}</textarea></td>
+            <td><textarea name="reason_severity" id="reason-severity" rows="2"{{if not .SevReason}} aria-invalid="true" placeholder="Required"{{end}}{{if .SevRefused}} autofocus{{end}}>{{.SevReason}}</textarea></td>
           </tr>
         {{end}}
         {{range .Metrics}}{{if .Row}}
           <tr>
             <th scope="row"><span class="rname">{{.Name}}</span><span class="mchange">{{.SelectedName}}</span></th>
-            <td><textarea name="reason_{{.Key}}" rows="2"{{if and .NonStandard (not .Reason)}} aria-invalid="true" placeholder="Required"{{end}}>{{.Reason}}</textarea></td>
+            <td><textarea name="reason_{{.Key}}" id="reason-{{.Key}}" rows="2"{{if and .NonStandard (not .Reason)}} aria-invalid="true" placeholder="Required"{{end}}>{{.Reason}}</textarea></td>
           </tr>
         {{end}}{{end}}
         </tbody>

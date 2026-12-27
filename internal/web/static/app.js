@@ -641,6 +641,29 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
   }
   yarsWaiting = yarsWaiting.filter(function (id) { return id !== t.id; });
 });
+// What is typed into a box after its text was sent would go with the answer,
+// which draws the box again. The text boxes an answer replaces take no letters
+// while it is out: focus and caret stay, and they look the same. A GET sends no
+// text, and the preview's answer has a box of its own: typing goes on. When
+// nothing was swapped (refused, no answer) they take letters again. A box can
+// wait for two answers (yarsShut counts them); one that was read-only before
+// stays so.
+document.addEventListener('htmx:beforeSend', function (evt) {
+  var x = evt.detail.xhr, el = evt.detail.elt;
+  if (evt.detail.requestConfig.verb === 'get') return;
+  x.yarsShut = [];
+  (el.id === 'save-all' ? yarsSaveAllForms(el) : [evt.detail.target]).forEach(function (part) {
+    Array.prototype.forEach.call(part.querySelectorAll('textarea, input'), function (i) {
+      if (i.readOnly && !i.yarsShut) return;
+      i.yarsShut = (i.yarsShut || 0) + 1;
+      i.readOnly = true;
+      x.yarsShut.push(i);
+    });
+  });
+});
+document.addEventListener('htmx:afterRequest', function (evt) {
+  (evt.detail.xhr && evt.detail.xhr.yarsShut || []).forEach(function (i) { if (!--i.yarsShut) i.readOnly = false; });
+});
 
 // The search box of the findings list, the Search page and the team board keeps
 // what is typed in it when the part it sits in (yarsBoxes: its id, the box's)
