@@ -268,6 +268,11 @@ server {
     client_max_body_size 0;
     proxy_request_buffering off;
 
+    # Load more, Preview and Issue have an address that names each finding;
+    # nginx answers 414 to one over 8 KB without this. Of several servers on
+    # one port nginx can take the value of the default server: put it there too
+    large_client_header_buffers 4 64k;
+
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
