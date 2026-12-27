@@ -43,6 +43,18 @@ type CheckStatus struct {
 // result row only (db.ViolationHash).
 func ViolationHash(target, quote string) string { return db.ViolationHash(target, quote) }
 
+// ResultOf is v as a check run stores it, with the key of its row: what a
+// dismissal is looked up by (db.Covering).
+func ResultOf(v rules.Violation) db.CheckResult {
+	return db.CheckResult{Rule: v.Rule, Level: v.Level, Message: v.Message, Target: v.Target, Quote: v.Quote,
+		QuoteHash: ViolationHash(v.Target, v.Quote), Matches: v.Matches()}
+}
+
+// storedViolation is the result r as its rule reported it.
+func storedViolation(r db.CheckResult) rules.Violation {
+	return rules.Violation{Rule: r.Rule, Level: r.Level, Message: r.Message, Target: r.Target, Quote: r.Quote, Count: rules.CountOf(r.Matches)}
+}
+
 func checkKey(eng, fid string) string { return eng + "/" + fid }
 
 // notice reports a violation about the rules themselves (a broken rule

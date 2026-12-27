@@ -189,12 +189,13 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	}
 	ds := st.Dismissed
 	dismissed := func(it rules.Violation) (db.Dismissal, bool) {
-		// with the matches the row stands for now: one that grew is open
-		return db.Covering(ds, it.Rule, it.Target, it.Quote, it.Matches())
+		// the row as it is now: one with more matches, or an error dismissed
+		// as a warning, is open
+		return db.Covering(ds, store.ResultOf(it))
 	}
 	gated := map[string]bool{} // one line per result row, as the panel lists them
 	for _, it := range items {
-		k := it.Rule + "\x00" + db.ViolationHash(it.Target, it.Quote)
+		k := it.Rule + "\x00" + store.ResultOf(it).QuoteHash
 		if _, ok := dismissed(it); !ok && it.Level == "error" && !gated[k] {
 			gated[k] = true
 			v.Gate = append(v.Gate, it.Message)
@@ -266,7 +267,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 		if notice && stepped[it.Rule] {
 			continue // its rule's step says it (AI checks failed)
 		}
-		k := it.Rule + "\x00" + it.Level + "\x00" + db.ViolationHash(it.Target, it.Quote)
+		k := it.Rule + "\x00" + it.Level + "\x00" + store.ResultOf(it).QuoteHash
 		if seen[k] {
 			continue
 		}

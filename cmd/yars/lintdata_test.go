@@ -93,6 +93,23 @@ func TestLintDismissalCoversItsCount(t *testing.T) {
 	}
 }
 
+// yars lint on the data folder prints an error that was dismissed as a warning,
+// before its rule's level went up, as the website shows it open.
+func TestLintDismissalHoldsForItsLevel(t *testing.T) {
+	dir := lintData(t, "- id: no-dot\n  target: title\n  regex_forbid: '\\.$'\n  message: No dot\n")
+	d := openDB(t, dir)
+	err := d.TxFor("acme", func(tx *db.Tx) error {
+		return tx.Dismiss(db.Dismissal{Eng: "acme", Fid: "F-001", Rule: "no-dot", QuoteHash: db.ViolationHash("title", "."), Level: "warning", By: "alice", Reason: "fine", Covers: 1})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if code, err := cmdLint([]string{"--data", dir}, &out); code != 1 || err != nil || !strings.Contains(out.String(), "acme/F-001 error no-dot: No dot") {
+		t.Fatalf("code %d err %v:\n%s", code, err, out.String())
+	}
+}
+
 // aiCounter is a fake OpenAI-compatible provider: it counts its requests,
 // keeps the last key it was sent and answers with no violations.
 type aiCounter struct {

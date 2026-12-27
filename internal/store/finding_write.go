@@ -270,6 +270,12 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 		s.restore(prev, made)
 		return ref, Event{}, err
 	}
+	ended, err := s.endOwnDismissals(e.eng, fid, before, files[fp])
+	if err != nil {
+		unjournal()
+		s.restore(prev, made)
+		return ref, Event{}, err
+	}
 	// An attachment change of a finding in verification: its sign-offs go
 	// first, as a text change's do. ref.Full is the text as it was read
 	// under this lock, the one they were given for.
@@ -281,6 +287,7 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 	var signed []db.Reviewer
 	if attach {
 		if voided, signed, err = takeSignOffs(s.db, e.eng, fid, ref.Full); err != nil {
+			s.putBackDismissals(e.eng, fid, ended)
 			unjournal()
 			s.restore(prev, made)
 			return ref, Event{}, err
@@ -294,9 +301,13 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 		if berr := putBackSignOffs(s.db, e.eng, fid, signed); berr != nil {
 			s.Log().Error("the sign-offs dropped for a commit that failed are not put back", "eng", e.eng, "finding", LogID(fid), "err", berr)
 		}
+		s.putBackDismissals(e.eng, fid, ended)
 		return ref, Event{}, err
 	}
 	committed = true
+	for _, d := range ended { // the row's place is not stored with its dismissal
+		s.audit(e.by.Name, "check.restore", e.eng+"/"+fid, d.Rule+" · "+d.Level+" · "+dismissedBy(d))
+	}
 	if s.afterCommit != nil {
 		s.afterCommit()
 	}

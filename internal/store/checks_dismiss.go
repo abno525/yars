@@ -2,6 +2,8 @@ package store
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,7 +100,7 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 		if err != nil {
 			return err
 		}
-		if _, ok := db.Covering(ds, rule, target, quote, covers); ok {
+		if _, ok := db.Covering(ds, db.CheckResult{Rule: rule, Level: level, Target: target, Quote: quote, QuoteHash: qh, Matches: covers}); ok {
 			return fmt.Errorf("%w: that violation of %s is dismissed already", ErrInvalidValue, rule)
 		}
 		if err := tx.Dismiss(db.Dismissal{Eng: engID, Fid: fid, Rule: rule, QuoteHash: qh, Level: level, By: u.Username, Reason: reason, Covers: covers}); err != nil {
@@ -153,6 +155,80 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 		s.Emit(ev)
 	}
 	return nil
+}
+
+// endOwnDismissals ends the dismissals of errors on eng/fid by whoever is an
+// author in after, the finding's file as it is written next, and was not in
+// before: an error on one's own finding is another person's to dismiss
+// (dismissRefusal), also when it became one's own later. It goes before the
+// commit, as takeSignOffs does: a stop between the two leaves an error open,
+// never one's own dismissal standing. The ones it ended are for
+// putBackDismissals.
+func (s *Store) endOwnDismissals(eng, fid string, before, after []byte) ([]db.Dismissal, error) {
+	if s.db == nil || s.Flow().Simple || after == nil {
+		return nil, nil
+	}
+	now, err := finding.Parse(after)
+	if err != nil {
+		return nil, nil // not a finding any more: it has no authors
+	}
+	var had finding.Meta
+	if old, err := finding.Parse(before); err == nil {
+		had = old.Meta
+	}
+	fresh := slices.DeleteFunc(now.Meta.Authors(), had.IsAuthor)
+	if len(fresh) == 0 {
+		return nil, nil
+	}
+	var ended []db.Dismissal
+	err = s.db.TxFor(eng, func(tx *db.Tx) error {
+		ended = nil
+		ds, err := tx.Dismissals(eng, fid)
+		if err != nil {
+			return err
+		}
+		for _, k := range slices.Sorted(maps.Keys(ds)) {
+			d := ds[k]
+			if d.Level == "warning" || !slices.Contains(fresh, d.By) {
+				continue
+			}
+			if err := tx.Undismiss(eng, fid, d.Rule, d.QuoteHash); err != nil {
+				return err
+			}
+			ended = append(ended, d)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ended, nil
+}
+
+// putBackDismissals gives back what endOwnDismissals ended, after the commit it
+// was ended for failed; a row dismissed again since keeps that dismissal.
+func (s *Store) putBackDismissals(eng, fid string, ended []db.Dismissal) {
+	if len(ended) == 0 {
+		return
+	}
+	if err := s.db.TxFor(eng, func(tx *db.Tx) error {
+		ds, err := tx.Dismissals(eng, fid)
+		if err != nil {
+			return err
+		}
+		for _, d := range ended {
+			if _, again := ds[db.DismissKey(d.Rule, d.QuoteHash)]; again {
+				continue
+			}
+			d.Eng, d.Fid = eng, fid
+			if err := tx.Dismiss(d); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		s.Log().Error("the dismissals ended for a commit that failed are not put back", "eng", eng, "finding", LogID(fid), "err", err)
+	}
 }
 
 // PlacesError refuses a violation named without its place when the rule finds
@@ -232,6 +308,16 @@ func dismissDetail(rule, level, target string) string {
 	return rule + " · " + level + " · " + target
 }
 
+// dismissedBy is what the audit log keeps of a dismissal whose row is gone:
+// who had made it and why.
+func dismissedBy(d db.Dismissal) string {
+	was := "dismissed by " + d.By
+	if d.Reason != "" {
+		was += ": " + d.Reason
+	}
+	return was
+}
+
 // Undismiss makes a dismissed violation (rule, target, quote) count again;
 // the same people who may dismiss it may do this. It asks for no reason;
 // like a dismissal it leaves a row in the audit log. One that counts already
@@ -296,12 +382,7 @@ func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User)
 	if err != nil {
 		return err
 	}
-	// the dismissal's row is gone: the audit log keeps who had made it and why
-	was := "dismissed by " + d.By
-	if d.Reason != "" {
-		was += ": " + d.Reason
-	}
-	s.audit(u.Username, "check.restore", engID+"/"+fid, dismissDetail(rule, d.Level, target)+" · "+was)
+	s.audit(u.Username, "check.restore", engID+"/"+fid, dismissDetail(rule, d.Level, target)+" · "+dismissedBy(d))
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeState, Seq: seq})
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeCheck})
 	return nil

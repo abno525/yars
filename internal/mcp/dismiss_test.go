@@ -175,6 +175,36 @@ func TestReadFindingMarksDismissed(t *testing.T) {
 	}
 }
 
+// A warning that was dismissed is no dismissed error: when its rule becomes an
+// error, every tool that lists results has it open again.
+func TestDismissedWarningBecomesAnError(t *testing.T) {
+	f := newFx(t)
+	soft := "- id: no-foo\n  target: section:Impact\n  regex_forbid: 'foo'\n  level: warning\n  message: Avoid foo\n"
+	withRuleFiles(t, f, soft, nil)
+	t.Cleanup(f.s.Store.WaitChecks)
+	f.ok(alice, "update_section", f001("section", "Impact", "body", "a foo here"))
+	f.ok(alice, "start_check", f001())
+	f.s.Store.WaitChecks()
+	f.ok(alice, "dismiss_check", f001("rule", "no-foo", "quote", "foo", "reason", "the product's name"))
+	withRuleFiles(t, f, strings.Replace(soft, "warning", "error", 1), nil)
+	f.ok(alice, "start_check", f001())
+	f.s.Store.WaitChecks()
+
+	if f.dismissed(alice, "no-foo") {
+		t.Error("get_check_results: the error is marked dismissed")
+	}
+	for tool, list := range map[string]string{"lint_finding": "items", "read_finding": "violations"} {
+		vs, _ := object(t, tool, f.ok(alice, tool, f001()))[list].([]any)
+		if len(vs) != 1 || vs[0].(map[string]any)["dismissed"] == true {
+			t.Errorf("%s: %v", tool, vs)
+		}
+	}
+	all, _ := object(t, "lint_finding", f.ok(alice, "lint_finding", map[string]any{"engagement": "acme", "finding": "F-001", "all": true}))["items"].([]any)
+	if len(all) != 1 || all[0].(map[string]any)["dismissed"] == true {
+		t.Errorf("lint_finding with all: %v", all)
+	}
+}
+
 // An error on one's own finding is another person's to dismiss, a
 // director's too.
 func TestDismissOwnError(t *testing.T) {

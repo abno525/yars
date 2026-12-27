@@ -286,7 +286,7 @@ func (c *carried) violations() []rules.Violation {
 	}
 	var out []rules.Violation
 	for _, r := range c.results {
-		v := rules.Violation{Rule: r.Rule, Level: r.Level, Message: r.Message, Target: r.Target, Quote: r.Quote, Count: rules.CountOf(r.Matches)}
+		v := storedViolation(r)
 		if x := c.steps[r.Rule]; x.State == db.StepFailed && r.Target == "rules" {
 			v.Fail = x.Fail
 		}
@@ -503,7 +503,7 @@ func (s *Store) emitCheck(id int64, ref FindingRef, bulk bool) (ev Event, ok boo
 			if r.Target == "rules" || r.Target == "ai" {
 				continue
 			}
-			if _, ok := db.Covering(dis, r.Rule, r.Target, r.Quote, r.Matches); ok {
+			if _, ok := db.Covering(dis, r); ok {
 				continue
 			}
 			switch r.Level {
@@ -663,7 +663,7 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 	results := make([]db.CheckResult, 0, len(vs))
 	stored := map[string]bool{} // rule, place and quote: one row each
 	for _, v := range vs {
-		r := db.CheckResult{Rule: v.Rule, Level: v.Level, Message: v.Message, Target: v.Target, Quote: v.Quote, QuoteHash: ViolationHash(v.Target, v.Quote), Matches: v.Matches()}
+		r := ResultOf(v)
 		row := db.DismissKey(r.Rule, r.QuoteHash) + "\x00" + r.Level
 		if !notice(v) && stored[row] {
 			continue
@@ -716,9 +716,8 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 	return tx.FinishRun(id, state, reason, results)
 }
 
-// dismissedRow reports whether a dismissal covers the row of v, with the
-// matches the row stands for now.
+// dismissedRow reports whether a dismissal covers the row of v as it is now.
 func dismissedRow(ds map[string]db.Dismissal, v rules.Violation) bool {
-	_, ok := db.Covering(ds, v.Rule, v.Target, v.Quote, v.Matches())
+	_, ok := db.Covering(ds, ResultOf(v))
 	return ok
 }

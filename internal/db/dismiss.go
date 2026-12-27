@@ -26,15 +26,14 @@ func ViolationHash(target, quote string) string {
 // by the quote alone (one covered the quote in every place).
 func LegacyHash(quote string) string { return shortHash(quote) }
 
-// Lookup finds the dismissal of the violation (rule, target, quote) in ds:
-// its own, or one made before dismissals were per row (rule and quote only),
-// which still covers it.
-func Lookup(ds map[string]Dismissal, rule, target, quote string) (Dismissal, bool) {
-	if d, ok := ds[DismissKey(rule, ViolationHash(target, quote))]; ok {
+// Lookup finds the dismissal of r's row in ds: its own, or one made before
+// dismissals were per row (rule and quote only), which still covers it.
+func Lookup(ds map[string]Dismissal, r CheckResult) (Dismissal, bool) {
+	if d, ok := ds[DismissKey(r.Rule, r.QuoteHash)]; ok {
 		return d, true
 	}
-	if quote != "" {
-		if d, ok := ds[DismissKey(rule, LegacyHash(quote))]; ok {
+	if r.Quote != "" {
+		if d, ok := ds[DismissKey(r.Rule, LegacyHash(r.Quote))]; ok {
 			return d, true
 		}
 	}

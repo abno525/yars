@@ -117,7 +117,7 @@ func (p fixPart) base(text string) string {
 // title or a details row).
 func fixable(r db.CheckResult, dismissed map[string]db.Dismissal) bool {
 	v := rules.Violation{Rule: r.Rule, Target: r.Target, Quote: r.Quote}
-	_, gone := db.Covering(dismissed, r.Rule, r.Target, r.Quote, r.Matches)
+	_, gone := db.Covering(dismissed, r)
 	_, part := partOf(r.Target)
 	return !notice(v) && !gone && r.Thread != "" && r.Quote != "" && part
 }

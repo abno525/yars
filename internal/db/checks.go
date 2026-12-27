@@ -62,15 +62,19 @@ type Dismissal struct {
 	Covers int
 }
 
-// Holds reports whether the dismissal covers its row when the row stands
-// for n matches.
-func (x Dismissal) Holds(n int) bool { return x.Covers == 0 || n <= x.Covers }
+// Holds reports whether the dismissal of r's row covers it as it is now: it
+// has no more matches than were dismissed, and it is no error that was
+// dismissed as a warning, which more people may do.
+func (x Dismissal) Holds(r CheckResult) bool {
+	return (x.Covers == 0 || r.Matches <= x.Covers) && (x.Level != "warning" || r.Level != "error")
+}
 
-// Covering is Lookup for a row that stands for n matches: the dismissal of
-// the violation (rule, target, quote) when it covers that many.
-func Covering(ds map[string]Dismissal, rule, target, quote string, n int) (Dismissal, bool) {
-	d, ok := Lookup(ds, rule, target, quote)
-	if !ok || !d.Holds(n) {
+// Covering is the dismissal that covers the result r, stored or found just
+// now, by its rule, its key (QuoteHash), its level and its matches. LatestRuns
+// asks the same in SQL.
+func Covering(ds map[string]Dismissal, r CheckResult) (Dismissal, bool) {
+	d, ok := Lookup(ds, r)
+	if !ok || !d.Holds(r) {
 		return Dismissal{}, false
 	}
 	return d, true
@@ -278,10 +282,10 @@ type RunCount struct {
 func (d *DB) LatestRuns(keys [][2]string) (map[string]RunCount, error) {
 	out := map[string]RunCount{}
 	// one per result row (rule and place): runs before that stored a quote
-	// found twice in one place twice
+	// found twice in one place twice. A dismissal holds as in Dismissal.Holds
 	const count = `(SELECT count(DISTINCT r.rule || char(0) || r.quote_hash) FROM check_results r WHERE r.run_id = c.id AND r.level = ? AND r.target NOT IN ('rules', 'ai')
 		AND NOT EXISTS (SELECT 1 FROM dismissals x WHERE x.eng = c.eng AND x.fid = c.fid AND x.rule = r.rule AND x.quote_hash = r.quote_hash
-			AND (x.covers = 0 OR x.covers >= r.matches)))`
+			AND (x.covers = 0 OR x.covers >= r.matches) AND (x.level != 'warning' OR r.level != 'error')))`
 	for len(keys) > 0 {
 		part := keys[:min(len(keys), 200)]
 		keys = keys[len(part):]

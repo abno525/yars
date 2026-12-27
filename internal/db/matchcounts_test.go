@@ -33,7 +33,7 @@ func TestMatchCountsMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		x, ok := Covering(ds, "todo", "section:Impact", "TODO", 500)
+		x, ok := Covering(ds, CheckResult{Rule: "todo", Level: "error", Target: "section:Impact", Quote: "TODO", QuoteHash: qh, Matches: 500})
 		if !ok || x.Covers != 0 || x.By != "bob" || x.Reason != "fine" {
 			t.Fatalf("the dismissal after the upgrade: %+v %v", x, ok)
 		}
@@ -89,5 +89,43 @@ func TestLatestRunsCountsARowThatGrew(t *testing.T) {
 	run(1)
 	if n := open(); n != 0 {
 		t.Fatalf("fewer matches: %d open", n)
+	}
+}
+
+// A dismissal of a warning does not cover the row once it is an error, one of
+// an error covers it as a warning too. The stored count (SQL) and Covering say
+// the same.
+func TestDismissalHoldsForItsLevel(t *testing.T) {
+	d, _ := open(t)
+	qh := ViolationHash("section:Impact", "TODO")
+	for _, c := range []struct {
+		dismissed, now string
+		holds          bool
+	}{{"warning", "warning", true}, {"warning", "error", false}, {"error", "error", true}, {"error", "warning", true}} {
+		r := CheckResult{Rule: "todo", Level: c.now, Message: "m", Target: "section:Impact", Quote: "TODO", QuoteHash: qh, Matches: 1}
+		id, err := d.StartRun("acme", "F-001", "hash", "alice", "v1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Tx(func(tx *Tx) error {
+			if err := tx.FinishRun(id, RunDone, "", []CheckResult{r}); err != nil {
+				return err
+			}
+			return tx.Dismiss(Dismissal{Eng: "acme", Fid: "F-001", Rule: "todo", QuoteHash: qh, Level: c.dismissed, By: "bob", Covers: 1})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		runs, err := d.LatestRuns([][2]string{{"acme", "F-001"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ds, err := d.Dismissals("acme", "F-001")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, covers := Covering(ds, r)
+		if got := runs["acme/F-001"]; covers != c.holds || (got.Errors+got.Warnings == 0) != c.holds {
+			t.Errorf("dismissed as %s, now %s: covered %v, counted %+v", c.dismissed, c.now, covers, got)
+		}
 	}
 }

@@ -122,7 +122,9 @@ A result that is right to ignore can be dismissed. A dismissal needs a reason. R
 - A warning: anyone who may edit the finding.
 - An error: the same, and the reviewer role or more.
 - An error on your own finding: another reviewer, a director or a lead of the engagement dismisses it, whatever your role, and restores it. A team needs a second person who is one of these. In the simple workflow you dismiss it yourself.
+- When somebody becomes an author of the finding later (Hand over, a co-author, a merge), the errors they had dismissed on it count again, each with a row in the audit log. The warnings they dismissed stay dismissed. In the simple workflow nothing changes.
 - A dismissal covers one result: that rule, that place and that quote. The same quote in another place still counts. A result that is dismissed already keeps its dismissal: a second one is refused.
+- A result dismissed as a warning is open again once its rule is an error; it is then dismissed as an error is. One dismissed as an error stays dismissed as a warning.
 - The same wording a pattern finds more than once in one place is one result. Its dismissal covers the matches that were there when it was made; the Dismissed table shows the number in its Covers · By column. One more match in that place opens the result again. Fewer matches stay dismissed. Dismissing it again covers the new number.
 - A result of a built-in check, a script or an AI rule is one match. The row that counts the rest (`and 5 more`) shows no number.
 - A dismissal made before YARS kept the number shows —. It covers its result as before until the next Check of the finding, which writes the number it finds.

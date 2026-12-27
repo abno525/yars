@@ -131,28 +131,22 @@ func (s *Store) openChecks(ref FindingRef, hash string) ([]rules.Violation, erro
 		return nil, nil
 	}
 	fid := ref.F.Meta.ID
-	type keyed struct {
-		v   rules.Violation
-		key string
-	}
-	var all []keyed
+	var all []db.CheckResult
 	seen := map[string]bool{}
-	add := func(v rules.Violation, qh string) {
-		if v.Level != "error" && v.Level != "warning" {
+	add := func(r db.CheckResult) {
+		if r.Level != "error" && r.Level != "warning" {
 			return
 		}
-		k := db.DismissKey(v.Rule, qh)
-		if seen[k+"\x00"+v.Target] {
-			return
+		if k := db.DismissKey(r.Rule, r.QuoteHash) + "\x00" + r.Target; !seen[k] {
+			seen[k] = true
+			all = append(all, r)
 		}
-		seen[k+"\x00"+v.Target] = true
-		all = append(all, keyed{v, k})
 	}
 	for _, v := range s.Linter.Lint(context.Background(), ref.F, rules.Fast) {
 		if notice(v) && v.Level != "error" {
 			continue // a target that names no configured section
 		}
-		add(v, ViolationHash(v.Target, v.Quote))
+		add(ResultOf(v))
 	}
 	ds := map[string]db.Dismissal{}
 	if s.db != nil {
@@ -165,10 +159,9 @@ func (s *Store) openChecks(ref FindingRef, hash string) ([]rules.Violation, erro
 		}
 	}
 	var out []rules.Violation
-	for _, x := range all {
-		d, own := ds[x.key]
-		if !(own && d.Holds(x.v.Matches())) && !dismissedRow(ds, x.v) {
-			out = append(out, x.v)
+	for _, r := range all {
+		if _, ok := db.Covering(ds, r); !ok {
+			out = append(out, storedViolation(r))
 		}
 	}
 	return out, nil
@@ -186,14 +179,14 @@ func (s *Store) CheckItems(ref FindingRef) ([]rules.Violation, error) {
 	}
 	var out []rules.Violation
 	seen := map[string]bool{}
-	add := func(v rules.Violation, qh string) {
-		if k := db.DismissKey(v.Rule, qh) + "\x00" + v.Target; !seen[k] {
+	add := func(r db.CheckResult) {
+		if k := db.DismissKey(r.Rule, r.QuoteHash) + "\x00" + r.Target; !seen[k] {
 			seen[k] = true
-			out = append(out, v)
+			out = append(out, storedViolation(r))
 		}
 	}
 	for _, v := range s.Linter.Lint(context.Background(), ref.F, rules.Fast) {
-		add(v, ViolationHash(v.Target, v.Quote))
+		add(ResultOf(v))
 	}
 	if s.db != nil {
 		if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, add); err != nil {
@@ -208,7 +201,7 @@ func (s *Store) CheckItems(ref FindingRef) ([]rules.Violation, error) {
 // failed, or a notice about the rules: the AI was down, say) the results of
 // the newest earlier run on the same content where that rule did run. A
 // failed rule says nothing about its earlier violations, as in finishCheck.
-func (s *Store) storedChecks(eng, fid, hash string, add func(rules.Violation, string)) error {
+func (s *Store) storedChecks(eng, fid, hash string, add func(db.CheckResult)) error {
 	runs, err := s.db.FinishedRuns(eng, fid, hash, 20)
 	if err != nil {
 		return err
@@ -238,7 +231,7 @@ func (s *Store) storedChecks(eng, fid, hash string, add func(rules.Violation, st
 			if failed[r.Rule] || (wanted != nil && !wanted[r.Rule]) {
 				continue
 			}
-			add(rules.Violation{Rule: r.Rule, Level: r.Level, Message: r.Message, Target: r.Target, Quote: r.Quote, Count: rules.CountOf(r.Matches)}, r.QuoteHash)
+			add(r)
 		}
 		if wanted == nil {
 			wanted = failed
@@ -364,10 +357,10 @@ func (s *Store) violationLevel(ref FindingRef, rule, qh string) (string, int, er
 			level = l
 		}
 	}
-	if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, func(v rules.Violation, hash string) {
-		if v.Rule == rule && hash == qh && !notice(v) {
-			note(v.Level)
-			n = max(n, v.Matches())
+	if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, func(r db.CheckResult) {
+		if r.Rule == rule && r.QuoteHash == qh {
+			note(r.Level)
+			n = max(n, r.Matches)
 		}
 	}); err != nil {
 		return "", 0, err
@@ -400,9 +393,9 @@ func (s *Store) placeOf(ref FindingRef, rule, quote string) (string, error) {
 			places = append(places, target)
 		}
 	}
-	if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, func(v rules.Violation, _ string) {
-		if v.Rule == rule && v.Quote == quote {
-			note(v.Target)
+	if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, func(r db.CheckResult) {
+		if r.Rule == rule && r.Quote == quote {
+			note(r.Target)
 		}
 	}); err != nil {
 		return "", err

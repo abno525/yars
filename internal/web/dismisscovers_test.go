@@ -38,3 +38,27 @@ func TestDismissedRowShowsWhatItCovers(t *testing.T) {
 		t.Fatalf("a posted count was taken:\n%s", panel)
 	}
 }
+
+// A result that was dismissed as a warning is in the open rows of the panel
+// once its rule is an error, and among what holds Submit.
+func TestDismissedWarningIsOpenAsAnError(t *testing.T) {
+	e := setupSerial(t)
+	e.gateClean(t)
+	rule := "- id: letter-i\n  level: warning\n  target: title\n  regex_forbid: 'i'\n  message: no letter i\n"
+	e.rules(t, rule, nil)
+	form := url.Values{"rule": {"letter-i"}, "target": {"title"}, "quote": {"i"}, "reason": {"fine"}}
+	if rec := e.do(t, "alice", "POST", fpath+"/checks/dismiss", form, nil); rec.Code != http.StatusOK {
+		t.Fatalf("dismiss %d\n%s", rec.Code, rec.Body.String())
+	}
+	if panel := checksPanel(t, e.do(t, "alice", "GET", fpath, nil, nil).Body.String()); !strings.Contains(panel, `<details class="dismissed"`) {
+		t.Fatalf("the warning is not dismissed:\n%s", panel)
+	}
+	e.rules(t, strings.Replace(rule, "warning", "error", 1), nil)
+	p := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()
+	if panel := checksPanel(t, p); strings.Contains(panel, `<details class="dismissed"`) || !strings.Contains(panel, "lvl-error") {
+		t.Errorf("the error is not open:\n%s", panel)
+	}
+	if wf := wfBar(t, p); !strings.Contains(wf, ">1 error to fix<") {
+		t.Errorf("the error does not hold Submit:\n%s", wf)
+	}
+}
