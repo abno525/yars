@@ -807,7 +807,7 @@ time=2026-11-26T14:00:03.000Z level=WARN msg="wrong password of a signed-in acco
 time=2026-11-26T14:00:03.000Z level=WARN msg="wrong code of a signed-in account" user=alice remote=127.0.0.1:53412 forwarded_for=203.0.113.9 req=0d5f9a21
 ```
 
-Admin › Activity has the same as `login.fail` (a wrong password), `login.code.fail` (a wrong code) and `login.lockout`. The name typed is the row's target, cut at 64 characters; the person is `(anonymous)`.
+Admin › Activity has those typed on the website, Settings included, as `login.fail` (a wrong password) and `login.code.fail` (a wrong code), and every lockout as `login.lockout`. A failed login over git is in the log only. The name typed is the row's target, cut at 64 characters; the person is `(anonymous)`.
 
 A login that the database cannot check, for example on a full disk, is no failed login: the answer is an internal error, and the log has the cause.
 
