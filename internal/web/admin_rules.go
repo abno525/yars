@@ -42,6 +42,7 @@ type ruleRow struct {
 type ruleForm struct {
 	New                              bool
 	Old, File                        string
+	Base                             string // store.RuleBase of the rule as shown ("" for a new one)
 	ID, Kind, Level, Target, Message string
 	Mode, Pattern, Check, Script, AI string
 	// the pattern's flags as boxes: (?i) and (?m) in front of it; NonEmpty
@@ -230,7 +231,7 @@ func targetOptions(cfg config.Config, cur string) []option {
 
 // formOf fills the editor from a saved rule.
 func (s *Server) formOf(r rules.Rule) ruleForm {
-	f := ruleForm{Old: r.ID, File: r.File, ID: r.ID, Kind: r.KindName(), Level: r.Level, Target: r.Target, Message: r.Message,
+	f := ruleForm{Old: r.ID, File: r.File, Base: s.Store.RuleBase(r), ID: r.ID, Kind: r.KindName(), Level: r.Level, Target: r.Target, Message: r.Message,
 		Mode: "forbid", Pattern: r.RegexForbid, Check: r.Check, Script: r.Script, AI: r.AI}
 	if r.RegexRequire != "" {
 		f.Mode, f.Pattern, f.NonEmpty = "require", r.RegexRequire, r.RequireNonempty
@@ -432,7 +433,7 @@ func (s *Server) limitFromForm(r *http.Request, f *ruleForm, was []string) (engs
 // the uploaded script (name and content, if any) and the field errors.
 func (s *Server) ruleFromForm(r *http.Request) (ruleForm, rules.Rule, string, []byte, map[string]string) {
 	errs := map[string]string{}
-	f := ruleForm{Old: r.FormValue("old"), ID: strings.TrimSpace(r.FormValue("id")), Kind: r.FormValue("kind"), Level: r.FormValue("level"),
+	f := ruleForm{Old: r.FormValue("old"), Base: r.FormValue("base"), ID: strings.TrimSpace(r.FormValue("id")), Kind: r.FormValue("kind"), Level: r.FormValue("level"),
 		Target: r.FormValue("target"), Message: strings.TrimSpace(r.FormValue("message")), Mode: r.FormValue("mode"),
 		Pattern: r.FormValue("pattern"), ICase: r.FormValue("icase") == "1", Multiline: r.FormValue("multiline") == "1", NonEmpty: r.FormValue("nonempty") == "1",
 		NoCode: r.FormValue("nocode") == "1",
@@ -535,13 +536,18 @@ func back(r *http.Request) string {
 func (s *Server) ruleSave(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 2*maxScript)
 	f, rule, _, script, errs := s.ruleFromForm(r)
+	status := http.StatusBadRequest
 	if len(errs) == 0 {
-		err := s.Store.SaveRule(f.Old, rule, script, auth.UserFrom(r.Context()))
+		err := s.Store.SaveRule(f.Old, f.Base, rule, script, auth.UserFrom(r.Context()))
 		var re *store.RuleError
+		var changed *store.RuleChanged
 		switch {
 		case err == nil:
 			http.Redirect(w, r, "/admin/rules?edit="+rule.ID, http.StatusSeeOther)
 			return
+		case errors.As(err, &changed):
+			// f is on top of the rule as it is now: the next save writes
+			status, f.Base, errs["form"] = http.StatusConflict, changed.Base, err.Error()
 		case errors.As(err, &re):
 			errs[re.Field] = re.Msg
 		default:
@@ -550,7 +556,7 @@ func (s *Server) ruleSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	f.Errs = errs
-	s.adminPage(w, r, "rules", http.StatusBadRequest, func(p *page) error { return s.rulesView(r, p, f) })
+	s.adminPage(w, r, "rules", status, func(p *page) error { return s.rulesView(r, p, f) })
 }
 
 func (s *Server) ruleToggle(w http.ResponseWriter, r *http.Request) {

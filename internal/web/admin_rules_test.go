@@ -271,6 +271,55 @@ func TestAdminRuleUploadKeepsOtherFiles(t *testing.T) {
 	}
 }
 
+// The editor of a rule that somebody saved meanwhile does not put the older
+// rule back: the save is refused once, with what was typed still there, and the
+// next one is on top of the rule as it is. Turning the rule off or on is no
+// such change, a new script is.
+func TestAdminRuleSaveFromAnOldPage(t *testing.T) {
+	e := setupSerial(t)
+	e.rules(t, styleRules, map[string]string{"check.sh": emptyScript})
+	base := func(id string) string {
+		t.Helper()
+		_, b, _ := strings.Cut(e.do(t, "dora", "GET", "/admin/rules?edit="+id, nil, nil).Body.String(), `<input type="hidden" name="base" value="`)
+		b, _, _ = strings.Cut(b, `"`)
+		return b
+	}
+	form := func(base, msg, level string) url.Values {
+		return url.Values{"old": {"title-word"}, "base": {base}, "id": {"title-word"}, "kind": {"pattern"}, "target": {"title"}, "level": {level},
+			"mode": {"forbid"}, "pattern": {"injection"}, "message": {msg}}
+	}
+	const said = `<span class="pstate error" title="The rule changed since you read it">`
+	was := base("title-word")
+	e.do(t, "dora", "POST", "/admin/rules/toggle", url.Values{"id": {"title-word"}, "on": {"0"}}, nil)
+	e.saveRule(t, form(was, "Write SQLi", "error"))
+	rec := e.do(t, "dora", "POST", "/admin/rules/save", form(was, "Avoid it", "warning"), nil)
+	b := rec.Body.String()
+	if rec.Code != http.StatusConflict || !strings.Contains(b, said) || !strings.Contains(b, `name="message" value="Avoid it"`) {
+		t.Fatalf("the older page: %d\n%s", rec.Code, between(b, `<form class="panel compact ruleform"`, "</form>"))
+	}
+	if r := mustRule(t, e, "title-word"); r.Message != "Write SQLi" || r.Level != "error" || r.On() {
+		t.Errorf("a refused save wrote %+v", r)
+	}
+	now := base("title-word")
+	if now == was || !strings.Contains(b, `name="base" value="`+now+`"`) {
+		t.Errorf("the refused page is not on top of the rule as it is: %s", now)
+	}
+	e.saveRule(t, form(now, "Avoid it", "warning"))
+	if r := mustRule(t, e, "title-word"); r.Message != "Avoid it" || r.Level != "warning" || r.On() {
+		t.Errorf("the save after it wrote %+v", r)
+	}
+
+	// another script of the same name
+	fields := map[string]string{"old": "scripted", "base": base("scripted"), "id": "scripted", "kind": "script", "level": "warning"}
+	if rec := e.upload(t, "dora", "/admin/rules/save", fields, "check.sh", "#!/bin/sh\n"+emptyScript+"# 2\n"); rec.Code != http.StatusSeeOther {
+		t.Fatalf("upload %d", rec.Code)
+	}
+	fields["message"] = "" // as the first save left it: only the script is new
+	if rec := e.upload(t, "dora", "/admin/rules/save", fields, "check.sh", "#!/bin/sh\n"+emptyScript+"# 3\n"); rec.Code != http.StatusConflict || !strings.HasSuffix(e.ruleFile(t, "check.sh"), "# 2\n") {
+		t.Errorf("an upload from the older page: %d", rec.Code)
+	}
+}
+
 func TestAdminRuleToggle(t *testing.T) {
 	e := setupSerial(t)
 	e.rules(t, styleRules, nil)

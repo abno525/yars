@@ -35,6 +35,8 @@ and exactly one check:
   message: The title must not end with a dot
 ```
 
+When somebody saved the rule while you had it open in the editor, Save answers `The rule changed since you read it` and writes nothing. What you typed stays in the editor. Open the rule in another tab to see what is new there, then press Save again to replace it.
+
 ## Rules for some engagements
 
 A rule with `engagements` runs only in the engagements it lists. Everywhere else it does not run, is no step of a Check and holds nothing.

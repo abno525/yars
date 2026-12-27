@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,6 +21,27 @@ import (
 type RuleError struct{ Field, Msg string }
 
 func (e *RuleError) Error() string { return e.Msg }
+
+// RuleChanged refuses the save of a rule that somebody saved meanwhile. Base is
+// the rule's as it is now.
+type RuleChanged struct{ Base string }
+
+func (e *RuleChanged) Error() string { return "The rule changed since you read it" }
+
+// RuleBase is what the editor of the rule r starts from: a hash of all it can
+// change, the script too. Whether the rule is on is not in it, since a save
+// leaves that as it is.
+func (s *Store) RuleBase(r rules.Rule) string { return ruleBase(r, s.readFile) }
+
+func ruleBase(r rules.Rule, read func(string) ([]byte, error)) string {
+	r.Enabled, r.File = nil, ""
+	b, _ := json.Marshal(r) // strings, a bool and a list of strings
+	if rel, ok := scriptRel(r.Script); ok {
+		script, _ := read(rel) // none there is no script
+		b = append(b, script...)
+	}
+	return BodyHash(string(b))
+}
 
 // editRules changes rule files with one commit as who (maySet): fn gets the
 // rules as they are on disk and the reader of current files. The change is
@@ -107,8 +129,10 @@ func scriptTaken(cur *rules.Set, script, rel string) string {
 // file of its own, with its script when one was uploaded (nil: none). The
 // upload replaces the script the rule had, no other file of the rules folder.
 // A script that no rule names any more goes in the same commit, and a renamed
-// rule keeps its dismissals. A *RuleError names the field that is refused.
-func (s *Store) SaveRule(old string, rule rules.Rule, script []byte, who Actor) error {
+// rule keeps its dismissals. base is the RuleBase the edit of old started from:
+// when old is another rule by now, a *RuleChanged refuses the save ("" asks for
+// no such look). A *RuleError names the field that is refused.
+func (s *Store) SaveRule(old, base string, rule rules.Rule, script []byte, who Actor) error {
 	err := s.editRules("rules: save "+rule.ID, who, func(cur *rules.Set, read func(string) ([]byte, error)) ([]SettingsFile, error) {
 		file := rule.ID + ".yaml"
 		var was rules.Rule
@@ -116,6 +140,9 @@ func (s *Store) SaveRule(old string, rule rules.Rule, script []byte, who Actor) 
 			var ok bool
 			if was, ok = cur.Find(old); !ok {
 				return nil, &RuleError{"form", "rule " + old + " not found"}
+			}
+			if now := ruleBase(was, read); base != "" && base != now {
+				return nil, &RuleChanged{now}
 			}
 			file = was.File
 		}

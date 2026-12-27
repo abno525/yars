@@ -68,7 +68,8 @@
 {{define "rule_form"}}
 <form class="panel compact ruleform" method="post" action="/admin/rules/save" enctype="multipart/form-data">
   <div class="panelhead"><h2>{{if .New}}New rule{{else}}Edit rule{{end}}</h2><span class="mono fname" title="{{.File}}">{{.File}}</span></div>
-  <input type="hidden" name="old" value="{{.Old}}">
+  {{/* the rule as this form read it: a save on top of somebody else's is refused */}}
+  <input type="hidden" name="old" value="{{.Old}}"><input type="hidden" name="base" value="{{.Base}}">
   <div class="rfields">
     <label class="rf">ID<input class="monoin" name="id" value="{{.ID}}" required{{with index .Errs "id"}} aria-invalid="true"{{end}}><span class="ferr" title="{{index .Errs "id"}}">{{index .Errs "id"}}</span></label>
     <fieldset class="rf"><legend>Kind</legend>
