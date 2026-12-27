@@ -27,7 +27,8 @@ var dataOwner = ownerOf
 //
 //	yars check --data <dir>
 //
-// It checks git, config.yaml (as a start loads it), what still needs yars
+// It checks git, config.yaml (as a start loads it, and the names of the
+// appendices, which a start takes as they are), what still needs yars
 // migrate, the database (integrity_check, its schema against this build,
 // the workflow config.yaml names, the files of the issued reports), every
 // repository (git fsck), the rules, the destinations, the brands with their
@@ -106,6 +107,8 @@ func (c *checker) all() {
 	cfg, err := config.Load(c.dir)
 	cfgOK := err == nil
 	if !cfgOK {
+		c.problem("config", err.Error())
+	} else if err := store.CheckAppendices(cfg); err != nil {
 		c.problem("config", err.Error())
 	}
 	if items := legacyItems(c.dir); len(items) > 0 {

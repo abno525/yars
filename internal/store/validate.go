@@ -204,22 +204,32 @@ func CheckStructure(c config.Config) error {
 			seen[k] = true
 		}
 	}
-	for i, x := range c.Appendices {
-		switch {
-		case !slices.Contains(c.ReportSections, x):
-			//lint:ignore ST1005 the message starts with the list's name, as the others
-			return fmt.Errorf("Appendices: %q is not a report section", x)
-		case slices.Contains(c.Appendices[:i], x):
-			//lint:ignore ST1005 the message starts with the list's name, as the others
-			return fmt.Errorf("Appendices: %q twice", x)
-		}
-	}
-	if len(c.Appendices) == len(c.ReportSections) {
-		//lint:ignore ST1005 the message starts with the list's name, as the others
-		return errors.New("Appendices: at least one report section must not be one")
+	if err := CheckAppendices(c); err != nil {
+		return err
 	}
 	if err := config.CheckCVSSVersion(c.CVSS.Version); err != nil {
 		return err
 	}
 	return c.CVSS.CheckStandard()
+}
+
+// CheckAppendices accepts the appendices of a configuration: report sections,
+// each once, and not all of them. A report leaves out any other name without a
+// word, so yars check asks it of a config.yaml written by hand.
+func CheckAppendices(c config.Config) error {
+	for i, x := range c.Appendices {
+		switch {
+		case !slices.Contains(c.ReportSections, x):
+			//lint:ignore ST1005 the message starts with the list's name, as those of CheckStructure
+			return fmt.Errorf("Appendices: %q is not a report section", x)
+		case slices.Contains(c.Appendices[:i], x):
+			//lint:ignore ST1005 the message starts with the list's name, as those of CheckStructure
+			return fmt.Errorf("Appendices: %q twice", x)
+		}
+	}
+	if len(c.Appendices) > 0 && len(c.Appendices) == len(c.ReportSections) {
+		//lint:ignore ST1005 the message starts with the list's name, as those of CheckStructure
+		return errors.New("Appendices: at least one report section must not be one")
+	}
+	return nil
 }

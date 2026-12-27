@@ -168,6 +168,13 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"config", func(t *testing.T, dir string) {
 			appendFile(t, config.ConfigPath(dir), "base-url: https://x.example\n")
 		}, "config: "},
+		{"an appendix that is no report section", func(t *testing.T, dir string) {
+			b, err := os.ReadFile(config.ConfigPath(dir))
+			if err != nil || !bytes.Contains(b, []byte("\nappendices: []\n")) {
+				t.Fatalf("%v\n%s", err, b)
+			}
+			writeTestFile(t, config.ConfigPath(dir), strings.Replace(string(b), "\nappendices: []\n", "\nappendices: [Tols]\n", 1))
+		}, `config: Appendices: "Tols" is not a report section`},
 		{"schema newer", func(t *testing.T, dir string) {
 			if _, err := rawDB(t, dir).Exec(fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion+1)); err != nil {
 				t.Fatal(err)

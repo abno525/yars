@@ -1,6 +1,6 @@
 # Config
 
-The settings are in `.yars/config.yaml` in the data folder. Admins change most of them under **Admin › Structure**, **AI** and **Rules**. The others are changed [in the file on the server](git.md#changing-a-file-on-the-server): `base_url`, `smtp`, `attachments`, `log` and `ai.api_key_env`. **Admin › AI** saves into the database, not into this file: a provider, an address or a model saved there wins over the one here. A value that is not valid is refused when the server loads the file. So is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
+The settings are in `.yars/config.yaml` in the data folder. Admins change most of them under **Admin › Structure**, **AI** and **Rules**. The others are changed [in the file on the server](git.md#changing-a-file-on-the-server): `base_url`, `smtp`, `attachments`, `log` and `ai.api_key_env`. **Admin › AI** saves into the database, not into this file: a provider, an address or a model saved there wins over the one here. A value that is not valid is refused when the server loads the file, except a name in `appendices` that is no report section: `yars check` names that one. Refused too is a key YARS does not know, such as `base-url` for `base_url`: the message names the key and its line.
 
 | Key | Type | Default | Rule |
 |---|---|---|---|
@@ -9,7 +9,7 @@ The settings are in `.yars/config.yaml` in the data folder. Admins change most o
 | `sections` | list | Description, Impact, Steps to Reproduce, Remediation, References | — |
 | `details_rows` | list | Location, Cause, Result, Attack condition, Business impact | — |
 | `report_sections` | list | Executive summary, Scope, Methodology, Limitations | stored as `report/<slug>.md` per engagement |
-| `appendices` | list | — | names of `report_sections`, not all of them; each prints after the findings, as "Appendix A · Name", in the order of `report_sections` |
+| `appendices` | list | — | names of `report_sections`, not all of them; each prints after the findings, as "Appendix A · Name", in the order of `report_sections`. Any other name changes nothing in the report, and `yars check` says so |
 | `cvss.version` | string | 3.1 | 3.1 or 4.0 |
 | `cvss.standard` | map | 3.1: AV:N AC:L PR:N UI:N S:U; 4.0: AV:N AC:L AT:N PR:N UI:N | the usual value of a metric; another value needs a reason. The impact metrics (3.1: C, I and A; 4.0: VC, VI, VA, SC, SI and SA) have none unless the file sets one. `-` drops a metric. A metric of the other version is refused |
 | `ai.provider` | string | — | `openai` or `anthropic` |

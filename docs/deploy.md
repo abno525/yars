@@ -608,7 +608,7 @@ sudo -u yars yars status --data /srv/yars
 sudo -u yars yars check --data /srv/yars
 ```
 
-`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), the files of issued reports (missing, changed or without a record), every repository (`git fsck`), the rules, the destinations, the brands and their languages, also that each brand an engagement names is there, that its overall risk is one of the severities and that the order of its findings, its targets and its test coverage read. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates, or the words that the language of a brand does not have.
+`yars check` checks a data folder without starting a server: git, `config.yaml` as a start reads it and the names in its `appendices`, what still needs `yars migrate`, the database (`integrity_check`, its schema against this `yars`, the workflow), the files of issued reports (missing, changed or without a record), every repository (`git fsck`), the rules, the destinations, the brands and their languages, also that each brand an engagement names is there, that its overall risk is one of the severities and that the order of its findings, its targets and its test coverage read. It prints one line per problem, then `yars check: no problems` or `yars check: 2 problems`. A `note:` line is no problem, such as an older schema that the next start migrates, or the words that the language of a brand does not have.
 
 | Exit | Means |
 |---|---|
