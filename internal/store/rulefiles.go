@@ -91,10 +91,23 @@ func (s *Store) dropScript(cur *rules.Set, id, script, written string) []Setting
 	return []SettingsFile{{Path: rel}}
 }
 
+// scriptTaken is why an uploaded script cannot have the name script, which
+// another file of the rules folder has (rel): a rule of cur names it, or a
+// script calls it.
+func scriptTaken(cur *rules.Set, script, rel string) string {
+	for _, x := range cur.Rules {
+		if other, ok := scriptRel(x.Script); ok && other == rel {
+			return script + " is the script of the rule " + x.ID
+		}
+	}
+	return script + " is in the rules folder already"
+}
+
 // SaveRule writes rule in place of the rule old, or as a new one ("") into a
-// file of its own, with its script when one was uploaded (nil: none). A script
-// that no rule names any more goes in the same commit, and a renamed rule keeps
-// its dismissals. A *RuleError names the field that is refused.
+// file of its own, with its script when one was uploaded (nil: none). The
+// upload replaces the script the rule had, no other file of the rules folder.
+// A script that no rule names any more goes in the same commit, and a renamed
+// rule keeps its dismissals. A *RuleError names the field that is refused.
 func (s *Store) SaveRule(old string, rule rules.Rule, script []byte, who Actor) error {
 	err := s.editRules("rules: save "+rule.ID, who, func(cur *rules.Set, read func(string) ([]byte, error)) ([]SettingsFile, error) {
 		file := rule.ID + ".yaml"
@@ -128,6 +141,10 @@ func (s *Store) SaveRule(old string, rule rules.Rule, script []byte, who Actor) 
 		if script != nil {
 			written = now
 			on, err := read(written)
+			own, _ := scriptRel(was.Script)
+			if err == nil && !bytes.Equal(on, script) && own != written {
+				return nil, &RuleError{"script", scriptTaken(cur, rule.Script, written)}
+			}
 			info, serr := os.Stat(filepath.Join(s.repo.Dir, filepath.FromSlash(written)))
 			if err != nil || serr != nil || !bytes.Equal(on, script) || info.Mode()&0o100 == 0 {
 				files = append(files, SettingsFile{Path: written, Data: script, Exec: true})

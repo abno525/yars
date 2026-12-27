@@ -231,6 +231,46 @@ func TestAdminRuleScriptUpload(t *testing.T) {
 	}
 }
 
+// An uploaded script takes the place of the rule's own script only. Any other
+// file of that name in the rules folder stays, another rule's script and a file
+// that a script calls: the save is refused in the Script field. The same file
+// again is no change, and two rules can share it.
+func TestAdminRuleUploadKeepsOtherFiles(t *testing.T) {
+	e := setupSerial(t)
+	e.rules(t, "- id: secrets\n  script: check.sh\n", map[string]string{"check.sh": "cat >/dev/null; ./words.sh\n", "words.sh": "echo '[{\"message\":\"a secret\"}]'\n"})
+	secrets := e.ruleFile(t, "check.sh")
+	style := map[string]string{"id": "style", "kind": "script", "level": "warning"}
+	const none = "#!/bin/sh\ncat >/dev/null\necho '[]'\n"
+	for file, want := range map[string]string{"check.sh": "check.sh is the script of the rule secrets", "words.sh": "words.sh is in the rules folder already"} {
+		rec := e.upload(t, "dora", "/admin/rules/save", style, file, none)
+		if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<span class="ferr" title="`+want+`">`) {
+			t.Errorf("%s: %d, want %q:\n%s", file, rec.Code, want, between(b, "<span>Script</span>", "</div>\n    </div>"))
+		}
+		if b := e.bench(t, "secrets", fdir, false).Body.String(); !strings.Contains(b, "a secret") {
+			t.Errorf("%s: the rule secrets finds something else now:\n%s", file, b)
+		}
+	}
+	if _, ok := e.srv.Rules.Rule("style"); ok {
+		t.Fatal("a refused save made the rule")
+	}
+	// the same file, and then the rule's own: it replaces that one
+	if rec := e.upload(t, "dora", "/admin/rules/save", style, "check.sh", secrets); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the same file: %d", rec.Code)
+	}
+	style["old"] = "style"
+	if rec := e.upload(t, "dora", "/admin/rules/save", style, "words.sh", none); rec.Code != http.StatusBadRequest {
+		t.Errorf("another file's name in an edit: %d", rec.Code)
+	}
+	for _, body := range []string{none, none + "# again\n"} {
+		if rec := e.upload(t, "dora", "/admin/rules/save", style, "style.sh", body); rec.Code != http.StatusSeeOther || e.ruleFile(t, "style.sh") != body {
+			t.Fatalf("the rule's own file: %d", rec.Code)
+		}
+	}
+	if e.ruleFile(t, "check.sh") != secrets {
+		t.Error("check.sh is another file")
+	}
+}
+
 func TestAdminRuleToggle(t *testing.T) {
 	e := setupSerial(t)
 	e.rules(t, styleRules, nil)

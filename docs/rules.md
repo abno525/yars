@@ -147,6 +147,8 @@ A script rule names a file in `.yars/rules`. The script reads the finding as JSO
 
 Deleting the rule on **Admin › Rules**, or giving it another script, removes the file unless another rule names it. Files no rule names (helpers) stay.
 
+An uploaded script replaces the script of its own rule only. When another file in `.yars/rules` has that name, the save is refused: give the script another name. The same file can be uploaded for a second rule; the two then share it.
+
 ### stdin: the finding (rules.Doc)
 
 | Field | Type | Value |
