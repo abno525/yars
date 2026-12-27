@@ -158,11 +158,13 @@ func TestTokenMailOfAnAccountWithoutATeam(t *testing.T) {
 // paragraph or a title is, and the headers name the encoding of the text. Read
 // back, the text and the subject are what was written.
 func TestMailLinesAndEncoding(t *testing.T) {
-	subject := "[YARS] Returned to me: F-005 " + strings.Repeat("Ü", 200)
-	for _, text := range []string{
-		strings.Repeat("Prüfe das. ", 360) + "\n\n.\n1 = 1 \nhttps://yars.example.com/e/demo/f/005\n",
-		strings.Repeat("x", 4000) + "\n",
+	const about = "[YARS] Returned to me: F-005 "
+	for _, c := range []struct{ subject, text string }{
+		{about + strings.Repeat("Ü", 200), strings.Repeat("Prüfe das. ", 360) + "\n\n.\n1 = 1 \nhttps://yars.example.com/e/demo/f/005\n"},
+		{about + strings.Repeat("x", 2000), strings.Repeat("x", 4000) + "\n"},
+		{about + strings.Repeat("two  words ", 200) + "end", "short\n"},
 	} {
+		subject, text := c.subject, c.text
 		msg := string(message("yars@acme.example", "pen1@acme.example", subject, text))
 		for _, line := range strings.Split(msg, "\r\n") {
 			if len(line) > 998 || strings.ContainsAny(line, "\r\n") {

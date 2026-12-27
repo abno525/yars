@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -1107,14 +1108,23 @@ func messageAt(from, to, subject, body string, at time.Time, id string) []byte {
 	return []byte(b.String())
 }
 
-// subjectText is subject as its header holds it: as it is when it is ASCII,
-// else in encoded words, each on a line of its own. In one line those of a long
-// title are more than a line of a mail may have.
+// subjectText is subject as its header holds it: as it is when it is ASCII and
+// fits a line of a mail, else in encoded words, each on a line of its own. In
+// one line those of a long title are more than a line may have.
 func subjectText(subject string) string {
 	s := oneLine(subject)
 	enc := mime.QEncoding.Encode("utf-8", s)
-	if enc == s {
+	if enc != s {
+		return strings.ReplaceAll(enc, "?= =?", "?=\r\n =?")
+	}
+	if len("Subject: "+s) <= 998 {
 		return s
 	}
-	return strings.ReplaceAll(enc, "?= =?", "?=\r\n =?")
+	// the mime package leaves ASCII as it is, however long. 45 bytes are 60 in
+	// base64, and an encoded word has 75 at most (RFC 2047, 2)
+	var words []string
+	for part := range slices.Chunk([]byte(s), 45) {
+		words = append(words, "=?utf-8?b?"+base64.StdEncoding.EncodeToString(part)+"?=")
+	}
+	return strings.Join(words, "\r\n ")
 }
