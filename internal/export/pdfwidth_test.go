@@ -346,8 +346,8 @@ func TestPDFCharactersAsTyped(t *testing.T) {
 }
 
 // Lists and quotes in each other are printed, nine of a kind and nineteen in
-// all: LaTeX alone has four levels of one kind and six in all, and stops at the
-// next.
+// all, and so is a code block in the last of them: LaTeX alone has four levels
+// of one kind and six in all, and stops at the next, which a code block is too.
 func TestPDFDeepLists(t *testing.T) {
 	nest := func(marker string, step, from int) string {
 		var b strings.Builder
@@ -356,21 +356,34 @@ func TestPDFDeepLists(t *testing.T) {
 		}
 		return b.String()
 	}
-	both := nest("-", 2, 0) + nest("1.", 3, 18)
+	code := func(before string) string { // words that a narrow column holds
+		return before + "```\n" + before + "ping\n" + before + "```\n" + before + "behind\n"
+	}
+	quoted := func(text string) string {
+		return "> " + strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n> ") + "\n"
+	}
+	both, quotes := nest("-", 2, 0)+nest("1.", 3, 18), strings.Repeat("> ", 19)
 	for name, c := range map[string]struct {
 		text   string
 		levels int
 	}{
-		"bullets":            {nest("-", 2, 0), 9},
-		"numbers":            {nest("1.", 3, 0), 9},
-		"quotes":             {strings.Repeat("> ", 19) + "level1\n", 1},
-		"numbers in bullets": {both, 18},
-		"both in a quote":    {"> " + strings.ReplaceAll(strings.TrimSpace(both), "\n", "\n> ") + "\n", 18},
+		"bullets":                 {nest("-", 2, 0), 9},
+		"numbers":                 {nest("1.", 3, 0), 9},
+		"quotes":                  {quotes + "level1\n", 1},
+		"numbers in bullets":      {both, 18},
+		"both in a quote":         {quoted(both), 18},
+		"code in bullets":         {nest("-", 2, 0) + code(strings.Repeat(" ", 18)), 9},
+		"code in numbers":         {nest("1.", 3, 0) + code(strings.Repeat(" ", 27)), 9},
+		"code in quotes":          {quotes + "level1\n" + code(quotes), 1},
+		"code in both in a quote": {quoted(both + code(strings.Repeat(" ", 45))), 18},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := oneFinding(t)
 			in.Findings[0].SetSection("Impact", c.text+"\nBetween.\n\n- after\n  1. inner\n  2. second\n\nThe end.")
 			text := strings.Join(madePDF(t, in), "\n")
+			if strings.HasPrefix(name, "code") && !regexp.MustCompile(`(?s)\bping\b.*\bbehind\b`).MatchString(text) {
+				t.Errorf("no code block with the text behind it in\n%s", text)
+			}
 			if n := strings.Count(text, "level"); n != c.levels {
 				t.Errorf("%d levels, want %d:\n%s", n, c.levels, text)
 			}
