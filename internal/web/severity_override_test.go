@@ -206,10 +206,10 @@ func wantSevRow(t *testing.T, what, b, sev string, over bool, reason string) {
 }
 
 // required is the editor's box of a severity reason that is not written yet.
-const required = `<textarea name="reason_severity" id="reason-severity" rows="2" aria-invalid="true" placeholder="Required"></textarea>`
+const required = `<textarea name="reason_severity" id="reason-severity" aria-label="Reason for Severity" rows="2" aria-invalid="true" placeholder="Required"></textarea>`
 
 // requiredNow is the same box after a Save it stopped: it takes the focus.
-const requiredNow = `<textarea name="reason_severity" id="reason-severity" rows="2" aria-invalid="true" placeholder="Required" autofocus></textarea>`
+const requiredNow = `<textarea name="reason_severity" id="reason-severity" aria-label="Reason for Severity" rows="2" aria-invalid="true" placeholder="Required" autofocus></textarea>`
 
 // The CVSS editor's ninth row is the severity: the vector's rating until
 // another one is picked, which then needs a reason. The head keeps the

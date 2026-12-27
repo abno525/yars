@@ -5,9 +5,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/gitrepo"
 )
 
@@ -17,6 +19,15 @@ var allMetrics = []string{"AV", "AC", "PR", "UI", "S", "C", "I", "A"}
 // reasonBoxes is the editor's Reasoning table, from its head to its end.
 func reasonBoxes(b string) string {
 	return between(b, `<div class="reasoning flush">`, "</table>")
+}
+
+// reasonTag is the opening tag of the reason box of metric k (of version 3.1),
+// up to what its state adds. Its name says whose reason it is: the table's row
+// says it to the eye alone.
+func reasonTag(k string) string {
+	ms := cvss.MetricsOf("3.1")
+	m := ms[slices.IndexFunc(ms, func(m cvss.Metric) bool { return m.Key == k })]
+	return `<textarea name="reason_` + k + `" id="reason-` + k + `" aria-label="Reason for ` + m.Name + `" rows="2"`
 }
 
 // The All reasons button of the CVSS editor gives every metric of the
@@ -35,9 +46,9 @@ func TestCVSSAllReasonsShowsEveryMetric(t *testing.T) {
 	tbl := reasonBoxes(b)
 	at := -1
 	for _, k := range allMetrics {
-		box := `<textarea name="reason_` + k + `" id="reason-` + k + `" rows="2"></textarea>`
+		box := reasonTag(k) + `></textarea>`
 		if k == "AC" || k == "C" || k == "I" {
-			box = `<textarea name="reason_` + k + `" id="reason-` + k + `" rows="2" aria-invalid="true" placeholder="Required"></textarea>`
+			box = reasonTag(k) + ` aria-invalid="true" placeholder="Required"></textarea>`
 		}
 		i := strings.Index(tbl, box)
 		if i < 0 || i < at {
@@ -202,7 +213,7 @@ func TestCVSSStandardReasonStaysVisible(t *testing.T) {
 	f.Set("allreasons", "")
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", f, nil).Body.String()
 	tbl := reasonBoxes(b)
-	if !strings.Contains(tbl, `<textarea name="reason_AV" id="reason-AV" rows="2">internet facing</textarea>`) || strings.Contains(b, `type="hidden" name="reason_AV"`) {
+	if !strings.Contains(tbl, reasonTag("AV")+`>internet facing</textarea>`) || strings.Contains(b, `type="hidden" name="reason_AV"`) {
 		t.Fatalf("the typed standard reason is not in sight:\n%s", between(b, `<div class="paste flush">`, "</form>"))
 	}
 	if strings.Contains(b, `name="reason_PR"`) {
@@ -354,7 +365,7 @@ func TestCVSSSaveStandardReason(t *testing.T) {
 	}
 	// the editor as a browser posts it, with the box emptied
 	editor := e.do(t, "alice", "GET", fpath+"/cvss/edit", nil, nil).Body.String()
-	if !strings.Contains(reasonBoxes(editor), `<textarea name="reason_AV" id="reason-AV" rows="2">internet facing</textarea>`) {
+	if !strings.Contains(reasonBoxes(editor), reasonTag("AV")+`>internet facing</textarea>`) {
 		t.Fatalf("the editor does not show the stored standard reason:\n%s", reasonBoxes(editor))
 	}
 	form := formOf(editor)
@@ -364,7 +375,7 @@ func TestCVSSSaveStandardReason(t *testing.T) {
 	form.Set("reason_AV", "")
 	// drawn again, the emptied box stays: the stored words do not come back
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", form, nil).Body.String()
-	if !strings.Contains(reasonBoxes(b), `<textarea name="reason_AV" id="reason-AV" rows="2"></textarea>`) || !strings.Contains(cvssFormTag(t, b), "data-unsaved") {
+	if !strings.Contains(reasonBoxes(b), reasonTag("AV")+`></textarea>`) || !strings.Contains(cvssFormTag(t, b), "data-unsaved") {
 		t.Fatalf("the emptied box:\n%s", between(b, `<div class="paste flush">`, "</form>"))
 	}
 	if rec := e.do(t, "alice", "POST", fpath+"/cvss", form, nil); rec.Code != 200 {
