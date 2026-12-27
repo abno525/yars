@@ -274,8 +274,10 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	seen := map[string]bool{} // rule, level and key (store.ResultOf): one row each
 	for n, it := range items {
 		notice := it.Target == "rules" || it.Target == "ai"
-		if notice && stepped[it.Rule] {
-			continue // its rule's step says it (AI checks failed)
+		if notice && it.Level != "error" && stepped[it.Rule] {
+			// its rule's step says it (AI checks failed). The error of a rule
+			// file holds the finding, also under the ID of a rule that has a step
+			continue
 		}
 		k := it.Rule + "\x00" + it.Level + "\x00" + store.ResultOf(it).QuoteHash
 		if seen[k] {
