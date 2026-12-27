@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/export"
 )
 
 // A page of the engagement's Settings opened before a colleague changed the
@@ -108,6 +109,58 @@ func TestTypedEngagementSettingsIsGuarded(t *testing.T) {
 	form := `<form class="panel" method="post" action="/e/acme/settings" data-guard data-nodraft`
 	wantAll(t, "the General form", b, form+">", `<select name="brand" data-draft>`, `<select name="risk" data-draft>`)
 	wantAll(t, "a refused one", e.saveSettings(t, "dora", http.StatusBadRequest, "name", ""), form+" data-unsaved>")
+}
+
+// The other forms that hold more than a word or two ask before they are left
+// too, and come back as unsaved when they are refused.
+func TestTypedPlainFormsAreGuarded(t *testing.T) {
+	e := setup(t)
+	e.rules(t, "- id: title-word\n  target: title\n  regex_forbid: 'x'\n  message: No\n", nil)
+	e.srv.Export = &export.Runner{Dir: t.TempDir()}
+	if rec := e.do(t, "dora", "POST", "/templates/new", url.Values{"title": {"Missing HSTS"}}, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("the template: %d", rec.Code)
+	}
+	for _, c := range []struct {
+		page, form string
+		to         string // where it is sent, when not to the page
+		bad        url.Values
+	}{
+		{page: "/admin/rules", form: `<form class="panel compact ruleform"`, to: "/admin/rules/save", bad: url.Values{"kind": {"ai"}, "ai": {"typed"}}},
+		{page: "/admin/webhooks", form: `<form class="hookform flush"`, bad: url.Values{"url": {"ftp://x"}, "event": {"chat.posted"}}},
+		{page: "/e/acme/export/setup", form: `<form class="panel compact destform"`, bad: url.Values{"new": {"1"}, "id": {"../x"}, "name": {"x"}, "type": {"pandoc"}, "format": {"docx"}}},
+		{page: brandsPath, form: `<form class="panel compact destform"`, bad: url.Values{"new": {"1"}, "id": {"../x"}, "name": {"typed"}}},
+		{page: "/templates/missing-hsts", form: `<form class="panel" method="post" action="/templates/missing-hsts"`, bad: url.Values{"title": {""}}},
+	} {
+		tag := between(e.do(t, "dora", "GET", c.page, nil, nil).Body.String(), c.form, ">")
+		if !strings.HasSuffix(tag+">", " data-guard data-nodraft>") {
+			t.Errorf("%s: %s", c.page, tag)
+		}
+		if c.to == "" {
+			c.to = c.page
+		}
+		rec := e.do(t, "dora", "POST", c.to, c.bad, nil)
+		if tag := between(rec.Body.String(), c.form, ">"); rec.Code != http.StatusBadRequest || !strings.HasSuffix(tag+">", " data-guard data-nodraft data-unsaved>") {
+			t.Errorf("%s refused: %d %s", c.page, rec.Code, tag)
+		}
+	}
+
+	// Structure is drawn anew at every button, and its CVSS panel alone at a
+	// pick of the version: the count of changes says what is unsaved
+	b := e.do(t, "dora", "GET", "/admin/structure", nil, nil).Body.String()
+	wantAll(t, "Structure", b, `<form class="structform" method="post" action="/admin/structure" data-guard data-nodraft>`, `<span class="mono chgslot" id="struct-changes"></span>`)
+	v := e.structForm()
+	v.Set("new_detail", "Affected users")
+	v.Set("op", "add:detail")
+	wantAll(t, "after Add", e.do(t, "dora", "POST", "/admin/structure", v, nil).Body.String(), `<span class="mono chgslot" id="struct-changes" data-unsaved>1 change</span>`)
+	wantAll(t, "a picked version", e.do(t, "dora", "POST", "/admin/structure", with(e.structForm(), "version", "4.0"), hxReq).Body.String(), `id="struct-changes" data-unsaved>`)
+
+	// what no text box holds counts in a plain form: nothing there is drawn anew
+	// when it is picked
+	app := script(t, "app.js")
+	wantAll(t, "yarsDirty", jsFunc(t, app, "function yarsDirty(scope)", "\n}\n"), "scope.querySelector('form[data-guard][data-unsaved], form[data-guard] [data-unsaved]')",
+		"scope.querySelectorAll('form[data-guard][method=post] input, form[data-guard][method=post] select'), yarsMoved)")
+	wantAll(t, "yarsMoved", jsFunc(t, app, "function yarsMoved(i)", "\n}\n"), "if (i.tagName === 'SELECT') return yarsPicked(i);",
+		"if (i.type === 'radio' || i.type === 'checkbox') return i.checked !== i.defaultChecked;", "return i.type === 'file' ? i.files.length > 0 : yarsChanged(i);")
 }
 
 // A name typed in a New box of Admin › Structure is not lost: Save adds it,

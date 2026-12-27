@@ -1465,13 +1465,23 @@ if (yarsGrows && window.ResizeObserver) {
 // from what the server sent (defaultValue), or a marked select does
 // (yarsPicked), or the server returned the
 // user's own text after a conflict (data-dirty), or the server says the
-// form as drawn is not what is saved (data-unsaved: rows removed).
+// form as drawn is not what is saved (data-unsaved: rows removed; on
+// something in the form that is drawn without the rest of it: the count of
+// changes in Structure). In a plain form (method=post) every field counts: no
+// answer draws it anew when something is picked.
 function yarsDirty(scope) {
-  if ((scope.matches && scope.matches('form[data-guard][data-unsaved]')) || scope.querySelector('form[data-guard][data-unsaved]')) return true;
+  if ((scope.matches && scope.matches('form[data-guard][data-unsaved]')) || scope.querySelector('form[data-guard][data-unsaved], form[data-guard] [data-unsaved]')) return true;
   // an input with no type is a text box too (the team board's new lead)
   return Array.prototype.some.call(scope.querySelectorAll('form[data-guard] textarea, form[data-guard] input[type=text], form[data-guard] input[type=date], form[data-guard] input:not([type])'), function (i) {
     return yarsChanged(i);
-  }) || Array.prototype.some.call(scope.querySelectorAll('form[data-guard] select[data-draft]'), yarsPicked);
+  }) || Array.prototype.some.call(scope.querySelectorAll('form[data-guard] select[data-draft]'), yarsPicked) ||
+    Array.prototype.some.call(scope.querySelectorAll('form[data-guard][method=post] input, form[data-guard][method=post] select'), yarsMoved);
+}
+// yarsMoved: a field of a plain form is not as the server sent it.
+function yarsMoved(i) {
+  if (i.tagName === 'SELECT') return yarsPicked(i);
+  if (i.type === 'radio' || i.type === 'checkbox') return i.checked !== i.defaultChecked;
+  return i.type === 'file' ? i.files.length > 0 : yarsChanged(i);
 }
 // yarsDirtyBeside: a guarded form other than f, which is being sent, holds
 // something unsaved.
