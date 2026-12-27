@@ -151,7 +151,7 @@ func TestCVSSSaveAllReasonsOn(t *testing.T) {
 	}
 	f.Set("reason_PR", "no login")
 	if rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil); rec.Code != 200 {
-		t.Fatalf("save %d: %s", rec.Code, between(rec.Body.String(), `<p class="error">`, "</p>"))
+		t.Fatalf("save %d: %s", rec.Code, between(rec.Body.String(), `<span class="pstate`, "</span>"))
 	}
 	if got := e.lastCommit(t); got != "alice|F-001: edit CVSS reason PR" {
 		t.Fatalf("commit %q", got)
@@ -271,7 +271,7 @@ func TestCVSSStoredReasonFillsWithItsBase(t *testing.T) {
 	save := func(t *testing.T, e *env, form url.Values) map[string]string {
 		t.Helper()
 		if rec := e.do(t, "alice", "POST", fpath+"/cvss", form, nil); rec.Code != 200 {
-			t.Fatalf("save %d: %s", rec.Code, between(rec.Body.String(), `<p class="error">`, "</p>"))
+			t.Fatalf("save %d: %s", rec.Code, between(rec.Body.String(), `<span class="pstate`, "</span>"))
 		}
 		ref, _ := e.srv.Store.Finding("acme", fdir)
 		return ref.F.Meta.CVSSReasons
@@ -389,7 +389,7 @@ func TestCVSSSaveStandardReason(t *testing.T) {
 	}
 	form.Set("reason_AV", "reachable from the internet")
 	if rec := e.do(t, "alice", "POST", fpath+"/cvss", form, nil); rec.Code != 200 {
-		t.Fatalf("save %d: %s", rec.Code, between(rec.Body.String(), `<p class="error">`, "</p>"))
+		t.Fatalf("save %d: %s", rec.Code, between(rec.Body.String(), `<span class="pstate`, "</span>"))
 	}
 	ref, _ = e.srv.Store.Finding("acme", fdir)
 	if ref.F.Meta.CVSSReasons["AV"] != "reachable from the internet" || ref.F.Meta.CVSSReasons["AC"] != "race" {

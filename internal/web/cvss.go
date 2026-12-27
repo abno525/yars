@@ -97,9 +97,10 @@ type cvssView struct {
 	// an editor that still holds it, also where the vector or the team's
 	// standards changed since.
 	Opened string
-	// pasteBad: the paste field holds a vector that cannot be read (Error
-	// says why), which Save refuses.
-	pasteBad bool
+	// BadPaste is what the paste field holds when it cannot be read (Error
+	// says why): it stays in the field, to be corrected, and Save refuses it
+	// until it is, or the field is empty.
+	BadPaste string
 	// moved: the version the form was drawn in may not be written any more
 	// (store.CVSSVersionOK), so the editor is drawn in the team's (Error says
 	// so), which Save refuses once.
@@ -124,7 +125,7 @@ type cvssView struct {
 	// field, since it explains another severity or rating.
 	SevCut bool
 	// SevRefused: Save was refused for the severity. Its field takes the
-	// focus: the message at the top may be off the screen.
+	// focus.
 	SevRefused bool
 	// SevPick: what the editor's Severity row offers (setSeverity).
 	SevPick []string
@@ -608,7 +609,7 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 		if ver != "" && !store.CVSSVersionOK(cfg, ver, old) {
 			pasteErr = "CVSS " + cfg.CVSS.Version + " vector expected"
 		} else if pv, err := cvss.ParsePartial(p); err != nil {
-			pasteErr = "Could not read pasted vector: " + err.Error()
+			pasteErr = "Pasted vector: " + err.Error()
 		} else {
 			sel = pv
 		}
@@ -703,8 +704,7 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 	}
 	switch {
 	case pasteErr != "":
-		v.pasteBad = true
-		v.Error = pasteErr
+		v.BadPaste, v.Error = posted.Get("paste"), pasteErr
 	case moved:
 		v.Error = "CVSS version changed to " + to
 	case pasted30:
@@ -772,7 +772,7 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 	clearing := form.Get("action") == "clear"
 	if !clearing {
 		asOpened = cvssAsOpened(v, form)
-		if v.pasteBad {
+		if v.BadPaste != "" {
 			// Save takes the paste field without Apply: one it cannot
 			// read is not left for the metrics' vector
 			return cvssSaveForm{v: v, incomplete: true}

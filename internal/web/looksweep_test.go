@@ -69,7 +69,7 @@ func TestOpenDangerButtonReadsInTheDark(t *testing.T) {
 // inside it, so nothing moves.
 func TestOneMarkForARefusedField(t *testing.T) {
 	css := styleSheet(t)
-	const form = ":is(.reasons, .nefield, .rf, .tbcomposer, .tbfields) :is(input, textarea)[aria-invalid=true]"
+	const form = ":is(.reasons, .paste, .nefield, .rf, .tbcomposer, .tbfields) :is(input, textarea)[aria-invalid=true]"
 	css.exactly(t, form, "border: 1px solid var(--red)", "box-shadow: inset 0 0 0 1px var(--red)")
 	if all := css.selectorsWith("[aria-invalid=true]"); len(all) != 1 {
 		t.Errorf("a mark of its own: %q", all)

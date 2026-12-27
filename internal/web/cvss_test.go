@@ -144,7 +144,7 @@ func TestCVSSPaste(t *testing.T) {
 // and the editor says so; a 3.1 paste says nothing.
 func TestCVSSPaste30IsSaid(t *testing.T) {
 	e := setup(t)
-	const said = `<p class="error">CVSS:3.0 vector, stored as CVSS:3.1</p>`
+	said := footSays(said30)
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", url.Values{"paste": {"CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}, nil).Body.String()
 	if !strings.Contains(b, "9.8") || !strings.Contains(b, `title="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"`) {
 		t.Fatalf("the 3.0 vector was not taken:\n%s", b)
@@ -153,7 +153,7 @@ func TestCVSSPaste30IsSaid(t *testing.T) {
 		t.Fatalf("the editor does not say the vector is rewritten:\n%s", between(b, `<div class="panelhead">`, `<div class="metrics flush">`))
 	}
 	b = e.do(t, "alice", "POST", fpath+"/cvss/calc", url.Values{"paste": {"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}, nil).Body.String()
-	if strings.Contains(b, "stored as") || strings.Contains(b, `class="error">C`) {
+	if strings.Contains(b, "stored as") || strings.Contains(b, "data-pstate title=") {
 		t.Fatalf("a 3.1 paste is commented:\n%s", between(b, `<div class="panelhead">`, `<div class="metrics flush">`))
 	}
 }
@@ -202,13 +202,18 @@ func TestCVSSSaveUnreadablePaste(t *testing.T) {
 			f := e.opened(t, "alice", "/cvss/edit")
 			f.Set("paste", p)
 			before, meta := e.commits(t), e.meta(t)
-			said := "Could not read pasted vector: "
+			said := "Pasted vector: "
 			if p == vec40a {
 				said = pasteOther
 			}
 			rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil)
-			if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="error">`+said) || !strings.Contains(b, `class="panel editing cvss"`) {
+			b := rec.Body.String()
+			if rec.Code != http.StatusBadRequest || !strings.Contains(b, `<span class="pstate error" data-pstate title="`+said) || !strings.Contains(b, `class="panel editing cvss"`) {
 				t.Fatalf("stored %q, paste %q: %d\n%s", stored, p, rec.Code, b)
+			}
+			// to be corrected in its box
+			if got := editorForm(b).Get("paste"); got != p {
+				t.Fatalf("stored %q, paste %q: the box holds %q", stored, p, got)
 			}
 			if e.commits(t) != before || e.meta(t) != meta {
 				t.Fatalf("stored %q, paste %q wrote:\n%s", stored, p, e.meta(t))
@@ -221,6 +226,43 @@ func TestCVSSSaveUnreadablePaste(t *testing.T) {
 	if rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil); rec.Code != 200 || strings.Contains(e.meta(t), "cvss: CVSS") {
 		t.Fatalf("a clear with a paste: %d\n%s", rec.Code, e.meta(t))
 	}
+}
+
+// A pasted vector that cannot be read stays in its box, marked, for one letter
+// to be corrected. The box counts: every pick says again what is wrong, and
+// Save waits until it is right or empty. The message is in the foot, so no row
+// moves for it, and goes before the count of missing reasons there.
+func TestCVSSRefusedPasteStays(t *testing.T) {
+	e := setup(t)
+	e.rated(t)
+	const typo, right = "CVSS:3.1/AV:N/AC:X/PR:N/UI:N/S:U/C:H/I:H/A:N", "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"
+	const says = `<span class="pstate error" data-pstate title="Pasted vector: invalid value X for AC`
+	box := func(value string) string {
+		return ` aria-label="Paste vector" value="` + value + `" aria-invalid="true" data-dirty data-enter`
+	}
+	rows := func(b string) string { return between(b, `<div class="panelhead">`, `<div class="metrics flush">`) }
+
+	open := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	b := e.calc(t, with(editorForm(open), "paste", typo))
+	wantAll(t, "Apply", b, box(typo), says)
+	if strings.Contains(rows(b), "error") || strings.Contains(open, "data-dirty") {
+		t.Errorf("above the metrics:\n%s", rows(b))
+	}
+	b = e.calc(t, with(editorForm(b), "PR", "L"))
+	wantAll(t, "a pick after it", b, box(typo), says)
+	if strings.Contains(b, "missing</span>") {
+		t.Error("the foot counts reasons beside the message")
+	}
+	before := e.commits(t)
+	if rec := e.saveCVSS(t, "alice", editorForm(b)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), box(typo)) || e.commits(t) != before {
+		t.Errorf("Save: %d, %d commits", rec.Code, e.commits(t)-before)
+	}
+
+	fixed := e.calc(t, with(editorForm(b), "paste", right))
+	if editorForm(fixed).Get("paste") != "" || strings.Contains(fixed, says) || !strings.Contains(fixed, `title="`+right+`"`) {
+		t.Errorf("corrected:\n%s", fixed)
+	}
+	e.saved(t, "emptied", with(editorForm(b), "paste", " "), "set CVSS "+scoreOf(t, strings.Replace(vec98, "PR:N", "PR:L", 1)))
 }
 
 func TestFindingForeignCVSS(t *testing.T) {

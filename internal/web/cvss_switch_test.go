@@ -68,7 +68,7 @@ func TestSwitchTo40(t *testing.T) {
 		b = post("/cvss/calc", with(editorForm(b), "to", "4.0"), 200)
 		wantVersion(t, "switched", b, "4.0", "CVSS:4.0/AV:N/AC:H/PR:L/VC:H/VI:L/VA:N")
 		if form := editorForm(b); form.Get("reason_AC") != "needs a race" || strings.Contains(b, "the stored words") || !strings.Contains(b, ` aria-keyshortcuts="Control+S" disabled>Save</button>`) ||
-			!hasSwitch(b) || !strings.Contains(cvssFormTag(t, b), "data-unsaved") || strings.Contains(b, `class="error"`) {
+			!hasSwitch(b) || !strings.Contains(cvssFormTag(t, b), "data-unsaved") || strings.Contains(b, "data-pstate title=") {
 			t.Fatalf("%s: switched:\n%s", user, b)
 		}
 		form := editorForm(b)
@@ -344,7 +344,7 @@ func TestNoSwitch(t *testing.T) {
 	wantVersion(t, "no vector", b, "4.0", start.String())
 	b2 := e.calc(t, with(editorForm(b), "to", "3.1"))
 	wantVersion(t, "no vector, 3.1 asked", b2, "4.0", start.String())
-	if hasSwitch(b) || hasSwitch(b2) || strings.Contains(b2, `class="error"`) {
+	if hasSwitch(b) || hasSwitch(b2) || strings.Contains(b2, "data-pstate title=") {
 		t.Fatalf("a switch without a vector:\n%s", b2)
 	}
 
@@ -444,7 +444,7 @@ func TestOldDraftOnNewVersion(t *testing.T) {
 	teamIn(e, "4.0")
 	b := e.calc(t, old)
 	wantVersion(t, "no vector", b, "4.0", "CVSS:4.0/AV:N/AC:H/PR:N/UI:N/VC:H/VI:H/VA:N")
-	if !strings.Contains(b, `<p class="error">`+versionNow4+`</p>`) {
+	if !strings.Contains(b, footSays(versionNow4)) {
 		t.Fatalf("no message:\n%s", b)
 	}
 

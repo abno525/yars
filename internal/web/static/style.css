@@ -1219,7 +1219,7 @@ form.flag { margin: 0; display: flex; }
 .regex input.monoin { flex: 1; width: auto; border-left: 0; border-right: 0; }
 /* a refused field of any form: red, 2 px seen, the border's width unchanged; it
    comes after the pattern's box, which has no border at its sides */
-:is(.reasons, .nefield, .rf, .tbcomposer, .tbfields) :is(input, textarea)[aria-invalid=true] { border: 1px solid var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+:is(.reasons, .paste, .nefield, .rf, .tbcomposer, .tbfields) :is(input, textarea)[aria-invalid=true] { border: 1px solid var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 .regex .aa { height: 40px; padding: 0 12px; flex: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--field-line); border-left: 0; font: 600 13px var(--sans); cursor: pointer; }
 /* the pattern's boxes: one row of fixed height, a column for each; the box
    that counts for Match only stays in its place and greys for Not match */

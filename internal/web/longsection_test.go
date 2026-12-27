@@ -55,7 +55,7 @@ func TestLongSectionKeepsTheText(t *testing.T) {
 	for _, path := range []string{fshort + "/s/Impact", "/e/acme/report/s/Scope", "/templates/hsts/s/Description"} {
 		rec := e.do(t, "alice", "POST", path, url.Values{"body": {longText}}, hxReq)
 		b := rec.Body.String()
-		if rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="error editerr">invalid section body: `+tooLong+`</p>`) {
+		if rec.Code != http.StatusBadRequest || !strings.Contains(b, footSays(tooLong)) {
 			t.Errorf("%s: %d %.300s", path, rec.Code, b)
 		}
 		if got := editorForm(b).Get("body"); got != longText {

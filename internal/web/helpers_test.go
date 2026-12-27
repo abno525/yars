@@ -124,6 +124,12 @@ func wantAll(t *testing.T, where, b string, wants ...string) {
 	}
 }
 
+// footSays is the message msg in the slot of an editor's foot, where a refusal
+// stands and nothing moves for it.
+func footSays(msg string) string {
+	return `<span class="pstate error" data-pstate title="` + msg + `">` + msg + `</span>`
+}
+
 // inOrder reports the first of wants that s does not have after the one
 // before it.
 func inOrder(t *testing.T, what, s string, wants ...string) {

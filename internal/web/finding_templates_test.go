@@ -213,7 +213,7 @@ func TestTemplateCVSS30IsSaid(t *testing.T) {
 		t.Helper()
 		form := formOf(e.do(t, "dora", "GET", "/templates/hsts/cvss/edit", nil, nil).Body.String())
 		form.Set("paste", vec)
-		if b := e.do(t, "dora", "POST", "/templates/hsts/cvss/calc", form, nil).Body.String(); strings.Contains(b, said) != strings.HasPrefix(vec, "CVSS:3.0/") {
+		if b := e.do(t, "dora", "POST", "/templates/hsts/cvss/calc", form, nil).Body.String(); strings.Contains(b, footSays(said30)) != strings.HasPrefix(vec, "CVSS:3.0/") {
 			t.Fatalf("Apply of %s:\n%s", vec, b)
 		}
 		rec := e.do(t, "dora", "POST", "/templates/hsts/cvss", form, nil)

@@ -403,19 +403,19 @@ func (e *env) saved(t *testing.T, what string, form url.Values, commit string) s
 	}
 	rec := e.saveCVSS(t, "alice", form)
 	if b := rec.Body.String(); rec.Code != 200 || e.commits(t) != before+n || n == 1 && e.lastCommit(t) != "alice|F-001: "+commit {
-		t.Fatalf("%s: %d, %d commits, last %q: %s", what, rec.Code, e.commits(t)-before, e.lastCommit(t), between(b, `<p class="error">`, "</p>"))
+		t.Fatalf("%s: %d, %d commits, last %q: %s", what, rec.Code, e.commits(t)-before, e.lastCommit(t), between(b, `<span class="pstate`, "</span>"))
 	}
 	return rec.Body.String()
 }
 
-// refused posts form as alice and wants status with msg on the editor's
-// message line, and nothing written. It returns the editor.
+// refused posts form as alice and wants status with msg in the editor's foot,
+// and nothing written. It returns the editor.
 func (e *env) refused(t *testing.T, what string, form url.Values, status int, msg string) string {
 	t.Helper()
 	before, file := e.commits(t), e.meta(t)
 	rec := e.saveCVSS(t, "alice", form)
 	b := rec.Body.String()
-	if rec.Code != status || !strings.Contains(b, `<p class="error">`+msg+`</p>`) || !strings.Contains(b, `class="panel editing cvss"`) {
+	if rec.Code != status || !strings.Contains(b, footSays(msg)) || !strings.Contains(b, `class="panel editing cvss"`) {
 		t.Fatalf("%s: %d:\n%s", what, rec.Code, b)
 	}
 	if e.commits(t) != before || e.meta(t) != file {
@@ -511,7 +511,7 @@ func TestOverridePasteAtSave(t *testing.T) {
 			before := e.commits(t)
 			rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", form}, sent{"s/Impact", impact}), hxReq)
 			b := rec.Body.String()
-			if rec.Code != http.StatusBadRequest || e.commits(t) != before || !strings.Contains(b, `<p class="error">`+said+c.rating+`</p>`) {
+			if rec.Code != http.StatusBadRequest || e.commits(t) != before || !strings.Contains(b, footSays(said+c.rating)) {
 				t.Fatalf("%s: %d, %d commits:\n%s", c.what, rec.Code, e.commits(t)-before, b)
 			}
 			if tags := oobTags(b); len(tags) != 1 || !strings.Contains(tags[0], `class="panel editing cvss" id="cvss"`) {
@@ -768,7 +768,7 @@ func TestSaveAllOverride(t *testing.T) {
 	rec := e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", cv}, sent{"s/Impact", impact}), hxReq)
 	b := rec.Body.String()
 	if tags := oobTags(b); rec.Code != http.StatusBadRequest || e.commits(t) != before || len(tags) != 1 || !strings.Contains(tags[0], `class="panel editing cvss" id="cvss"`) ||
-		!strings.Contains(b, `<p class="error">Severity reason required</p>`) {
+		!strings.Contains(b, footSays("Severity reason required")) {
 		t.Fatalf("no reason: %d, %d commits, %q:\n%s", rec.Code, e.commits(t)-before, tags, b)
 	}
 	rec = e.do(t, "alice", "POST", saveAll, allForm(sent{"cvss", with(cv, "reason_severity", "lab host")}, sent{"s/Impact", impact}), hxReq)

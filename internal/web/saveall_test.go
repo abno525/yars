@@ -452,7 +452,7 @@ func TestSaveAllUnreadablePaste(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || e.commits(t) != before {
 		t.Fatalf("%d, %d commits\n%s", rec.Code, e.commits(t)-before, b)
 	}
-	if tags := oobTags(b); len(tags) != 1 || !strings.Contains(tags[0], `class="panel editing cvss" id="cvss"`) || !strings.Contains(b, `<p class="error">Could not read pasted vector: `) {
+	if tags := oobTags(b); len(tags) != 1 || !strings.Contains(tags[0], `class="panel editing cvss" id="cvss"`) || !strings.Contains(b, `<span class="pstate error" data-pstate title="Pasted vector: `) {
 		t.Fatalf("out of band: %q\n%s", tags, b)
 	}
 }
