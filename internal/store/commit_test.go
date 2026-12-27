@@ -74,6 +74,18 @@ func TestFailedRestoreIsLogged(t *testing.T) {
 		}},
 	} {
 		folder := filepath.Join(dir, c.folder)
+		before := len(out.Records())
+		// a save that could write nothing has nothing to take back
+		if err := os.Chmod(folder, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		err := c.save()
+		if cerr := os.Chmod(folder, 0o755); cerr != nil {
+			t.Fatal(cerr)
+		}
+		if err == nil || len(out.Records()) != before {
+			t.Errorf("%s: into a read-only folder: %v, the log:\n%s", c.name, err, out.Text())
+		}
 		hook := filepath.Join(dir, ".git", "hooks", "pre-commit")
 		if c.eng != "" {
 			hook = filepath.Join(dir, "engagements", eng, ".git", "hooks", "pre-commit")
@@ -81,8 +93,8 @@ func TestFailedRestoreIsLogged(t *testing.T) {
 		if err := errors.Join(os.MkdirAll(filepath.Dir(hook), 0o755), os.WriteFile(hook, []byte("#!/bin/sh\nchmod 500 "+folder+"\nexit 1\n"), 0o755)); err != nil {
 			t.Fatal(err)
 		}
-		before := len(out.Records())
-		err := c.save()
+		before = len(out.Records())
+		err = c.save()
 		if cerr := errors.Join(os.Chmod(folder, 0o755), os.Remove(hook)); cerr != nil {
 			t.Fatal(cerr)
 		}

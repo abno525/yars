@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -113,6 +114,9 @@ func (s *Store) notTakenBack(err error, ids ...any) {
 // undoFile makes the file p what it was, b (nil = did not exist).
 func (s *Store) undoFile(p string, b []byte) error {
 	if b != nil {
+		if now, err := s.readFile(p); err == nil && bytes.Equal(now, b) {
+			return nil // the save did not get as far as this file
+		}
 		return s.writeFile(p, b)
 	}
 	if err := s.root.Remove(p); !errors.Is(err, fs.ErrNotExist) {
