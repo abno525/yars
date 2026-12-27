@@ -287,7 +287,7 @@ An AI rule that cannot run never holds a finding, with a provider set up too: wh
 
 - It takes a result that has a quote and is about a section, the title or one details row. A result about the whole finding, the CVSS vector or the details table as a whole stays for you.
 - Each fix is a commit by `AI for <you>`: `edit <Section>`, `edit title` or `edit details`. There is no preview; the History tab shows the change, and a sign-off given before does not count for the new text.
-- A fix is kept only when it passes: the change is in the paragraph with the quote and nowhere else, it adds no raw HTML, code fence or link definition, the rule no longer finds the problem and finds no new one, and no other rule reports a new error in that place. A result past the 20 a rule lists is no new one when its quote was in the text before.- A new title must be one line of at most 200 characters as the model wrote it. A title with a line break is refused, never joined or cut.
+- A fix is kept only when it passes: the change is in the paragraph with the quote and nowhere else, it adds no raw HTML, code fence or link definition, the rule no longer finds the problem and finds no new one, and no other rule reports a new error in that place. A result past the 20 a rule lists is no new one when its quote was in the text before. A result without a quote whose message changed, such as the number of what is left, is no new one while the rule has no more of them there.- A new title must be one line of at most 200 characters as the model wrote it. A title with a line break is refused, never joined or cut.
 - A result that is not fixed says why in its chat thread: `Not fixed: …`. A text that changed while the AI worked is left as it is.
 
 ### AI off for an engagement

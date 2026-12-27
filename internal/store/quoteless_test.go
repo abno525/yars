@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -209,7 +210,9 @@ func TestThreadOfAnOlderVersionIsOneResults(t *testing.T) {
 
 // A script's results without a quote are told apart by what they say when a fix
 // is judged: the one that was there is no new problem, another one is. A
-// message that counts what is left has changed, but nothing came with it.
+// message that counts what is left has changed, but nothing came with it. Each
+// fix is judged by what the rule found after the one before it, and a result
+// with a quote that the rule left out in between is still the old one.
 func TestFixWithResultsWithoutAQuote(t *testing.T) {
 	const script = `#!/bin/sh
 in=$(cat)
@@ -217,22 +220,32 @@ say() { printf '%s{"message":"%s","target":"section:Impact","quote":"%s"}' "$sep
 sep=
 printf '['
 case $in in *zoo*) say "No zoo" zoo;; esac
-case $in in *zoo*pig*) say "2 animals" "";; *pig*) say "1 animal" "";; esac
+case $in in *cow*) say "No cow" cow;; esac
+case $in in *sea*cow*goat*) ;; *goat*) say "No goat" goat;; esac
+case $in in *zoo*cow*pig*) say "3 animals" "";; *zoo*pig*|*cow*pig*) say "2 animals" "";; *pig*) say "1 animal" "";; esac
 case $in in *bar*) say "No proof of concept" "";; esac
 echo ']'
 `
+	const came = "Not fixed: the rule finds a new problem (No proof of concept)."
 	for _, c := range []struct {
-		name, impact, to, want string
+		name, impact string
+		zoo, cow     [2]string // what the AI replaces for these two, and with what
+		want         map[string]int
 	}{
-		{"the other results stay", "a zoo here\n\nthe pig in the bar", "sea", "Fixed."},
-		{"another result comes", "a zoo here", "bar", "Not fixed: the rule finds a new problem (No proof of concept)."},
+		{"the other results stay", "a zoo here\n\nthe cow there\n\nthe pig in the bar", [2]string{"zoo", "sea"}, [2]string{"cow", "hut"}, map[string]int{"Fixed.": 2}},
+		{"another result comes", "a zoo here", [2]string{"zoo", "bar"}, [2]string{}, map[string]int{came: 1}},
+		{"one comes for two", "a zoo and a cow", [2]string{"zoo and a cow", "bar"}, [2]string{"zoo and a cow", "bar"}, map[string]int{came: 2}},
+		{"one comes with the second fix", "a zoo here\n\nthe cow there", [2]string{"zoo", "sea"}, [2]string{"cow", "bar"}, map[string]int{"Fixed.": 1, came: 1}},
+		{"one goes and comes back", "a zoo in the bar\n\nthe cow there", [2]string{"zoo in the bar", "sea"}, [2]string{"cow", "bar"}, map[string]int{"Fixed.": 1, came: 1}},
+		{"one is left out in between", "a zoo here\n\nthe cow there\n\na goat", [2]string{"zoo", "sea"}, [2]string{"cow", "hut"}, map[string]int{"Fixed.": 2, "Not fixed: the AI changed nothing.": 1}},
 	} {
 		s, _, fd, _ := fixReadyWith(t, c.impact, "- id: scr\n  script: s.sh\n  level: warning\n", map[string]string{"s.sh": script}, func(v rules.Violation, _, body string) (string, error) {
-			return strings.Replace(body, "zoo", c.to, 1), nil
+			to := map[string][2]string{"zoo": c.zoo, "cow": c.cow}[v.Quote]
+			return strings.Replace(body, to[0], to[1], 1), nil
 		})
 		fixed(t, s, fd)
-		if got := fixTexts(t, s, fd); got[c.want] != 1 || len(got) != 1 {
-			t.Errorf("%s: %v", c.name, got)
+		if got := fixTexts(t, s, fd); !maps.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }
