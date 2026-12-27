@@ -153,14 +153,15 @@ func (s *Server) adminTokenRevoke(w http.ResponseWriter, r *http.Request) {
 
 // revokeToken ends the token of the row whose Revoke was pressed, one of owner
 // ("" = anybody's), and goes to. The form names its ending: the number can be a
-// newer token's by now.
+// newer token's by now, so one without the ending ends none.
 func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, owner, to string) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	last4 := r.PostFormValue("ending")
+	if err != nil || !r.PostForm.Has("ending") {
 		http.NotFound(w, r)
 		return
 	}
-	err = s.Tokens.RevokeID(auth.UserFrom(r.Context()).Username, id, owner, r.PostFormValue("ending"))
+	err = s.Tokens.RevokeID(auth.UserFrom(r.Context()).Username, id, owner, last4)
 	if errors.Is(err, db.ErrNoToken) {
 		http.NotFound(w, r)
 		return

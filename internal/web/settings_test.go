@@ -167,10 +167,11 @@ func TestTokenCreatedOnce(t *testing.T) {
 		}
 	}
 	// revoke: own tokens only
-	if rec := e.do(t, "bob", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", url.Values{}, nil); rec.Code != http.StatusNotFound {
+	form = url.Values{"ending": {info.Last4}}
+	if rec := e.do(t, "bob", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", form, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("revoke someone else's: %d", rec.Code)
 	}
-	if rec := e.do(t, "alice", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", url.Values{}, nil); rec.Code != http.StatusSeeOther {
+	if rec := e.do(t, "alice", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", form, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("revoke: %d", rec.Code)
 	}
 	if l := e.tokensOf(t, "alice"); len(l) != 1 {
