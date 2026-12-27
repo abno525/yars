@@ -658,7 +658,8 @@ func (f *Finding) Unclear() map[string]bool {
 
 // SetSection replaces the body of the named section (normalized to a blank
 // line, the text, and a trailing blank line unless it is last), or appends
-// the section if it does not exist.
+// the section if it does not exist: after a blank line, so its heading is
+// never part of the text before it.
 func (f *Finding) SetSection(name, body string) {
 	norm := "\n" + strings.Trim(strings.ReplaceAll(body, "\r\n", "\n"), "\n") + "\n"
 	for i := range f.Sections {
@@ -670,10 +671,20 @@ func (f *Finding) SetSection(name, body string) {
 			return
 		}
 	}
-	if n := len(f.Sections); n > 0 && !strings.HasSuffix(f.Sections[n-1].Body, "\n\n") {
-		f.Sections[n-1].Body = strings.TrimRight(f.Sections[n-1].Body, "\n") + "\n\n"
+	if n := len(f.Sections); n > 0 {
+		f.Sections[n-1].Body = blankAfter(f.Sections[n-1].Body)
+	} else if strings.Trim(f.Preamble, "\n") != "" {
+		f.Preamble = blankAfter(f.Preamble)
 	}
 	f.Sections = append(f.Sections, Section{Name: name, Body: norm})
+}
+
+// blankAfter is text with a blank line at its end.
+func blankAfter(text string) string {
+	if strings.HasSuffix(text, "\n\n") {
+		return text
+	}
+	return strings.TrimRight(text, "\n") + "\n\n"
 }
 
 // New returns an empty draft finding with the given sections.

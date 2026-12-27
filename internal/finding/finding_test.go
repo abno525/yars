@@ -223,6 +223,38 @@ func TestSetSection(t *testing.T) {
 	}
 }
 
+// The first section of a file that has text and no heading starts on a line of
+// its own, after a blank one. The text stays as it is.
+func TestSetSectionAfterText(t *testing.T) {
+	const meta = "---\nid: F-001\ntitle: T\n---\n"
+	for text, want := range map[string]string{
+		"":                     "## Impact\n\nnew\n",
+		"\n":                   "\n## Impact\n\nnew\n",
+		"\nSome text":          "\nSome text\n\n## Impact\n\nnew\n",
+		"Some text\n":          "Some text\n\n## Impact\n\nnew\n",
+		"\nSome text\n\n":      "\nSome text\n\n## Impact\n\nnew\n",
+		"\nSome text\n\n\n":    "\nSome text\n\n\n## Impact\n\nnew\n",
+		"\n```\n## code\n```":  "\n```\n## code\n```\n\n## Impact\n\nnew\n",
+		"\r\nSome text\r\nand": "\nSome text\nand\n\n## Impact\n\nnew\n",
+	} {
+		f, err := Parse([]byte(meta + text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.SetSection("Impact", "new")
+		if got := string(f.Bytes()); got != meta+want {
+			t.Errorf("after %q got:\n%s\nwant:\n%s", text, got, meta+want)
+		}
+		g, err := Parse(f.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, ok := g.Section("Impact"); !ok || b != "\nnew\n" {
+			t.Errorf("after %q the section reads %q, %t", text, b, ok)
+		}
+	}
+}
+
 func sectionNames(f *Finding) string {
 	var n []string
 	for _, s := range f.Sections {
