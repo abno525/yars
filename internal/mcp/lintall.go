@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/abno525/yars/internal/config"
@@ -87,13 +88,15 @@ func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config
 		}
 		out.Items = append(out.Items, m)
 	}
-	switch out.Stale = st.Stale; {
-	case st.HasRun && st.Run.Error != "":
+	var says []string
+	if st.HasRun && st.Run.Error != "" {
 		// a rule that failed, or a run cut off (the server stopped, say): its
 		// state says so
-		out.Message, out.Theirs = "the check run failed: untrusted.error says why", errorOf(st.Run)
-	case st.Stale:
-		out.Message = "the finding or the rules changed since this check run began: call lint_finding again to check them as they are"
+		says, out.Theirs = append(says, "the check run failed: untrusted.error says why"), errorOf(st.Run)
 	}
+	if out.Stale = st.Stale; out.Stale {
+		says = append(says, "the finding or the rules changed since this check run began: call lint_finding again to check them as they are")
+	}
+	out.Message = strings.Join(says, "; ")
 	return ok(out)
 }

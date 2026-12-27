@@ -208,10 +208,11 @@ func TestMCPLintAllCancelled(t *testing.T) {
 }
 
 // titleLinter answers a check run with the title it was given, once release
-// closes.
+// closes. fail, when set, is why the run failed.
 type titleLinter struct {
 	release chan struct{}
 	in      atomic.Int32
+	fail    string
 }
 
 func (l *titleLinter) Lint(_ context.Context, f *finding.Finding, k rules.Kind) []rules.Violation {
@@ -221,17 +222,27 @@ func (l *titleLinter) Lint(_ context.Context, f *finding.Finding, k rules.Kind) 
 	title := f.Meta.Title
 	l.in.Add(1)
 	<-l.release
-	return []rules.Violation{{Rule: "title", Level: "warning", Message: "look at the title", Target: "title", Quote: title}}
+	return []rules.Violation{{Rule: "title", Level: "warning", Message: "look at the title", Target: "title", Quote: title, Fail: l.fail}}
 }
 
 // When the finding was edited after the run began that all=true waits for (its
 // own, or one it joined), the results are for the older text: the answer says
 // so, and that another call checks the text as it is. That call says nothing
-// of it.
+// of it. A run that failed says both.
 func TestMCPLintAllOfAnOlderText(t *testing.T) {
+	t.Run("done", func(t *testing.T) { lintOlderText(t, "", "done", "") })
+	t.Run("failed", func(t *testing.T) {
+		lintOlderText(t, "timed out", "failed", "the check run failed: untrusted.error says why")
+	})
+}
+
+// lintOlderText edits the finding while its run is under way. The run fails
+// for fail, when that is set, and ends as state; said is what a call's message
+// says of the run itself.
+func lintOlderText(t *testing.T, fail, state, said string) {
 	f := newFx(t)
 	withScriptRule(t, f) // s.Rules is set; the store's linter is replaced below
-	l := &titleLinter{release: make(chan struct{})}
+	l := &titleLinter{release: make(chan struct{}), fail: fail}
 	f.s.Store.Linter = l
 	f.s.LintWait = time.Minute
 	released := false
@@ -262,15 +273,15 @@ func TestMCPLintAllOfAnOlderText(t *testing.T) {
 	release()
 	var got answer
 	out := <-first
-	if err := json.Unmarshal([]byte(out), &got); err != nil || got.State != "done" || len(got.Items) != 1 || got.Items[0].Quote != "SQL injection" {
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.State != state || len(got.Items) != 1 || got.Items[0].Quote != "SQL injection" {
 		t.Fatalf("the run under way during the edit: %s %v", out, err)
 	}
-	if !got.Stale || !strings.Contains(got.Message, "changed since") || !strings.Contains(got.Message, "lint_finding") {
+	if !got.Stale || !strings.HasPrefix(got.Message, said) || !strings.Contains(got.Message, "changed since") || !strings.Contains(got.Message, "lint_finding") {
 		t.Errorf("results of the older text, not said so: %s", out)
 	}
 	got = answer{}
 	out = f.ok(alice, "lint_finding", all)
-	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Items) != 1 || got.Items[0].Quote != "The corrected title" || got.Stale || got.Message != "" {
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Items) != 1 || got.Items[0].Quote != "The corrected title" || got.Stale || got.Message != said {
 		t.Errorf("the next call: %s %v", out, err)
 	}
 }
