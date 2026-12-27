@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -145,9 +146,17 @@ func (s *Server) detailsPart(x subject, form url.Values) detailsSaveForm {
 }
 
 // detailsRefused is the Details editor after a conflict: the rows the user
-// changed as typed, the others as they are now (x's).
+// changed as typed, the others as they are now (x's). What was typed in a row
+// that is not configured any more has no box: Other shows it, to be copied,
+// after the text that is stored under the name.
 func (s *Server) detailsRefused(x subject, d detailsSaveForm) detailsView {
 	v := s.detailsFor(x, d.values)
+	for name, typed := range d.values {
+		if typed = store.CleanRow(typed); typed != "" && typed != x.F.Meta.Details[name] && !slices.Contains(s.conf().DetailsRows, name) {
+			v.Other = append(v.Other, detailsRow{Name: name, Value: typed})
+		}
+	}
+	sort.SliceStable(v.Other, func(i, j int) bool { return v.Other[i].Name < v.Other[j].Name })
 	v.Error = x.changedText()
 	if d.gone {
 		// a row the editor showed is no longer configured
