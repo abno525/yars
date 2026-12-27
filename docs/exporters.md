@@ -121,7 +121,7 @@ A file is not made when a part of it is there and cannot be read: a report secti
 
 The preview opens and names what is missing. `yars check` finds a file of the engagement that does not load, and the service log has the reason ([deploy.md](deploy.md#logs)).
 
-A finding whose `finding.md` cannot be read is on Export under the name of its folder, marked `Unreadable`. It cannot be ticked.
+A finding whose `finding.md` cannot be read is on Export under the name of its folder, marked `Unreadable`. It cannot be ticked. When the file breaks while the server runs, the finding can keep its old row and its tick until the next commit in the engagement, a restart or **Rebuild index** under Admin › System › Operations. An export with it ticked is refused.
 
 | What you make | With such a finding |
 |---|---|
