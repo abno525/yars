@@ -796,6 +796,15 @@ time=2026-11-26T14:00:03.000Z level=WARN msg="git login failed" user=alice remot
 time=2026-11-26T14:00:03.000Z level=WARN msg="login locked" user=alice until=2026-11-26T14:15:00Z
 ```
 
+A wrong password or code that somebody who is logged in types in Settings, or for the token of an MCP account, counts towards the lockout too. Its line has other words, and the filters below do not match it:
+
+```
+time=2026-11-26T14:00:03.000Z level=WARN msg="wrong password of a signed-in account" user=alice remote=127.0.0.1:53412 forwarded_for=203.0.113.9 req=7c1e0b3a
+time=2026-11-26T14:00:03.000Z level=WARN msg="wrong code of a signed-in account" user=alice remote=127.0.0.1:53412 forwarded_for=203.0.113.9 req=0d5f9a21
+```
+
+Admin › Activity has the same as `login.fail` (a wrong password), `login.code.fail` (a wrong code) and `login.lockout`. The name typed is the row's target, cut at 64 characters; the person is `(anonymous)`.
+
 `remote` is the address that connected: behind a proxy, the proxy's. `forwarded_for` is the `X-Forwarded-For` header, written only when the server runs with `--https` or a certificate. A client can send that header too: trust it only when your proxy sets it, as the nginx example does. `user` is what was typed, cut at 64 characters; a name with a space or a quote is in quotes.
 
 ### fail2ban

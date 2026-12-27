@@ -33,8 +33,8 @@ func TestMCPAccountTokensOnly(t *testing.T) {
 		if _, err := a.CheckErr("bot", pw); err != ErrRefused {
 			t.Errorf("git with %q: %v", pw, err)
 		}
-		if a.Confirm("bot", pw) || a.Verify("bot", pw) {
-			t.Errorf("%q confirms", pw)
+		if err := a.Confirm(by("bot"), pw); err != ErrRefused || a.Verify("bot", pw) {
+			t.Errorf("%q confirms: %v", pw, err)
 		}
 	}
 	if _, locked := a.LockedUntil("bot"); !locked {

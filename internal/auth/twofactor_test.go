@@ -1,6 +1,9 @@
 package auth
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +49,12 @@ func newFactor(t *testing.T) *factor {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// by is a request that name is signed in on.
+func by(name string) *http.Request {
+	r := httptest.NewRequest("POST", "/settings", nil)
+	return r.WithContext(context.WithValue(r.Context(), ctxKey{}, config.User{Username: name}))
 }
 
 // code is what the app shows now, or n steps away.
@@ -175,8 +184,8 @@ func TestRightPasswordNeverClearsCount(t *testing.T) {
 	if _, err := f.CheckErr("alice", "secret"); err != ErrTwoFactor {
 		t.Errorf("git with the password: %v", err)
 	}
-	if !f.Confirm("alice", "secret") {
-		t.Error("the own password is not confirmed")
+	if err := f.Confirm(by("alice"), "secret"); err != nil {
+		t.Errorf("the own password is not confirmed: %v", err)
 	}
 	if _, locked := f.LockedUntil("alice"); locked {
 		t.Fatal("locked too early")
@@ -368,7 +377,7 @@ func TestUnreadableSecretRecoveryWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Code("alice", f.recovery[4]) || !f.Code("alice", codes[0]) {
+	if f.Code("alice", f.recovery[4]) != ErrRefused || f.Code("alice", codes[0]) != nil {
 		t.Error("the old codes work, or the new ones do not")
 	}
 }
@@ -389,8 +398,8 @@ func TestLoginRefusesWithTwoFactor(t *testing.T) {
 	if _, err := f.CheckErr("alice", "temporary1"); err != ErrMustChange {
 		t.Errorf("a temporary password: %v", err)
 	}
-	if f.Confirm("alice", "temporary1") {
-		t.Error("a temporary password is confirmed")
+	if err := f.Confirm(by("alice"), "temporary1"); err != ErrMustChange {
+		t.Errorf("a temporary password is confirmed: %v", err)
 	}
 }
 

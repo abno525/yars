@@ -37,11 +37,12 @@ func loginKey(username string) string {
 // checked, in one transaction, so parallel attempts can never get more than
 // LoginTries guesses. It answers false (with the end of the lockout) while
 // the name is locked out; otherwise the caller checks the password and then
-// calls LoginDone. Failures older than LoginLockout no longer count.
-func (d *DB) LoginAttempt(username string) (bool, time.Time, error) {
+// calls LoginDone. Failures older than LoginLockout no longer count. One that
+// comes while LoginTries others are being checked starts the lockout itself:
+// lockedNow reports it, here and in LoginDone, so each lockout is told once.
+func (d *DB) LoginAttempt(username string) (ok, lockedNow bool, until time.Time, err error) {
 	now, key := d.now().UTC(), loginKey(username)
-	ok, until := false, time.Time{}
-	err := d.Tx(func(tx *Tx) error {
+	err = d.Tx(func(tx *Tx) error {
 		var count int
 		var last, lockedS string
 		err := tx.QueryRow("SELECT count, last, locked_until FROM login_attempts WHERE username = ?", key).Scan(&count, &last, &lockedS)
@@ -63,7 +64,7 @@ func (d *DB) LoginAttempt(username string) (bool, time.Time, error) {
 		if count > LoginTries {
 			// more attempts than tries in flight at once: this one waits
 			until = now.Add(LoginLockout).Truncate(time.Second)
-			lockedS = until.Format(time.RFC3339)
+			lockedS, lockedNow = until.Format(time.RFC3339), true
 		}
 		if _, err := tx.Exec(`INSERT INTO login_attempts(username, count, last, locked_until) VALUES (?, ?, ?, ?)
 			ON CONFLICT(username) DO UPDATE SET count = excluded.count, last = excluded.last, locked_until = excluded.locked_until`,
@@ -73,7 +74,7 @@ func (d *DB) LoginAttempt(username string) (bool, time.Time, error) {
 		ok = lockedS == ""
 		return pruneLogins(tx, now)
 	})
-	return ok, until, err
+	return ok, lockedNow, until, err
 }
 
 // pruneLogins drops rows that no longer count, then, over loginRows, the

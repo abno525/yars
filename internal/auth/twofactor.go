@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -61,8 +62,8 @@ func newToken() (string, error) {
 // password logs in: the session may only set a new password (web: the
 // set-password page). A failure goes to the audit log.
 func (a *Auth) Start(username, pw string) (token, pending string, ok bool) {
-	u, ok := a.verify(username, pw)
-	if !ok {
+	u, err := a.verify(username, pw)
+	if err != nil {
 		a.db.AuditLoginFail(db.LoginFail, username)
 		return "", "", false
 	}
@@ -70,7 +71,7 @@ func (a *Auth) Start(username, pw string) (token, pending string, ok bool) {
 		pending, err := a.wait(u)
 		return "", pending, err == nil
 	}
-	token, err := a.StartSession(u)
+	token, err = a.StartSession(u)
 	return token, "", err == nil
 }
 
@@ -171,7 +172,7 @@ func (a *Auth) Finish(pending, code string) (token, username string, ok bool) {
 	if !ok {
 		return "", "", false
 	}
-	if !a.Code(u.Username, code) {
+	if err := a.Code(u.Username, code); err != nil {
 		a.db.AuditLoginFail(db.LoginCodeFail, u.Username)
 		return "", u.Username, false
 	}
@@ -197,26 +198,48 @@ func (a *Auth) StartSession(u config.User) (string, error) {
 	return tok, nil
 }
 
-// Confirm checks a signed-in person's own password. It counts as a login. A
-// temporary password confirms nothing.
-func (a *Auth) Confirm(username, pw string) bool {
-	u, ok := a.verify(username, pw)
-	return ok && !u.MustChange
+// Confirm checks the password of the account that r is signed in as. It counts
+// as a login try: a wrong one, and any while the name is locked out, is
+// ErrRefused and stands in the audit log as a failed login does. Its line in
+// the service log has a message of its own, so what reads the failed logins
+// there bans nobody who is signed in. A temporary password confirms nothing
+// (ErrMustChange).
+func (a *Auth) Confirm(r *http.Request, pw string) error {
+	name := UserFrom(r.Context()).Username
+	u, err := a.verify(name, pw)
+	switch {
+	case err == ErrRefused:
+		a.db.AuditLoginFail(db.LoginFail, name)
+		a.log().Warn("wrong password of a signed-in account", a.whoFrom(name, r)...)
+	case err == nil && u.MustChange:
+		return ErrMustChange
+	}
+	return err
+}
+
+// ConfirmCode is Confirm for a code (Code).
+func (a *Auth) ConfirmCode(r *http.Request, code string) error {
+	name := UserFrom(r.Context()).Username
+	err := a.Code(name, code)
+	if err == ErrRefused {
+		a.db.AuditLoginFail(db.LoginCodeFail, name)
+		a.log().Warn("wrong code of a signed-in account", a.whoFrom(name, r)...)
+	}
+	return err
 }
 
 // Code checks a code of the account (its app's or a recovery code), counts
-// it as a login try and uses it up. While the name is locked out none is
-// tried.
-func (a *Auth) Code(username, code string) bool {
-	if ok, _, err := a.db.LoginAttempt(username); err != nil || !ok {
-		return false
+// it as a login try and uses it up. ErrRefused is a wrong one; while the name
+// is locked out none is tried.
+func (a *Auth) Code(username, code string) error {
+	if err := a.attempt(username); err != nil {
+		return err
 	}
 	if !a.useCode(username, code) {
-		a.failed(username)
-		return false
+		return a.failed(username)
 	}
-	a.db.LoginDone(username, true)
-	return true
+	_, _, err := a.db.LoginDone(username, true)
+	return err
 }
 
 func (a *Auth) useCode(username, code string) bool {

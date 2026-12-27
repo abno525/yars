@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -46,6 +47,20 @@ func (s *Server) showLock(p *page, username string) {
 		left := time.Until(until)
 		p.LockLeft, p.LockSecs = lockLeft(left), max(int(left.Round(time.Second).Seconds()), 0)
 	}
+}
+
+// notConfirmed is what a page says to a signed-in account whose password or
+// code auth refused with err: wrong, or while the name is locked out for how
+// long. Another error is answered here, and ok is false.
+func (s *Server) notConfirmed(w http.ResponseWriter, r *http.Request, err error, wrong string) (msg string, ok bool) {
+	if !errors.Is(err, auth.ErrRefused) && !errors.Is(err, auth.ErrMustChange) {
+		s.fail(w, err)
+		return "", false
+	}
+	if until, locked := s.Auth.LockedUntil(auth.UserFrom(r.Context()).Username); locked {
+		return "Too many attempts, try again in " + lockLeft(time.Until(until)), true
+	}
+	return wrong, true
 }
 
 // lockLeft shows the rest of a lockout as m:ss.

@@ -181,7 +181,7 @@ func TestLoginHalfKeepsFailures(t *testing.T) {
 		d.LoginDone("bob", false)
 	}
 	for range 3 {
-		if ok, _, err := d.LoginAttempt("bob"); !ok || err != nil {
+		if ok, _, _, err := d.LoginAttempt("bob"); !ok || err != nil {
 			t.Fatalf("a right password is refused: %v", err)
 		}
 		if err := d.LoginHalf("bob"); err != nil {

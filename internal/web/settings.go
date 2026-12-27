@@ -332,8 +332,11 @@ func (s *Server) settingsAccount(w http.ResponseWriter, r *http.Request) {
 func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	msg := ""
-	if !s.Auth.Confirm(u.Username, r.FormValue("current")) {
-		msg = "Current password is wrong"
+	if err := s.Auth.Confirm(r, r.FormValue("current")); err != nil {
+		var ok bool
+		if msg, ok = s.notConfirmed(w, r, err, "Current password is wrong"); !ok {
+			return
+		}
 	} else {
 		msg = passwordProblem(r.FormValue("new"), r.FormValue("repeat"))
 	}
@@ -544,8 +547,11 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose confi
 	if f.Error == "" {
 		if pw := r.PostFormValue("password"); pw == "" {
 			f.Error = "Password is wrong"
-		} else if !s.Auth.Confirm(p.User.Username, pw) {
-			f.Error = "Password is wrong"
+		} else if err := s.Auth.Confirm(r, pw); err != nil {
+			var ok bool
+			if f.Error, ok = s.notConfirmed(w, r, err, "Password is wrong"); !ok {
+				return
+			}
 		}
 	}
 	if f.Error != "" {

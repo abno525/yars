@@ -135,14 +135,13 @@ var ErrRefused = errors.New("authentication required")
 // ErrTwoFactor or ErrRefused): git's password login, where no code can be
 // asked.
 func (a *Auth) CheckErr(username, pw string) (config.User, error) {
-	u, ok := a.verify(username, pw)
-	if !ok {
-		return config.User{}, ErrRefused
-	}
-	if u.MustChange {
+	u, err := a.verify(username, pw)
+	switch {
+	case err != nil:
+		return config.User{}, err
+	case u.MustChange:
 		return config.User{}, ErrMustChange
-	}
-	if u.TwoFactor {
+	case u.TwoFactor:
 		return config.User{}, ErrTwoFactor
 	}
 	return u, nil
@@ -162,11 +161,11 @@ func (a *Auth) Verify(username, pw string) bool {
 // lockout (failed). With a second factor a right password never clears the
 // count, only a good code does (Code): else who knows the password could
 // guess codes for ever. An MCP account has no password: a try of one takes as
-// long, and ends as, a try of a name without an account.
-func (a *Auth) verify(username, pw string) (config.User, bool) {
-	ok, _, err := a.db.LoginAttempt(username)
-	if err != nil || !ok {
-		return config.User{}, false
+// long, and ends as, a try of a name without an account. The error of a wrong
+// password and of a locked name is ErrRefused.
+func (a *Auth) verify(username, pw string) (config.User, error) {
+	if err := a.attempt(username); err != nil {
+		return config.User{}, err
 	}
 	u, ok := a.Lookup(username)
 	ok = ok && !u.MCP
@@ -177,25 +176,50 @@ func (a *Auth) verify(username, pw string) (config.User, bool) {
 	good := bcrypt.CompareHashAndPassword(hash, []byte(pw)) == nil && ok
 	switch {
 	case !good:
-		a.failed(username)
-		return config.User{}, false
+		return config.User{}, a.failed(username)
 	case u.TwoFactor:
-		a.db.LoginHalf(username)
-	default:
-		a.db.LoginDone(username, true)
+		return u, a.db.LoginHalf(username)
 	}
-	return u, true
+	_, _, err := a.db.LoginDone(username, true)
+	return u, err
 }
 
-// failed ends a try of username that was wrong, a password or a code; the one
-// that starts the lockout goes to the audit log and the service log. The name
-// is what somebody typed: it is the row's target, cut, and not its actor.
-func (a *Auth) failed(username string) {
-	if locked, until, err := a.db.LoginDone(username, false); err == nil && locked {
-		a.db.AuditLogged(a.log(), db.FailedLoginActor, db.LoginLocked, config.CutName(username), until.Format(time.RFC3339))
-		// the caller logs the failure with its address (LogFailedLogin)
-		a.log().Warn("login locked", "user", config.CutName(username), "until", until.Format(time.RFC3339))
+// attempt reserves a try of username (db.LoginAttempt), a password or a code;
+// ErrRefused while the name is locked out.
+func (a *Auth) attempt(username string) error {
+	ok, locked, until, err := a.db.LoginAttempt(username)
+	if err != nil {
+		return err
 	}
+	if locked {
+		a.lockedOut(username, until)
+	}
+	if !ok {
+		return ErrRefused
+	}
+	return nil
+}
+
+// failed ends a try of username that was wrong: ErrRefused.
+func (a *Auth) failed(username string) error {
+	locked, until, err := a.db.LoginDone(username, false)
+	if err != nil {
+		return err
+	}
+	if locked {
+		a.lockedOut(username, until)
+	}
+	return ErrRefused
+}
+
+// lockedOut writes a lockout of username that starts now to the audit log and
+// the service log. The name is what somebody typed: it is the row's target,
+// cut, and not its actor.
+func (a *Auth) lockedOut(username string, until time.Time) {
+	name, end := config.CutName(username), until.Format(time.RFC3339)
+	a.db.AuditLogged(a.log(), db.FailedLoginActor, db.LoginLocked, name, end)
+	// the caller logs the failure with its address (LogFailedLogin, Confirm)
+	a.log().Warn("login locked", "user", name, "until", end)
 }
 
 // logCut cuts a client's text to n characters for a log line (the log's
@@ -217,6 +241,15 @@ func logCut(s string, n int) string {
 // header too, so it is never shown as the address. The password is never
 // logged.
 func (a *Auth) LogFailedLogin(what, username string, r *http.Request) {
+	if what == "git login" {
+		a.log().Warn("git login failed", a.whoFrom(username, r)...)
+		return
+	}
+	a.log().Warn("login failed", a.whoFrom(username, r)...)
+}
+
+// whoFrom are the fields of a refused password's or code's line.
+func (a *Auth) whoFrom(username string, r *http.Request) []any {
 	attrs := []any{"user", config.CutName(username), "remote", r.RemoteAddr}
 	if f := r.Header.Get("X-Forwarded-For"); a.Secure && f != "" {
 		attrs = append(attrs, "forwarded_for", logCut(f, 100))
@@ -224,11 +257,7 @@ func (a *Auth) LogFailedLogin(what, username string, r *http.Request) {
 	if id := logs.ReqID(r.Context()); id != "" { // the request's own line has the same
 		attrs = append(attrs, "req", id)
 	}
-	if what == "git login" {
-		a.log().Warn("git login failed", attrs...)
-		return
-	}
-	a.log().Warn("login failed", attrs...)
+	return attrs
 }
 
 // LockedUntil reports whether username is locked out of password logins

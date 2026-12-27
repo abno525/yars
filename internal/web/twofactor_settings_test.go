@@ -214,7 +214,7 @@ func TestTwoFactorSetUpWhenOn(t *testing.T) {
 	if b := e.do(t, "alice", "GET", "/settings", nil, nil).Body.String(); recoveryRe.MatchString(b) {
 		t.Error("new recovery codes are shown")
 	}
-	if e.srv.Auth.Code("alice", e.code(t, newSec)) || !e.srv.Auth.Code("alice", e.code(t, sec)) {
+	if e.srv.Auth.Code("alice", e.code(t, newSec)) == nil || e.srv.Auth.Code("alice", e.code(t, sec)) != nil {
 		t.Error("the key was replaced")
 	}
 	// a request that passed the first question is refused by the store
@@ -290,7 +290,7 @@ func TestOwnChangeDuringReset(t *testing.T) {
 				if _, err := d.Exec("DROP TRIGGER t_reset"); err != nil {
 					t.Fatal(err)
 				}
-				if !e.hasFactor(t, "alice") || !e.srv.Auth.Code("alice", codes[1]) {
+				if !e.hasFactor(t, "alice") || e.srv.Auth.Code("alice", codes[1]) != nil {
 					t.Error("the second factor changed")
 				}
 			}
@@ -369,7 +369,7 @@ func TestNewRecoveryCodes(t *testing.T) {
 	if m == nil {
 		t.Fatalf("no new codes: %d", rec.Code)
 	}
-	if e.srv.Auth.Code("alice", old[0]) || !e.srv.Auth.Code("alice", strings.Split(m[1], "\n")[0]) {
+	if e.srv.Auth.Code("alice", old[0]) == nil || e.srv.Auth.Code("alice", strings.Split(m[1], "\n")[0]) != nil {
 		t.Error("the old codes work, or the new ones do not")
 	}
 	if got := e.factorRow(t, "alice"); !strings.HasSuffix(got, "9 of 10") {
