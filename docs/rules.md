@@ -35,7 +35,7 @@ and exactly one check:
   message: The title must not end with a dot
 ```
 
-When somebody saved the rule while you had it open in the editor, Save answers `The rule changed since you read it` and writes nothing. What you typed stays in the editor. Open the rule in another tab to see what is new there, then press Save again to replace it.
+When somebody saved the rule while you had it open in the editor, Save answers `The rule changed since you read it` and writes nothing. What you typed stays in the editor. Open the rule in another tab to see what is new there, then press Save again to replace it. After any refused save, choose the script to upload once more: the browser does not keep the file.
 
 ## Rules for some engagements
 
@@ -133,7 +133,7 @@ A result that is right to ignore can be dismissed. A dismissal needs a reason. R
 - A dismissal made before YARS kept the number shows —. It covers its result as before until the next Check of the finding, which writes the number it finds.
 - A rule renamed on **Admin › Rules** keeps its dismissals, its stored results and their chat threads. A rule renamed by hand in its file does not: to the server it is a new rule.
 - In an archived engagement nothing is dismissed or restored.
-- Each dismissal and each restore is a row in the audit log (Admin › Activity): who, the finding, the rule, its level and place, and the reason. The quote is not in it. An admin who does not see the engagement reads the row without its detail ([deploy.md](deploy.md#what-admins-see)).
+- Each dismissal and each restore is a row in the audit log (Admin › Activity): who, the finding, the rule, its level and place, and the reason. The quote is not in it. The row of a dismissal that ended with a new author names no place. An admin who does not see the engagement reads the row without its detail ([deploy.md](deploy.md#what-admins-see)).
 
 ## Script rules
 
@@ -242,7 +242,7 @@ A script that can't run reports a violation with target `rules` at the rule's le
 | `rule failed: <stderr>` or `rule failed: output too large` | stderr over 64 KB: the rule fails even when the script exits 0 |
 | `rule failed: invalid output (want a JSON array): …` | Not a JSON array, `null` too |
 
-A rules file with a mistake reports `rule invalid (<file>): …`, always as an error, whatever the rule's level. It holds Submit, Sign off, Approve and Complete of every finding, with Require Check on and off, because nobody knows what the rule would have found. It cannot be dismissed. It ends when the file is right again; with Require Check on, a new Check follows, as after every change of a rule.
+A rules file with a mistake reports `rule invalid (<file>): …`, always as an error, whatever the rule's level. It holds Submit, Sign off, Approve and Complete of every finding, with Require Check on and off, because nobody knows what the rule would have found. That goes for a rule that is off or is for other engagements too: only a file without the mistake helps. It cannot be dismissed. It ends when the file is right again; with Require Check on, a new Check follows, as after every change of a rule.
 
 | Cause | Message ends with |
 |---|---|
@@ -287,8 +287,7 @@ An AI rule that cannot run never holds a finding, with a provider set up too: wh
 
 - It takes a result that has a quote and is about a section, the title or one details row. A result about the whole finding, the CVSS vector or the details table as a whole stays for you.
 - Each fix is a commit by `AI for <you>`: `edit <Section>`, `edit title` or `edit details`. There is no preview; the History tab shows the change, and a sign-off given before does not count for the new text.
-- A fix is kept only when it passes: the change is in the paragraph with the quote and nowhere else, it adds no raw HTML, code fence or link definition, the rule no longer finds the problem and finds no new one, and no other rule reports a new error in that place. A result past the 20 a rule lists is no new one when its quote was in the text before.
-- A new title must be one line of at most 200 characters as the model wrote it. A title with a line break is refused, never joined or cut.
+- A fix is kept only when it passes: the change is in the paragraph with the quote and nowhere else, it adds no raw HTML, code fence or link definition, the rule no longer finds the problem and finds no new one, and no other rule reports a new error in that place. A result past the 20 a rule lists is no new one when its quote was in the text before.- A new title must be one line of at most 200 characters as the model wrote it. A title with a line break is refused, never joined or cut.
 - A result that is not fixed says why in its chat thread: `Not fixed: …`. A text that changed while the AI worked is left as it is.
 
 ### AI off for an engagement
