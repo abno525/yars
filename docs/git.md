@@ -257,11 +257,15 @@ The report sections share one folder of pictures, `report/attachments/`. A secti
 
 ### Names of attached files
 
-An added file keeps its name, but for these cases. The last three are for clones on Windows and macOS.
+An added file can get another name than it had. The last three rows are for clones on Windows and macOS.
 
 | Added | Stored as |
 |---|---|
 | `My shot (1).png`: other characters than `A` to `Z`, digits, `.`, `-` and `_` | `My-shot-1-.png` |
+| `Снимок`: none of these characters | `file` |
+| `.htaccess`: a `.`, `-` or `_` at the start | `htaccess` |
+| `shot..png`: several dots in a row | `shot.png` |
+| A name of more than 80 characters | It is cut to 80. An ending of up to 9 characters stays |
 | `photo.jfif`: a picture without the ending of its type | `photo.jpg` |
 | `Shot.png` beside `shot.png`: a name that is taken, in capitals or not | `Shot-2.png` |
 | `aux.log`: a name that Windows keeps for a device | `file-aux.log` |
