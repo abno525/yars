@@ -172,6 +172,32 @@ func TestPurgeWithoutTheWayBack(t *testing.T) {
 	}
 }
 
+// The engagement that the lost move began in is not the first one: the purge
+// goes back from there by the moves that are known.
+func TestPurgeWithoutTheLastWayBack(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	if err := s.CreateEngagement(Engagement{ID: "gamma", Name: "G"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	_, p := withEvidence(t, s, fd, "cap.pcap")
+	ref := moveTo(t, s, "beta", moveTo(t, s, eng, fd, "beta").Dir, "gamma")
+	if _, err := s.DB().Exec("UPDATE moves SET to_eng = '', to_fid = '', to_dir = '' WHERE from_eng = 'beta'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PurgeEvidence("gamma", ref.Dir, "cap.pcap", uDora); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []string{eng, "beta", "gamma"} {
+		if EvidenceHeld(dir, e, p) {
+			t.Errorf("%s has the bytes", e)
+		}
+	}
+	if got, want := purged(t, s), []string{eng + "/F-001/cap.pcap", "beta/F-001/cap.pcap", "gamma/F-001/cap.pcap"}; !slices.Equal(got, want) {
+		t.Errorf("the audit log %v, want %v", got, want)
+	}
+}
+
 // Bytes that another finding there points at are its evidence, and stay.
 func TestPurgeLeavesBytesInUse(t *testing.T) {
 	s, dir, fd := newFinding(t)

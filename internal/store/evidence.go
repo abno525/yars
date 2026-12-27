@@ -493,15 +493,14 @@ func (s *Store) toPurge(engID, dir, name string) (ref FindingRef, a Attachment, 
 	return ref, a, losing, err
 }
 
-// movesBefore are the moves that brought ref here, the last one first. One can
-// begin and end in the same engagement: the finding came back to it, and the
-// one between is deleted.
-func (s *Store) movesBefore(ref FindingRef) ([]db.Move, error) {
+// movesBefore are the moves that brought finding fid to eng, the last one
+// first. One can begin and end in the same engagement: the finding came back to
+// it, and the one between is deleted.
+func (s *Store) movesBefore(eng, fid string) ([]db.Move, error) {
 	if s.db == nil {
 		return nil, nil
 	}
 	var out []db.Move
-	eng, fid := ref.EngID, ref.F.Meta.ID
 	for seen := map[string]bool{}; !seen[eng+"/"+fid]; { // rows changed by hand can lead in a circle
 		seen[eng+"/"+fid] = true
 		from, err := s.db.MovesTo(eng, fid)
@@ -528,23 +527,35 @@ func (s *Store) purgeBefore(ref FindingRef, sha string, u config.User) error {
 	if i := slices.IndexFunc(as, func(a Attachment) bool { return a.Evidence && a.SHA256 == sha }); i >= 0 {
 		name = as[i].Name
 	}
-	moves, err := s.movesBefore(ref)
+	moves, err := s.movesBefore(ref.EngID, ref.F.Meta.ID)
 	if err != nil {
 		return err
 	}
 	return s.purgeLeft(moves, sha, name, u)
 }
 
-// purgeLost is purgeBefore for the moves whose end is not known: the finding
-// can have been moved on to here before the engagement between was deleted, and
-// the same bytes are the file. What a finding there points at stays.
+// purgeLost is purgeBefore for the moves whose end is not known, and for those
+// before them: the finding can have been moved on to here before the engagement
+// between was deleted, and the same bytes are the file. What a finding there
+// points at stays.
 func (s *Store) purgeLost(sha, name string, u config.User) error {
-	moves, err := s.db.MovesNowhere()
+	lost, err := s.db.MovesNowhere()
 	if err != nil {
 		return err
 	}
-	moves = slices.DeleteFunc(moves, func(m db.Move) bool { return !validPlace(m.FromEng, m.FromFid, m.FromDir) })
-	return s.purgeLeft(moves, sha, name, u)
+	for _, m := range lost {
+		if !validPlace(m.FromEng, m.FromFid, m.FromDir) {
+			continue
+		}
+		before, err := s.movesBefore(m.FromEng, m.FromFid)
+		if err != nil {
+			return err
+		}
+		if err := s.purgeLeft(append(before, m), sha, name, u); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // purgeLeft deletes the bytes sha, name for the audit log, in the engagements
