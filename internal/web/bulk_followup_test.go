@@ -107,7 +107,8 @@ func TestBulkAssignNames(t *testing.T) {
 	e := setup(t)
 	d2 := e.second(t, "bob")
 	_, b := e.bulkPost(t, "dora", url.Values{"action": {"reviewers"}, "id": {fdir, d2}, "reviewer": {"bob", "carol"}})
-	if !strings.Contains(summaryOf(b), "2 moved") {
+	// no state was changed, so nothing "moved"
+	if !strings.Contains(summaryOf(b), `<span class="mv">2 assigned</span>`) || strings.Contains(summaryOf(b), "moved") {
 		t.Fatalf("summary %s", summaryOf(b))
 	}
 	ref, _ := e.srv.Store.Finding("acme", d2)
@@ -120,11 +121,11 @@ func TestBulkAssignNames(t *testing.T) {
 	if strings.Contains(picker, `value="carol"`) || !strings.Contains(picker, `value="dora"`) {
 		t.Fatalf("carol's picker: %s", picker)
 	}
-	if _, b := e.bulkPost(t, "bob", url.Values{"action": {"reviewers"}, "id": {d2}, "reviewer": {"bob"}}); !strings.Contains(summaryOf(b), "0 moved") {
+	if _, b := e.bulkPost(t, "bob", url.Values{"action": {"reviewers"}, "id": {d2}, "reviewer": {"bob"}}); !strings.Contains(summaryOf(b), "0 assigned") {
 		t.Fatalf("bob assigned himself to his own: %s", summaryOf(b))
 	}
 	d3 := e.second(t, "alice")
-	if _, b := e.bulkPost(t, "carol", url.Values{"action": {"reviewers"}, "id": {d3}, "reviewer": {"carol"}}); !strings.Contains(summaryOf(b), "0 moved") ||
+	if _, b := e.bulkPost(t, "carol", url.Values{"action": {"reviewers"}, "id": {d3}, "reviewer": {"carol"}}); !strings.Contains(summaryOf(b), "0 assigned") ||
 		!strings.Contains(frow(b, d3), "only the author, a director or a lead can make you a reviewer") {
 		t.Fatalf("carol self-assign: %s\n%s", summaryOf(b), frow(b, d3))
 	}
