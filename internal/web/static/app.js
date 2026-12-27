@@ -516,26 +516,15 @@ function yarsCalm(el) {
   var b = el && el.tagName === 'FORM' ? el.querySelector('button:not([type=button])') : el;
   return !!b && !b.classList.contains('danger');
 }
-// yarsAsking: the dialog asks. A live refresh of a part whose buttons ask
-// (yarsAsks) waits for the answer, which may send what was pressed there: a
-// button that left the page sends nothing. One that waits (yarsWaiting, by id)
-// is asked for again after it, unless the page is left.
-var yarsAsking = false, yarsWaiting = [];
-var yarsAsks = ['workflow', 'attachments', 'chat-list'];
-function yarsWaitingAgain() {
-  yarsWaiting.splice(0).forEach(function (id) {
-    var el = document.getElementById(id);
-    if (el && !yarsLeaving) htmx.trigger(el, 'sse:resync');
-  });
-}
+// yarsAsking: the dialog asks. A live refresh of a part whose buttons ask waits
+// for the answer (yarsBusy), which may send what was pressed there: a button
+// that left the page sends nothing.
+var yarsAsking = false;
 document.addEventListener('close', function (evt) {
   if (evt.target.id !== 'confirm') return;
   yarsAsking = false;
   setTimeout(yarsWaitingAgain, 0);
 }, true); // close does not bubble
-document.addEventListener('htmx:afterRequest', function (evt) {
-  if (!yarsAsking && evt.detail.requestConfig && evt.detail.requestConfig.verb !== 'get') yarsWaitingAgain();
-});
 
 // Comment buttons and confirm buttons are wired here (no inline handlers:
 // the page's script policy allows none). A data-confirm button asks first
@@ -551,15 +540,108 @@ document.addEventListener('click', function (evt) {
   evt.preventDefault();
   yarsConfirm(c.getAttribute('data-confirm'), c.textContent.trim(), function () { c.yarsConfirmed = true; c.click(); }, false, null, yarsCalm(c));
 });
-// The findings list refreshes itself on a live event only while idle
-// (nothing ticked, no extra rows loaded): see yarsListIdle.
+
+/* ---------- live refreshes wait while a part is in use ---------- */
+
+// yarsComposing is the text box an input method writes in, from its first key to
+// the word it puts in. A search box answered meanwhile (yarsUnswapped) searches
+// again for the word.
+var yarsComposing = null, yarsUnswapped = false;
+document.addEventListener('compositionstart', function (evt) { yarsComposing = evt.target; });
+document.addEventListener('compositionend', function (evt) {
+  yarsComposing = null;
+  if (!yarsUnswapped) return;
+  yarsUnswapped = false;
+  evt.target.dispatchEvent(new Event('search', {bubbles: true}));
+});
+// yarsTyping: a text box in t has text or the focus. One in a closed panel does
+// not count: a reason after Cancel.
+function yarsTyping(t) {
+  return Array.prototype.some.call(t.querySelectorAll('input[name=text], input[name=reason], textarea'), function (i) {
+    return !i.closest('[hidden]') && (i.value !== '' || i === document.activeElement);
+  });
+}
+// yarsBoardIdle tells whether the team board may refresh itself: not while
+// something is typed or a menu is open there.
+function yarsBoardIdle(t) {
+  return !Array.prototype.some.call(t.querySelectorAll('textarea, input:not([type=hidden]), select'), function (i) {
+    // text the server sent back with an error is unsaved too (yarsChanged)
+    return i === document.activeElement || (i.value !== undefined && i.defaultValue !== undefined && yarsChanged(i));
+  }) && !t.querySelector('details[open]');
+}
+// yarsBusy tells whether a refresh of the part t would take something from under
+// the user's hands: a word an input method has not put in yet, what was typed or
+// picked there, an open panel, or a button whose request is out or which the
+// page's dialog asks about (its answer would find no place). The chat is not
+// busy with a reply typed in it, which is put back (yarsRepliesKeep), unless an
+// answer came without the reply's box (t.yarsBoxless).
+function yarsBusy(t) {
+  if (t.contains(yarsComposing)) return true;
+  switch (t.id) {
+  case 'findings': return !yarsListIdle();
+  case 'inbox-live': return !yarsInboxIdle();
+  case 'board': return !yarsBoardIdle(t) || !!t.querySelector('.htmx-request');
+  case 'attachments': return yarsAsking || !!t.querySelector('.htmx-request');
+  case 'chat-list': return yarsAsking || !!t.querySelector('.htmx-request') || (t.yarsBoxless || []).some(yarsReplyTyped);
+  case 'workflow': return yarsAsking || yarsTyping(t) || !!t.querySelector('details[open], .wfpanel:not([hidden]), .htmx-request');
+  case 'checks': return yarsTyping(t) || !!t.querySelector('details[open] .dismissrow:not([hidden]), .htmx-request');
+  }
+  return false;
+}
+// yarsWaiting are the ids of the parts whose refresh was held. Each is asked for
+// again, once, when it is not in use any more: that can be after a key, a click,
+// or when a box is left, so these look. Not while the mouse is pressed: what is
+// under it would leave the page before the click.
+var yarsWaiting = [], yarsPressed = false;
+function yarsWait(id) { if (yarsWaiting.indexOf(id) < 0) yarsWaiting.push(id); }
+function yarsWaitingAgain() {
+  if (yarsPressed || yarsLeaving) return;
+  yarsWaiting.splice(0).forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (yarsBusy(el)) yarsWait(id);
+    else htmx.trigger(el, 'sse:resync');
+  });
+}
+// after the event: what it opens, closes or sends is known then
+function yarsWaitingSoon() { if (yarsWaiting.length) setTimeout(yarsWaitingAgain, 0); }
+['focusout', 'input', 'click', 'compositionend', 'toggle'].forEach(function (n) { document.addEventListener(n, yarsWaitingSoon, true); });
+document.addEventListener('pointerdown', function (evt) { yarsPressed = evt.button === 0; }, true);
+['pointerup', 'pointercancel'].forEach(function (n) {
+  document.addEventListener(n, function () { yarsPressed = false; yarsWaitingSoon(); }, true);
+});
+document.addEventListener('htmx:afterRequest', function (evt) {
+  if (evt.detail.requestConfig && evt.detail.requestConfig.verb !== 'get') yarsWaitingAgain();
+});
+// The findings list and the Inbox's queues are not even asked for while in use.
 document.addEventListener('htmx:beforeRequest', function (evt) {
   var el = evt.detail.elt;
-  if (!el || !yarsLive(evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent)) return;
-  if (el.id === 'findings' && !yarsListIdle()) evt.preventDefault();
-  // the Inbox's queues the same: see yarsInboxIdle
-  if (el.id === 'inbox-live' && !yarsInboxIdle()) evt.preventDefault();
+  if (!el || (el.id !== 'findings' && el.id !== 'inbox-live') || !yarsLive(evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent)) return;
+  if (!yarsBusy(el)) return;
+  evt.preventDefault();
+  yarsWait(el.id);
 });
+// A part that fetched itself again is not swapped while in use. The user's own
+// requests swap (Show older, a filter, a reply), and bring what waited along;
+// but a search does not under the word an input method is writing in its box.
+document.addEventListener('htmx:beforeSwap', function (evt) {
+  var t = evt.detail.target, cfg = evt.detail.requestConfig;
+  if (!t || !t.id || !evt.detail.shouldSwap) return;
+  if (cfg.elt === t && cfg.verb === 'get') {
+    if (t.id === 'chat-list') t.yarsBoxless = yarsRepliesGone(evt.detail.serverResponse);
+    if (yarsBusy(t)) {
+      evt.detail.shouldSwap = false;
+      yarsWait(t.id);
+      return;
+    }
+  } else if (t.contains(yarsComposing) && cfg.triggeringEvent && cfg.triggeringEvent.target === yarsComposing) {
+    evt.detail.shouldSwap = false;
+    yarsUnswapped = true;
+    return;
+  }
+  yarsWaiting = yarsWaiting.filter(function (id) { return id !== t.id; });
+});
+
 // The search box of the findings list, the Search page and the team board keeps
 // what is typed in it when the part it sits in (yarsBoxes: its id, the box's)
 // is swapped: the answer echoes the search as it was sent (or a live refresh
@@ -695,35 +777,19 @@ function yarsTocTop() {
 document.addEventListener('DOMContentLoaded', yarsTocTop);
 window.addEventListener('resize', yarsTocTop);
 
-// Live refreshes must never wipe a half-typed reply or reason: skip the
-// background refresh of #chat-list or #workflow while a text box inside has
-// focus or text, the reviewer picker is open or the page's dialog asks
-// (yarsAsking). That of #attachments waits for the dialog too, and for the
-// answer to Delete: the page hears nothing of the file from a button that is
-// gone (yarsFileDeleted). Posting a reply/resolve still swaps, because that
-// request is a POST. On the chat list only a request a live event sent is held:
-// the user's own GET (Show older) swaps, and the typed replies are kept through
-// it (yarsRepliesKeep).
-document.addEventListener('htmx:beforeSwap', function (evt) {
-  var t = evt.detail.target;
-  if (!t || (yarsAsks.indexOf(t.id) < 0 && t.id !== 'checks') || evt.detail.requestConfig.verb !== 'get') return;
-  if (t.id === 'chat-list' && !yarsLive(evt.detail.requestConfig.triggeringEvent)) return;
-  var busy = Array.prototype.some.call(t.querySelectorAll('input[name=text], input[name=reason], textarea'), function (i) {
-    // a closed edit box of a chat message holds the stored text, not a typed one
-    if (i.closest('.msg-edit[hidden]')) return false;
-    return i.value !== '' || i === document.activeElement;
-  }) || (t.id === 'workflow' && !!t.querySelector('details[open], .wfpanel:not([hidden])')) ||
-    (t.id === 'checks' && !!t.querySelector('details[open] .dismissrow:not([hidden])'));
-  if (yarsAsks.indexOf(t.id) >= 0 && (yarsAsking || t.id === 'attachments' && t.querySelector('.htmx-request'))) {
-    busy = true;
-    if (yarsWaiting.indexOf(t.id) < 0) yarsWaiting.push(t.id);
-  }
-  if (busy) evt.detail.shouldSwap = false;
-});
-
+// yarsReplyTyped: the reply or edit box i of the chat has something unsaved in
+// it. A closed edit box holds the stored text.
+function yarsReplyTyped(i) { return !i.closest('[hidden]') && yarsChanged(i); }
+// yarsRepliesGone are the boxes with something typed that the list html lacks.
+function yarsRepliesGone(html) {
+  return Array.prototype.filter.call(document.querySelectorAll('#chat-list textarea[name=text]'), function (i) {
+    return yarsReplyTyped(i) && html.indexOf(' id="' + i.id + '"') < 0;
+  });
+}
 // Half-typed replies are kept through every swap of the chat list or of the
-// whole chat: a reply sent in another thread, Resolve, Reopen, Hide, Show, a
-// new message and Show older all answer with every reply box drawn empty.
+// whole chat: a live refresh, a reply sent in another thread, Resolve, Reopen,
+// Hide, Show, a new message and Show older all answer with every reply box drawn
+// empty.
 // Before the swap each reply box with text is noted by its id
 // (reply-<thread id>, the same in every answer), with the focused one and
 // its selection; right after the swap the text goes back into the box of the
@@ -731,15 +797,17 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
 // new box). Kept for the length of one swap, nowhere else. The box whose own
 // reply was just sent and taken (2xx) is left out, so it comes back empty; a
 // refused reply's text comes back from the server. A box that is gone (its
-// thread was resolved) takes its text with it.
+// thread was resolved) takes its text with it: a live refresh waits for that
+// (yarsRepliesGone), the answer to the user's own request does not.
 var yarsReplies = null;
 function yarsRepliesKeep(evt) {
   yarsReplies = null;
   var t = evt.detail.target;
   if (!t || (t.id !== 'chat-list' && t.id !== 'chat')) return;
   var x = evt.detail.xhr, cfg = evt.detail.requestConfig, form = cfg && cfg.elt;
-  var sent = form && form.querySelector && x && x.status >= 200 && x.status < 300 ? form.querySelector('[name=text]') : null;
-  var kept = {texts: {}, edits: {}, focus: null};
+  // (a live refresh sends no reply: its element is the list, with every box in it)
+  var sent = form && form !== t && form.querySelector && x && x.status >= 200 && x.status < 300 ? form.querySelector('[name=text]') : null;
+  var kept = {texts: {}, edits: {}, focus: null, at: []};
   Array.prototype.forEach.call(document.querySelectorAll('#chat-list textarea[name=text][id^="reply-"]'), function (i) {
     if (i === sent) return;
     if (i.value !== '') kept.texts[i.id] = i.value;
@@ -752,6 +820,13 @@ function yarsRepliesKeep(evt) {
     kept.edits[i.id] = i.value;
     if (i === document.activeElement) kept.focus = {id: i.id, start: i.selectionStart, end: i.selectionEnd};
   });
+  // the new list would start at its top: after a live refresh the box typed in,
+  // or the first thread in view, stands where it stood
+  if (form === t && (kept.focus || t.scrollTop > 0)) {
+    var top = t.getBoundingClientRect().top;
+    var seen = Array.prototype.find.call(t.querySelectorAll('.thread'), function (x) { return x.getBoundingClientRect().bottom > top; });
+    kept.at = [kept.focus && document.activeElement, seen].filter(Boolean).map(function (x) { return {id: x.id, top: x.getBoundingClientRect().top}; });
+  }
   yarsReplies = kept;
 }
 function yarsRepliesBack() {
@@ -769,6 +844,8 @@ function yarsRepliesBack() {
     i.value = was.edits[id];
     i.form.hidden = false;
   });
+  var at = was.at.find(function (x) { return document.getElementById(x.id); });
+  if (at) document.getElementById('chat-list').scrollTop += document.getElementById(at.id).getBoundingClientRect().top - at.top;
   var f = was.focus && document.getElementById(was.focus.id);
   if (!f) return;
   if (document.activeElement !== f) f.focus({preventScroll: true});
@@ -853,17 +930,6 @@ document.addEventListener('htmx:afterSwap', function (evt) {
   if ((evt.detail.target && evt.detail.target.id === 'checks') || (evt.target && evt.target.id === 'checks')) yarsChecksApply();
 });
 
-// Team board: a live refresh (sse:…) waits while something is being typed
-// or a menu is open there; the user's own clicks always swap.
-document.addEventListener('htmx:beforeSwap', function (evt) {
-  var t = evt.detail.target;
-  if (!t || t.id !== 'board' || !yarsLive(evt.detail.requestConfig && evt.detail.requestConfig.triggeringEvent)) return;
-  var busy = Array.prototype.some.call(t.querySelectorAll('textarea, input:not([type=hidden]), select'), function (i) {
-    // text the server sent back with an error is unsaved too (yarsChanged)
-    return i === document.activeElement || (i.value !== undefined && i.defaultValue !== undefined && yarsChanged(i));
-  }) || !!t.querySelector('details[open]');
-  if (busy) evt.detail.shouldSwap = false;
-});
 // Team board: Back (or Forward) while a reply or new lead is typed asks
 // first. htmx restores the board in its popstate handler with no event
 // before it to cancel, so that handler is wrapped once htmx set it (htmx's

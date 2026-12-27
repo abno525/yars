@@ -122,11 +122,10 @@ func TestTheRefreshWaitsForTheDialog(t *testing.T) {
 	app := script(t, "app.js")
 	wantAll(t, "app.js", app,
 		"  yarsAsking = true;\n  d.querySelector('[data-confirm-text]').textContent = text;",
-		"var yarsAsks = ['workflow', 'attachments', 'chat-list'];",
-		"  if (yarsAsks.indexOf(t.id) >= 0 && (yarsAsking || t.id === 'attachments' && t.querySelector('.htmx-request'))) {\n    busy = true;\n    if (yarsWaiting.indexOf(t.id) < 0) yarsWaiting.push(t.id);\n  }\n  if (busy) evt.detail.shouldSwap = false;",
+		"  case 'attachments': return yarsAsking || ", "  case 'chat-list': return yarsAsking || ", "  case 'workflow': return yarsAsking || ",
 		"  if (evt.target.id !== 'confirm') return;\n  yarsAsking = false;\n  setTimeout(yarsWaitingAgain, 0);",
-		"    if (el && !yarsLeaving) htmx.trigger(el, 'sse:resync');",
-		"  if (!yarsAsking && evt.detail.requestConfig && evt.detail.requestConfig.verb !== 'get') yarsWaitingAgain();",
+		"  if (yarsPressed || yarsLeaving) return;",
+		"  if (evt.detail.requestConfig && evt.detail.requestConfig.verb !== 'get') yarsWaitingAgain();",
 		"  if (evt.target.closest('dialog')) return;\n  var inPop = evt.target.closest('details.pop');")
 	e := setup(t)
 	b := e.do(t, "alice", "GET", fpath, nil, nil).Body.String()

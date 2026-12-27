@@ -209,7 +209,7 @@ func TestInboxLiveScript(t *testing.T) {
 			t.Errorf("yarsInboxIdle lacks %q:\n%s", want, idle)
 		}
 	}
-	if !strings.Contains(js, "if (el.id === 'inbox-live' && !yarsInboxIdle()) evt.preventDefault();") {
-		t.Error("a live request of the Inbox is not held while it is in use")
-	}
+	// a live request of the Inbox is held while it is in use
+	wantAll(t, "yarsBusy", jsFunc(t, js, "function yarsBusy(t) {", "\n}\n"), "case 'inbox-live': return !yarsInboxIdle();")
+	inOrder(t, "the hold", jsFunc(t, js, "// The findings list and the Inbox's queues are not even asked for while in use.", "\n});"), "el.id !== 'inbox-live'", "if (!yarsBusy(el)) return;", "evt.preventDefault();")
 }

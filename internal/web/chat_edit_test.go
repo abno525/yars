@@ -281,13 +281,7 @@ func TestChatReplyTextareaAndEditScript(t *testing.T) {
 		}
 	}
 	// a closed edit box holds the stored text: it must not hold a live refresh
-	i := strings.Index(js, "// Live refreshes must never wipe a half-typed reply or reason")
-	if i < 0 {
-		t.Fatal("no hold-off for live refreshes")
-	}
-	if hold := js[i : i+strings.Index(js[i:], "\n});")]; !strings.Contains(hold, "i.closest('.msg-edit[hidden]')") {
-		t.Errorf("the hold-off counts closed edit boxes:\n%s", hold)
-	}
+	wantAll(t, "app.js", js, "function yarsReplyTyped(i) { return !i.closest('[hidden]') && yarsChanged(i); }")
 	keys := e.do(t, "alice", "GET", "/static/keys.js", nil, nil).Body.String()
 	if strings.Contains(keys, "querySelector('input[name=text]')") || strings.Count(keys, "querySelector('.reply-form [name=text]')") != 2 {
 		t.Error("keys.js does not find the reply box of a picked comment")
