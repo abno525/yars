@@ -271,7 +271,11 @@ const (
 	stateWait  = 200 * time.Millisecond
 )
 
-var errMoved = errors.New("a finding was moved while the backup was taken; take the backup again")
+// ErrMeanwhile is in each error of Write about a change that came while the
+// backup was taken: nothing is wrong with the data folder.
+var ErrMeanwhile = errors.New("take the backup again")
+
+var errMoved = fmt.Errorf("a finding was moved while the backup was taken; %w", ErrMeanwhile)
 
 // readState reads the commit of each repository and takes the snapshot, in a
 // file in tmp. A finding that moves between two engagements meanwhile would be
@@ -370,7 +374,7 @@ func readHeads(dataDir string) (state, error) {
 }
 
 func errDeleted(id string) error {
-	return fmt.Errorf("engagements/%s: deleted while the backup was taken; take the backup again", id)
+	return fmt.Errorf("engagements/%s: deleted while the backup was taken; %w", id, ErrMeanwhile)
 }
 
 // deletedIn are the deleted engagements the copy of the database at snap has
@@ -407,7 +411,7 @@ func stillHolds(dir, commit, name string) error {
 		return nil
 	}
 	if !(&gitrepo.Repo{Dir: dir}).InHistory(commit) {
-		return fmt.Errorf("%s: its history changed while the backup was taken (commit %.7s is no longer in it); take the backup again", name, commit)
+		return fmt.Errorf("%s: its history changed while the backup was taken (commit %.7s is no longer in it); %w", name, commit, ErrMeanwhile)
 	}
 	return nil
 }

@@ -147,8 +147,9 @@ func newPart(file string) (*os.File, error) {
 // takeBackup writes a plain backup of dataDir to file, which must not exist,
 // and checks it, both with their working copies in work. One that does not
 // verify is taken again. It returns the ZIP's size and what it holds; after an
-// error there is no file. A writing server fails the tries in different ways,
-// so one reason for all of them is a fault that stays, and the error says it.
+// error there is no file. A writing server fails the tries in different ways
+// or with backup.ErrMeanwhile: any other reason that all of them have is a
+// fault that stays, and the error says it.
 func takeBackup(file, dataDir, work string, d *db.DB, withKey bool) (int64, backup.Report, error) {
 	var last error
 	same := true // as far as it was tried
@@ -174,7 +175,7 @@ func takeBackup(file, dataDir, work string, d *db.DB, withKey bool) (int64, back
 		if errors.Is(err, syscall.ENOSPC) || db.DiskFull(err) {
 			return 0, rep, err // no server's write: a next try fills the disk again
 		}
-		same = same && (try == 0 || reason(err) == reason(last))
+		same = same && !errors.Is(err, backup.ErrMeanwhile) && (try == 0 || reason(err) == reason(last))
 		last = err
 	}
 	if same {

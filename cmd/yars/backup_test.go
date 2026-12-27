@@ -165,6 +165,21 @@ func TestBackupSaysOneReason(t *testing.T) {
 	}
 }
 
+// A change of the server that comes between is no fault of the data folder,
+// also when it is of the same kind in every try: one finding after the other is
+// moved.
+func TestBackupBesideManyMoves(t *testing.T) {
+	dir := dataWithFinding(t)
+	defer func(f func(io.Writer, string, *db.DB, backup.Locker, backup.Options) (int64, error)) { writeZip = f }(writeZip)
+	writeZip = func(io.Writer, string, *db.DB, backup.Locker, backup.Options) (int64, error) {
+		return 0, fmt.Errorf("a finding was moved while the backup was taken; %w", backup.ErrMeanwhile)
+	}
+	err := cmdBackup([]string{"--data", dir, "--out", filepath.Join(t.TempDir(), "b.zip")}, &bytes.Buffer{})
+	if err == nil || err.Error() != "could not take a consistent backup while the server is writing; try again (last try: a finding was moved while the backup was taken; take the backup again)" {
+		t.Errorf("err %v", err)
+	}
+}
+
 // Files of a finding have the names their uploads had: also with HEAD, objects
 // and refs among them the backup is taken, checked and restored.
 func TestBackupTakesAnyAttachmentName(t *testing.T) {
