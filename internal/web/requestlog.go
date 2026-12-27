@@ -176,10 +176,11 @@ func signedIn(private *http.ServeMux, next http.Handler) http.Handler {
 	})
 }
 
-// internalError answers 500 with the request's ID under the words, so a
+func internalError(w http.ResponseWriter) { serverError(w, "internal error") }
+
+// serverError answers 500 with the request's ID under the words, so a
 // report names the log lines of the request ("Request 4f2a9c1b").
-func internalError(w http.ResponseWriter) {
-	text := "internal error"
+func serverError(w http.ResponseWriter, text string) {
 	if id := w.Header().Get(logs.HeaderID); id != "" {
 		text += "\nRequest " + id
 	}

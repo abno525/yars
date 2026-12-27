@@ -362,31 +362,67 @@ func (s *Store) retestsOf(engID string) ([]Engagement, error) {
 
 // copyIn is retest e's copy of finding fid: the finding with that ID whose
 // retest link names the engagement e was made from. ok is false when there
-// is none (deleted since, say).
-func (s *Store) copyIn(e Engagement, fid string) (ref FindingRef, ok bool) {
-	ref, err := s.Finding(e.ID, fid)
+// is none (deleted since, say). An error is one that cannot be read (logged).
+func (s *Store) copyIn(e Engagement, fid string) (ref FindingRef, ok bool, err error) {
+	ref, err = s.Finding(e.ID, fid)
+	if errors.Is(err, ErrNotFound) {
+		return FindingRef{}, false, nil
+	}
 	if err != nil {
-		if !errors.Is(err, ErrNotFound) {
-			s.Log().Error("retest copy not read", "eng", e.ID, "finding", fid, "err", err)
-		}
-		return FindingRef{}, false
+		s.Log().Error("retest copy not read", "eng", e.ID, "finding", fid, "err", err)
+		return FindingRef{}, false, err
 	}
 	rt := ref.F.Meta.Retest
-	return ref, ref.F.Meta.ID == fid && rt != nil && strings.HasPrefix(rt.Source, e.Source+"/")
+	return ref, ref.F.Meta.ID == fid && rt != nil && strings.HasPrefix(rt.Source, e.Source+"/"), nil
 }
 
 // retestCopies lists the copies of finding fid of engID in the retests
 // made from engID and in the retests of those, nearest first (copyIn). A
-// retest whose copy is gone is passed over, not its own retests.
-func (s *Store) retestCopies(engID, fid string) ([]FindingRef, error) {
+// retest whose copy is gone is passed over, not its own retests. unread are
+// the retests that may have one that cannot be read.
+func (s *Store) retestCopies(engID, fid string) (copies []FindingRef, unread []string, err error) {
 	rts, err := s.retestsOf(engID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range rts {
+		ref, ok, err := s.copyIn(e, fid)
+		if err != nil {
+			unread = append(unread, e.ID)
+		} else if ok {
+			copies = append(copies, ref)
+		}
+	}
+	broken, err := s.brokenRetests(engID, rts, fid)
+	return copies, append(unread, broken...), err
+}
+
+// brokenRetests are the engagements whose engagement.yaml does not read, so no
+// list has them, and whose finding fid the database links to engID or one of
+// its retests rts.
+func (s *Store) brokenRetests(engID string, rts []Engagement, fid string) ([]string, error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	sources := map[string]bool{engID: true}
+	for _, e := range rts {
+		sources[e.ID] = true
+	}
+	ids, err := s.EngagementIDs()
 	if err != nil {
 		return nil, err
 	}
-	var out []FindingRef
-	for _, e := range rts {
-		if ref, ok := s.copyIn(e, fid); ok {
-			out = append(out, ref)
+	var out []string
+	for _, id := range ids {
+		if _, err := s.Engagement(id); err == nil || errors.Is(err, ErrNotFound) {
+			continue
+		}
+		st, err := s.db.State(id, fid)
+		if err != nil {
+			return nil, err
+		}
+		if src, _, _ := strings.Cut(st.RetestSource, "/"); sources[src] {
+			out = append(out, id)
 		}
 	}
 	return out, nil

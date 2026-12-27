@@ -64,6 +64,140 @@ func TestPurgeFollowsMove(t *testing.T) {
 	}
 }
 
+// goes archives and deletes engagement e as dora.
+func goes(t *testing.T, s *Store, e string) {
+	t.Helper()
+	if err := s.Archive(e, uDora); err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.EngMeta(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteEngagement(e, m.ArchivedAt, as(uDora)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An engagement the finding only passed through is deleted: a purge reaches
+// those it was in before all the same, and its old address leads to it.
+func TestPurgeFollowsMoveThroughDeleted(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		way  []string // after eng
+	}{
+		{"on", []string{"beta", "gamma"}},
+		{"back", []string{"gamma", "beta", "gamma"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, dir, fd := newFinding(t)
+			beside(t, s)
+			if err := s.CreateEngagement(Engagement{ID: "gamma", Name: "G"}, alice); err != nil {
+				t.Fatal(err)
+			}
+			_, p := withEvidence(t, s, fd, "cap.pcap")
+			from, ref := eng, load(t, s, fd)
+			for _, to := range c.way {
+				ref = moveTo(t, s, from, ref.Dir, to)
+				from = to
+			}
+			goes(t, s, "beta")
+			if to, ok := s.MovedTo(uDora, eng, fd); !ok || to.EngID != "gamma" || to.Dir != ref.Dir {
+				t.Errorf("the old address leads to %s/%s (%v)", to.EngID, to.Dir, ok)
+			}
+			if err := s.PurgeEvidence("gamma", ref.Dir, "cap.pcap", uDora); err != nil {
+				t.Fatal(err)
+			}
+			if EvidenceHeld(dir, "gamma", p) || EvidenceHeld(dir, eng, p) {
+				t.Errorf("left in gamma %v, in %s %v", EvidenceHeld(dir, "gamma", p), eng, EvidenceHeld(dir, eng, p))
+			}
+			if got, want := purged(t, s), []string{eng + "/F-001/cap.pcap", "gamma/" + ref.F.Meta.ID + "/cap.pcap"}; !slices.Equal(got, want) {
+				t.Errorf("the audit log %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+// However often a finding was moved, a purge reaches the first engagement.
+func TestPurgeFollowsManyMoves(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	if err := s.CreateEngagement(Engagement{ID: "gamma", Name: "G"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	_, p := withEvidence(t, s, fd, "cap.pcap")
+	ref := moveTo(t, s, eng, fd, "beta")
+	for range 6 {
+		ref = moveTo(t, s, "beta", ref.Dir, "gamma")
+		ref = moveTo(t, s, "gamma", ref.Dir, "beta")
+	}
+	if err := s.PurgeEvidence("beta", ref.Dir, "cap.pcap", uDora); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []string{eng, "beta", "gamma"} {
+		if EvidenceHeld(dir, e, p) {
+			t.Errorf("%s has the bytes", e)
+		}
+	}
+}
+
+// Where the way back is lost (the row of a move leads nowhere), a purge goes
+// by the bytes: it takes those that no finding there points at.
+func TestPurgeWithoutTheWayBack(t *testing.T) {
+	for _, used := range []bool{false, true} {
+		s, dir, fd := newFinding(t)
+		beside(t, s)
+		data, p := withEvidence(t, s, fd, "cap.pcap")
+		if used {
+			other, err := s.CreateFinding(eng, "XSS", alice)
+			if err != nil {
+				t.Fatal(err)
+			}
+			addFile(t, s, other.Dir, "same.pcap", data, m17Pen)
+		}
+		ref := moveTo(t, s, eng, fd, "beta")
+		if _, err := s.DB().Exec("UPDATE moves SET to_eng = '', to_fid = '', to_dir = ''"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.PurgeEvidence("beta", ref.Dir, "cap.pcap", uDora); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{eng + "/F-001/cap.pcap", "beta/F-001/cap.pcap"}
+		if used {
+			want = want[1:]
+		}
+		if EvidenceHeld(dir, "beta", p) || EvidenceHeld(dir, eng, p) != used || !slices.Equal(purged(t, s), want) {
+			t.Errorf("pointed at there %v: left in beta %v, in %s %v; the audit log %v", used, EvidenceHeld(dir, "beta", p), eng, EvidenceHeld(dir, eng, p), purged(t, s))
+		}
+	}
+}
+
+// The engagement that the lost move began in is not the first one: the purge
+// goes back from there by the moves that are known.
+func TestPurgeWithoutTheLastWayBack(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	if err := s.CreateEngagement(Engagement{ID: "gamma", Name: "G"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	_, p := withEvidence(t, s, fd, "cap.pcap")
+	ref := moveTo(t, s, "beta", moveTo(t, s, eng, fd, "beta").Dir, "gamma")
+	if _, err := s.DB().Exec("UPDATE moves SET to_eng = '', to_fid = '', to_dir = '' WHERE from_eng = 'beta'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PurgeEvidence("gamma", ref.Dir, "cap.pcap", uDora); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []string{eng, "beta", "gamma"} {
+		if EvidenceHeld(dir, e, p) {
+			t.Errorf("%s has the bytes", e)
+		}
+	}
+	if got, want := purged(t, s), []string{eng + "/F-001/cap.pcap", "beta/F-001/cap.pcap", "gamma/F-001/cap.pcap"}; !slices.Equal(got, want) {
+		t.Errorf("the audit log %v, want %v", got, want)
+	}
+}
+
 // Bytes that another finding there points at are its evidence, and stay.
 func TestPurgeLeavesBytesInUse(t *testing.T) {
 	s, dir, fd := newFinding(t)
@@ -113,12 +247,23 @@ func TestPurgeFollowsTheOthers(t *testing.T) {
 }
 
 // When the old copy cannot be removed, the file stays here too, and with it its
-// Purge: the next one ends it. Neither the error nor the log names the file.
+// Purge: the next one ends it. Neither the error nor the log names the file. So
+// it is where the way back is lost.
 func TestPurgeFollowsMoveAgain(t *testing.T) {
+	t.Run("by the move", func(t *testing.T) { purgeAgain(t, false) })
+	t.Run("by the bytes", func(t *testing.T) { purgeAgain(t, true) })
+}
+
+func purgeAgain(t *testing.T, lost bool) {
 	s, dir, fd := newFinding(t)
 	beside(t, s)
 	data, p := withEvidence(t, s, fd, "zqname7f3kq.pcap")
 	ref := moveTo(t, s, eng, fd, "beta")
+	if lost {
+		if _, err := s.DB().Exec("UPDATE moves SET to_eng = '', to_fid = '', to_dir = ''"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// a folder in the bytes' place stands for what the system does not remove
 	old := filepath.Join(dir, ".yars", "evidence", eng, p.SHA256)
 	if err := errors.Join(os.Remove(old), os.MkdirAll(filepath.Join(old, "x"), 0o700)); err != nil {

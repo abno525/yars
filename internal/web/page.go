@@ -164,7 +164,10 @@ func (s *Server) execAll(w http.ResponseWriter, status int, name string, all ...
 	buf.WriteTo(w)
 }
 
-func (s *Server) fail(w http.ResponseWriter, err error) {
+func (s *Server) fail(w http.ResponseWriter, err error) { s.failAs(w, err, "internal error") }
+
+// failAs is fail with the words for a failure of the server itself.
+func (s *Server) failAs(w http.ResponseWriter, err error, words string) {
 	var d *workflow.Denied
 	if errors.As(err, &d) {
 		http.Error(w, d.Reason, http.StatusForbidden)
@@ -185,7 +188,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	// the request's ID is on the response already (logRequests): the line
 	// and the page name the same request
 	s.log().Error("request failed", "req", w.Header().Get(logs.HeaderID), "err", err)
-	internalError(w)
+	serverError(w, words)
 }
 
 // base builds the common page data; eng may be "" for pages outside an engagement.

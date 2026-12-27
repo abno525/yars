@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -96,15 +97,39 @@ func (s *Store) purgeFile(engID, p, fid, name string, versions func(string) bool
 			old = append(old, b)
 		}
 	}
+	// the mark and the audit row are one write: without its mark a file has no
+	// Purge, and nobody could press it again for a row that is missing
+	record := func(done bool, detail string) error {
+		return s.db.Tx(func(tx *db.Tx) error {
+			if done {
+				if err := tx.MarkPurged(engID, fid, name, nil); err != nil {
+					return err
+				}
+			}
+			if detail == "" {
+				return nil
+			}
+			return tx.Audit(u.Username, "attachment.purge", engID+"/"+strings.TrimSuffix(fid, "/")+"/"+name, detail)
+		})
+	}
 	if len(old) == 0 {
 		// nothing earlier in history (or purged before, and that purge did
 		// not finish): its cleanup runs again while an original it removed
 		// is still on disk; then the mark goes, and the main repo's pointer
 		// follows
-		if err := s.finishCleanup(r, engID); err != nil {
+		purged, err := s.finishCleanup(r, engID)
+		if err != nil {
 			return fmt.Errorf("%w: %w", ErrPurgeIncomplete, err)
 		}
-		if err := errors.Join(s.db.MarkPurged(engID, fid, name, nil), s.SyncPointers()); err != nil {
+		marked, err := s.db.Unpurged(engID, fid)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrPurgeIncomplete, err)
+		}
+		detail := ""
+		if marked[name] && purged[name] { // a purge of this name did not come to its end
+			detail = "finished, no earlier version left"
+		}
+		if err := errors.Join(record(true, detail), s.SyncPointers()); err != nil {
 			return fmt.Errorf("%w: %w", ErrPurgeIncomplete, err)
 		}
 		changed()
@@ -138,19 +163,17 @@ func (s *Store) purgeFile(engID, p, fid, name string, versions func(string) bool
 	// rewritten (and perhaps not cleaned up): record it all; the mark goes
 	// once the originals are off the disk too (Purge again runs gc)
 	s.Invalidate(engID)
-	errs := []error{err}
-	if err == nil {
-		errs = append(errs, s.db.MarkPurged(engID, fid, name, nil))
-	}
-	count := fmt.Sprintf("%d earlier versions", len(old))
+	detail := fmt.Sprintf("%d earlier versions", len(old))
 	if len(old) == 1 {
-		count = "1 earlier version"
+		detail = "1 earlier version"
 	}
-	errs = append(errs, s.db.Audit(u.Username, "attachment.purge", engID+"/"+strings.TrimSuffix(fid, "/")+"/"+name, count))
+	if err != nil {
+		detail += ", not finished"
+	}
 	// the main repo's pointer follows the new history (engagement, then main)
-	errs = append(errs, s.SyncPointers())
+	err = errors.Join(err, record(err == nil, detail), s.SyncPointers())
 	changed()
-	if err := errors.Join(errs...); err != nil {
+	if err != nil {
 		return fmt.Errorf("%w: %w", ErrPurgeIncomplete, err)
 	}
 	return nil
@@ -230,7 +253,7 @@ func (s *Store) RetestHolders(engID, dir, name string) (held []FindingRef, unrea
 	}
 	for _, e := range rts {
 		h, cp := FindingRef{EngID: e.ID}, ""
-		if c, ok := s.copyIn(e, fid); ok {
+		if c, ok, _ := s.copyIn(e, fid); ok { // unread: its history is looked at all the same
 			h, cp = c, "findings/"+c.Dir+"/attachments/"+name
 		}
 		cr, err := s.EngRepo(e.ID)
@@ -247,21 +270,25 @@ func (s *Store) RetestHolders(engID, dir, name string) (held []FindingRef, unrea
 			held = append(held, h)
 		}
 	}
-	return held, unread, nil
+	broken, err := s.brokenRetests(engID, rts, fid)
+	return held, append(unread, broken...), err
 }
 
 // finishCleanup completes an earlier purge of the engagement that stopped
 // after its rewrite (the server stopped, gc failed): the backup refs and
 // reflogs go, and gc runs while a purged blob the current files do not
-// hold is still on disk (whatever file it was purged for).
-func (s *Store) finishCleanup(r *gitrepo.Repo, engID string) error {
+// hold is still on disk (whatever file it was purged for). names are the files
+// a purge there took a blob of.
+func (s *Store) finishCleanup(r *gitrepo.Repo, engID string) (names map[string]bool, err error) {
 	purged, err := s.db.PurgedBlobs(engID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	names = map[string]bool{}
 	ids := make([]string, 0, len(purged))
-	for b := range purged {
+	for b, name := range purged {
+		names[name] = true
 		ids = append(ids, b)
 	}
-	return r.FinishDrop(ids)
+	return names, r.FinishDrop(ids)
 }

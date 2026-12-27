@@ -260,7 +260,7 @@ func (s *Store) addEvidence(engID, dir, name string, r io.Reader, who func() (Ac
 	}
 	fresh := false // this upload put the bytes in place
 	folder, safe := "", SafeName(name)
-	_, err = s.changeFilesThen(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
+	_, err = s.changeFilesUndo(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		ad := attachDir(engID, ref.Dir)
 		folder = ref.Dir
 		if safe, err = s.freeAttachment(ad, safe); err != nil {
@@ -273,7 +273,7 @@ func (s *Store) addEvidence(engID, dir, name string, r io.Reader, who func() (Ac
 			fresh = true
 		}
 		return map[string][]byte{path.Join(ad, safe): p.Bytes()}, "attach " + safe, nil
-	}, nil, func() {
+	}, func() {
 		if fresh {
 			s.dropNewBytes(engID, folder, safe, p.SHA256)
 		}
@@ -443,8 +443,8 @@ var ErrOldCopy = errors.New("the evidence is not purged: a copy of it is left in
 // already are no error.
 //
 // The bytes that a move left in the engagements these findings were in before
-// go first (purgeBefore), each under that engagement's lock: when one of them
-// fails, the file is still here, and so is its Purge (ErrOldCopy).
+// go first (purgeBefore, purgeLost), each under that engagement's lock: when
+// one of them fails, the file is still here, and so is its Purge (ErrOldCopy).
 func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(s.In(u, engID), "director") {
 		return &workflow.Denied{Reason: "only a director or a lead can purge a file"}
@@ -456,16 +456,22 @@ func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 		return ErrNotFound
 	}
 	unlock := s.LockEngagement(engID)
-	_, a, losing, err := s.toPurge(engID, dir, name)
+	ref, a, losing, err := s.toPurge(engID, dir, name)
 	unlock()
 	if err != nil {
 		return err
 	}
+	left := func(dir string, err error) error {
+		s.Log().Error("evidence is not purged where the finding was before", "eng", engID, "finding", LogID(dir), "err", pathless(err))
+		return ErrOldCopy
+	}
 	for _, l := range losing {
 		if err := s.purgeBefore(l, a.SHA256, u); err != nil {
-			s.Log().Error("evidence is not purged where the finding was before", "eng", engID, "finding", LogID(l.Dir), "err", pathless(err))
-			return ErrOldCopy
+			return left(l.Dir, err)
 		}
+	}
+	if err := s.purgeLost(a.SHA256, name, u); err != nil {
+		return left(ref.Dir, err)
 	}
 	return s.purgeHere(engID, dir, name, u)
 }
@@ -487,22 +493,21 @@ func (s *Store) toPurge(engID, dir, name string) (ref FindingRef, a Attachment, 
 	return ref, a, losing, err
 }
 
-// maxMovesBack is how many moves movesBefore follows.
-const maxMovesBack = 10
-
-// movesBefore are the moves that brought ref here, the last one first.
-func (s *Store) movesBefore(ref FindingRef) ([]db.Move, error) {
+// movesBefore are the moves that brought finding fid to eng, the last one
+// first. One can begin and end in the same engagement: the finding came back to
+// it, and the one between is deleted.
+func (s *Store) movesBefore(eng, fid string) ([]db.Move, error) {
 	if s.db == nil {
 		return nil, nil
 	}
 	var out []db.Move
-	eng, fid := ref.EngID, ref.F.Meta.ID
-	for range maxMovesBack {
+	for seen := map[string]bool{}; !seen[eng+"/"+fid]; { // rows changed by hand can lead in a circle
+		seen[eng+"/"+fid] = true
 		from, err := s.db.MovesTo(eng, fid)
 		if err != nil {
 			return nil, err
 		}
-		if len(from) == 0 || !validMove(from[0]) { // a row changed by hand leads nowhere
+		if len(from) == 0 || !validPlace(from[0].FromEng, from[0].FromFid, from[0].FromDir) { // or nowhere
 			break
 		}
 		out = append(out, from[0])
@@ -512,9 +517,7 @@ func (s *Store) movesBefore(ref FindingRef) ([]db.Move, error) {
 }
 
 // purgeBefore deletes the bytes sha in each engagement that ref was in before
-// it was moved, unless another finding there points at them: those are its
-// evidence, with a Purge of their own. An archived one is no exception, for no
-// finding of it changes.
+// it was moved (purgeLeft).
 func (s *Store) purgeBefore(ref FindingRef, sha string, u config.User) error {
 	as, err := s.attachments(ref.EngID, ref.Dir, "")
 	if err != nil {
@@ -524,10 +527,42 @@ func (s *Store) purgeBefore(ref FindingRef, sha string, u config.User) error {
 	if i := slices.IndexFunc(as, func(a Attachment) bool { return a.Evidence && a.SHA256 == sha }); i >= 0 {
 		name = as[i].Name
 	}
-	moves, err := s.movesBefore(ref)
+	moves, err := s.movesBefore(ref.EngID, ref.F.Meta.ID)
 	if err != nil {
 		return err
 	}
+	return s.purgeLeft(moves, sha, name, u)
+}
+
+// purgeLost is purgeBefore for the moves whose end is not known, and for those
+// before them: the finding can have been moved on to here before the engagement
+// between was deleted, and the same bytes are the file. What a finding there
+// points at stays.
+func (s *Store) purgeLost(sha, name string, u config.User) error {
+	lost, err := s.db.MovesNowhere()
+	if err != nil {
+		return err
+	}
+	for _, m := range lost {
+		if !validPlace(m.FromEng, m.FromFid, m.FromDir) {
+			continue
+		}
+		before, err := s.movesBefore(m.FromEng, m.FromFid)
+		if err != nil {
+			return err
+		}
+		if err := s.purgeLeft(append(before, m), sha, name, u); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// purgeLeft deletes the bytes sha, name for the audit log, in the engagements
+// that moves began in, unless another finding there points at them: those are
+// its evidence, with a Purge of their own. An archived one is no exception, for
+// no finding of it changes.
+func (s *Store) purgeLeft(moves []db.Move, sha, name string, u config.User) error {
 	for _, m := range moves {
 		eng, fid := m.FromEng, m.FromFid
 		leaving := "" // the old copy of a move that is not finished points at them still

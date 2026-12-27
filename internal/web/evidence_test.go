@@ -93,7 +93,12 @@ func uploadForm(t *testing.T, note, name string, data []byte) ([]byte, string) {
 
 // uploadReq is user's upload of an already made body.
 func (e *env) uploadReq(user, ct string, body io.Reader) *http.Request {
-	req := httptest.NewRequest("POST", fpath+"/attachments", body)
+	return e.uploadTo(user, fpath+"/attachments", ct, body)
+}
+
+// uploadTo is uploadReq to another address.
+func (e *env) uploadTo(user, path, ct string, body io.Reader) *http.Request {
+	req := httptest.NewRequest("POST", path, body)
 	req.Header.Set("Content-Type", ct)
 	req.Header.Set("HX-Request", "true")
 	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks[user]})
@@ -105,13 +110,19 @@ func (e *env) uploadReq(user, ct string, body io.Reader) *http.Request {
 // is the test's own: far past what any machine needs.
 func (e *env) dialUpload(t *testing.T, srv *httptest.Server, ct string, n int, first []byte) net.Conn {
 	t.Helper()
+	return e.dialTo(t, srv, fpath+"/attachments", ct, n, first)
+}
+
+// dialTo is dialUpload to another address.
+func (e *env) dialTo(t *testing.T, srv *httptest.Server, path, ct string, n int, first []byte) net.Conn {
+	t.Helper()
 	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
 	conn.SetDeadline(time.Now().Add(60 * time.Second))
-	head := fmt.Appendf(nil, "POST %s/attachments HTTP/1.1\r\nHost: yars\r\nCookie: %s=%s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n", fpath, auth.CookieName, e.toks["alice"], ct, n)
+	head := fmt.Appendf(nil, "POST %s HTTP/1.1\r\nHost: yars\r\nCookie: %s=%s\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n", path, auth.CookieName, e.toks["alice"], ct, n)
 	if _, err := conn.Write(append(head, first...)); err != nil {
 		t.Fatal(err)
 	}
@@ -290,10 +301,10 @@ func TestUploadRefusalIsRead(t *testing.T) {
 	}
 	srv.Start()
 	t.Cleanup(srv.Close)
-	send := func(what string, data []byte, code int, words string) {
+	send := func(what, path string, data []byte, code int, words string) {
 		t.Helper()
 		body, ct := uploadForm(t, "", "a.bin", data)
-		conn := e.dialUpload(t, srv, ct, len(body), nil)
+		conn := e.dialTo(t, srv, path, ct, len(body), nil)
 		conn.(*net.TCPConn).SetWriteBuffer(32 << 10)
 		if _, err := conn.Write(body); err != nil {
 			t.Fatalf("%s: the file was not taken: %v", what, err)
@@ -303,11 +314,14 @@ func TestUploadRefusalIsRead(t *testing.T) {
 		}
 	}
 	program := fileWith(elfHead, store.MaxAttachment+2<<20)
-	send("a program", program, http.StatusUnsupportedMediaType, "only images, text, PDF, pcap, ZIP and video files can be attached")
+	const add = fpath + "/attachments"
+	send("a program", add, program, http.StatusUnsupportedMediaType, "only images, text, PDF, pcap, ZIP and video files can be attached")
 	e.nothingStored(t)
 	// refused before the file is looked at
 	e.toComplete(t)
-	send("a finding that was completed meanwhile", fileWith(pdfHead, 2<<20), http.StatusForbidden, "only a director or a lead can edit it")
+	for _, path := range []string{add, add + "/shot.png/redact"} {
+		send("a finding that was completed meanwhile", path, fileWith(pdfHead, 2<<20), http.StatusForbidden, "only a director or a lead can edit it")
+	}
 	e.nothingStored(t)
 }
 

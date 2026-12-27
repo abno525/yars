@@ -41,7 +41,7 @@ func (s *Store) MoveBlock(ref FindingRef, u config.User) error {
 	if m.Retest != nil && m.Retest.Source != "" {
 		return no("%s is the copy of a finding in a retest; it stays there", m.ID)
 	}
-	copies, err := s.retestCopies(eng, m.ID)
+	copies, _, err := s.retestCopies(eng, m.ID)
 	if err != nil {
 		return err
 	}

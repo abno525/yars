@@ -135,8 +135,9 @@ const deletedEvent = "engagement.deleted"
 // results of its check runs, the webhook deliveries whose payload names it (one
 // that is no JSON names none) and its journal rows (intentKey). Of the moves
 // those from it go, and those to it that are not done: the finding is still
-// where it was, and the row would lock it. One that is done leads nowhere then
-// and keeps the old number taken. Each takes the arguments of match once.
+// where it was, and the row would lock it. One that is done, of a finding that
+// was not moved on (linkMovesSQL), leads nowhere then and keeps the old number
+// taken. Each takes the arguments of match once.
 func purgeSQL(match string) []string {
 	out := []string{"DELETE FROM check_results WHERE run_id IN (SELECT id FROM check_runs WHERE eng " + match + ")"}
 	for _, t := range purgeTables {
@@ -149,6 +150,36 @@ func purgeSQL(match string) []string {
 		"DELETE FROM webhook_deliveries WHERE event <> '"+deletedEvent+"' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.engagement') END "+match,
 		// 8 is the place after "intent:"; no LIKE: "_" is allowed in an ID
 		"DELETE FROM server_settings WHERE substr(key, 1, 7) = '"+intentPrefix+"' AND substr(key, 8, instr(key, '/') - 8) "+match)
+}
+
+// linkMovesSQL gives each finished move into the engagements that match the end
+// of the finished move that went on from there: the row between the two goes,
+// and with it the way from the finding to where it was first, which a purge of
+// its evidence follows, and the way of its old address.
+func linkMovesSQL(match string) string {
+	const next = " FROM moves AS n WHERE n.from_eng = moves.to_eng AND n.from_fid = moves.to_fid AND n.done = 1)"
+	return "UPDATE moves SET (to_eng, to_fid, to_dir) = (SELECT n.to_eng, n.to_fid, n.to_dir" + next +
+		" WHERE done = 1 AND to_eng " + match + " AND EXISTS (SELECT 1" + next
+}
+
+// linkMoves runs linkMovesSQL until no move leads on: a finding can have come
+// back to an engagement. Rows changed by hand can lead in a circle, so it runs
+// no oftener than there are moves.
+func linkMoves(tx *sql.Tx, match string, args ...any) error {
+	var n int
+	if err := tx.QueryRow("SELECT count(*) FROM moves").Scan(&n); err != nil {
+		return err
+	}
+	for range n {
+		res, err := tx.Exec(linkMovesSQL(match), args...)
+		if err != nil {
+			return err
+		}
+		if linked, err := res.RowsAffected(); err != nil || linked == 0 {
+			return err
+		}
+	}
+	return nil
 }
 
 // numberedTables are the purged tables whose rows are written again by their
@@ -177,6 +208,9 @@ func purge(tx *sql.Tx, match string, args ...any) error {
 			" ON CONFLICT(key) DO UPDATE SET value = excluded.value", lastIDPrefix+t); err != nil {
 			return err
 		}
+	}
+	if err := linkMoves(tx, match, args...); err != nil {
+		return err
 	}
 	for _, q := range purgeSQL(match) {
 		if _, err := tx.Exec(q, args...); err != nil {

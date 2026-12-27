@@ -230,6 +230,45 @@ func TestPurgeNotFinishedPage(t *testing.T) {
 	}
 }
 
+// A purge the server could not make says that the original is still there: git
+// rewrites no history over an uncommitted change, and a folder can refuse that
+// evidence leaves it.
+func TestPurgeFailedSaysOriginalIsThere(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root removes every file")
+	}
+	e := setup(t)
+	redacted(t, e)
+	e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
+	failed := func(name string, form url.Values, want string) {
+		t.Helper()
+		rec := e.do(t, "dora", "POST", fpath+"/attachments/"+name+"/purge", form, nil)
+		if rec.Code != http.StatusInternalServerError || !strings.HasPrefix(rec.Body.String(), want+"\nRequest ") {
+			t.Errorf("%s: %d %.200q", name, rec.Code, rec.Body.String())
+		}
+	}
+	held := filepath.Join(e.dir, ".yars", "evidence", "acme")
+	if err := os.Chmod(held, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	failed("cap.pcap", evidencePurge, "Not purged: the file is still there")
+	if err := os.Chmod(held, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	md := filepath.Join(e.dir, "engagements", "acme", "findings", fdir, "finding.md")
+	b, err := os.ReadFile(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(md, append(b, "\nnot committed\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	failed("shot.png", url.Values{}, "Not purged: the original is still there")
+	if len(e.purged(t)) != 0 {
+		t.Errorf("audit: %+v", e.purged(t))
+	}
+}
+
 // retests makes rt1 and rt2, retests of the test finding, after shot.png
 // was uploaded; rt2 is archived.
 func retests(t *testing.T, e *env) {
@@ -289,6 +328,44 @@ func TestRedactNamesRetestLeft(t *testing.T) {
 	if b, _ := e.srv.Store.ReadAttachment("rt2", fdir, "attachments/shot.png"); string(b) != string(testPNG(t, color.Gray{Y: 64})) {
 		t.Fatal("rt2's copy was not redacted once open")
 	}
+	// the same picture sent again says it as long as a copy is left
+	if err := e.srv.Store.Archive("rt2", wDora); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := left(color.Gray{Y: 96}); got != "not redacted in Retest rt2 (archived)" {
+			t.Fatalf("the same redaction again left %q", got)
+		}
+	}
+}
+
+// A redaction the server cannot make, here because the database does not take
+// its mark, tells the person that the original is still there: in the finding
+// and in the report.
+func TestRedactFailedSaysOriginalIsThere(t *testing.T) {
+	e := setup(t)
+	e.reportShot(t, "alice", color.White)
+	if rec := e.sendFile(t, "alice", fpath+"/attachments", "shot.png", testPNG(t, color.White)); rec.Code != 200 {
+		t.Fatalf("upload %d", rec.Code)
+	}
+	if _, err := e.srv.Store.DB().Exec("CREATE TRIGGER no_marks BEFORE INSERT ON redactions BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	for i, at := range []string{fpath + "/attachments/shot.png", reportFiles + "/shot.png"} {
+		rec := e.sendFile(t, "alice", at+"/redact", "blob", testPNG(t, color.Black))
+		if want := "Not redacted: the original is still there\nRequest "; rec.Code != http.StatusInternalServerError || !strings.HasPrefix(rec.Body.String(), want) {
+			t.Errorf("%s: %d %q", at, rec.Code, rec.Body.String())
+		}
+		if got := e.do(t, "alice", "GET", at, nil, nil).Body.String(); got != string(testPNG(t, color.White)) {
+			t.Errorf("%s changed", at)
+		}
+		if l := e.log.With("request failed"); len(l) != i+1 {
+			t.Errorf("%s: %d errors in the log", at, len(l))
+		}
+	}
+	if strings.Contains(e.log.Text(), "shot") {
+		t.Errorf("the log names the file:\n%s", e.log.Text())
+	}
 }
 
 // Q12: the toast names each retest a redaction left by its name (the ID
@@ -302,6 +379,9 @@ func TestUnredactedText(t *testing.T) {
 	}
 	if got := e.srv.unredacted(store.Redaction{Redacted: []string{"rt1"}}); got != "" {
 		t.Fatalf("none left: %q", got)
+	}
+	if got := e.srv.unredacted(store.Redaction{Unread: true}); got != "not redacted in the retests (not read)" {
+		t.Fatalf("retests not looked at: %q", got)
 	}
 }
 
