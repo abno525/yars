@@ -754,6 +754,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `webhook switched off after failed deliveries` | five deliveries of a webhook in a row were given up and the server turned it off: the webhook's ID and the count (`warn`) |
 | `notification email sent`, `notification email not sent` | one mail: the notice's engagement, finding and event, or `notices` for a mail that joins several; `err` is the SMTP code of a refusal, `TLS required`, `TLS`, `timeout` or `not delivered` (`warn`) |
 | `notification email dropped` | the queue of mails was full: the account and the event (`warn`) |
+| `notification email left out` | the account was disabled, deleted, without an address or off the engagement's team when the mail was to go: the notice's engagement, finding and event, or `notices` for several |
 | `notification emails dropped at the stop` | mails still waiting when the stop's 10 s were over, or made after them: the count (`warn`) |
 | `smtp: mail goes to the relay on this machine without TLS (smtp.plain_local_relay)` | at the start, while the setting is on (`warn`) |
 | `the engagement is reopened, but its workflow.yaml is not removed` | the commit that deletes the file failed: the engagement (`error`). It is open all the same, and the old file stays until the next Archive |
