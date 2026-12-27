@@ -55,7 +55,7 @@
           </td>
         </tr>
         {{end}}
-        {{else}}{{if .NoAct}}{{template "empty_row" 4}}{{else}}{{template "empty_row" 5}}{{end}}
+        {{else}}{{template "empty_row" .Cols}}
         {{end}}
       </tbody>
     </table>

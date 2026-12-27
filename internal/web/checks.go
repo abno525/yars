@@ -76,6 +76,14 @@ type checksView struct {
 	CanCancel bool
 }
 
+// Cols is how many columns the open checks have.
+func (v checksView) Cols() int {
+	if v.NoAct {
+		return 4
+	}
+	return 5
+}
+
 // kindTag is a rule kind's short tag on a step row.
 var kindTag = map[string]string{"pattern": "Regex", "builtin": "Built-in", "script": "Script", "ai": "AI"}
 
