@@ -2,6 +2,7 @@ package backup
 
 import (
 	"archive/zip"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -10,7 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/seal"
+	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/testgit"
 )
 
@@ -511,6 +515,172 @@ func TestRestoreRefusesGitFolderOutsideDotGit(t *testing.T) {
 				t.Fatalf("err %v", err)
 			}
 			gone(t, dest)
+		})
+	}
+}
+
+// git looks in the folder of the engagements too, and takes executable files
+// for objects and refs: refused as well. A name in the form of an NTFS short
+// name counts as the folder it can stand for, engagements or an engagement.
+func TestRestoreRefusesGitFolderWhereGitLooks(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	good := backupFile(t, dir, d, st)
+	for name, c := range map[string]struct {
+		where string
+		more  map[string]string // rezip gives a file mode 0755
+	}{
+		"in the folder of the engagements": {"engagements", map[string]string{"engagements/HEAD": "", "engagements/objects/": "", "engagements/refs/": ""}},
+		"the same in another case":         {"engagements", map[string]string{"Engagements/Head": "", "Engagements/OBJECTS/x": "", "Engagements/Refs/x": ""}},
+		"the same under its short name":    {"engagements", map[string]string{"ENGAGE~1/HEAD": "", "ENGAGE~1/objects/": "", "ENGAGE~1/refs/": ""}},
+		"objects and refs are files":       {"engagements/acme", map[string]string{"engagements/acme/HEAD": "", "engagements/acme/objects": "", "engagements/acme/refs": ""}},
+		"under the short name":             {"engagements/acme", map[string]string{"ENGAGE~1/acme/HEAD": "", "ENGAGE~1/acme/objects/": "", "ENGAGE~1/acme/refs/": ""}},
+		"split over the names":             {"engagements/acme", map[string]string{"engagements/acme/HEAD": "", "ENGAGE~1/acme/objects/": "", "en1a2b~1/acme/refs/": ""}},
+		"split over an engagement's names": {"engagements/acme-2026", map[string]string{"engagements/acme-2026/HEAD": "", "engagements/ACME-2~1/objects/": "", "ENGAGE~1/ACME-2~1/refs/": ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dest := filepath.Join(t.TempDir(), "restored")
+			_, err := Restore(rezip(t, good, func(name string) string { return name }, c.more), dest)
+			if err == nil || !strings.Contains(err.Error(), c.where+": a git folder outside .git") {
+				t.Fatalf("err %v", err)
+			}
+			gone(t, dest)
+		})
+	}
+}
+
+// A folder somebody named like a short name stays data as long as it does not
+// hold the three names where git would look.
+func TestRestoreTakesFoldersNamedLikeShortNames(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	more := map[string]string{"notes~1/HEAD": "x", "notes~1/objects/a": "x", "notes~1/acme/refs": "x",
+		"notes~1/a/b/HEAD": "x", "notes~1/a/b/objects/a": "x", "notes~1/a/b/refs": "x"}
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := Restore(rezip(t, backupFile(t, dir, d, st), func(name string) string { return name }, more), dest); err != nil {
+		t.Fatal(err)
+	}
+	for name := range more {
+		if _, err := os.Stat(filepath.Join(dest, filepath.FromSlash(name))); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// Files and folders named HEAD, objects and refs are data like any other where
+// git does not look for a repository: the attachments of a finding, scripts,
+// evidence. So are engagements with these IDs, whose HEAD is a folder. A backup
+// with them restores, encrypted or not.
+func TestRestoreTakesDataWithGitsNames(t *testing.T) {
+	names := []string{"HEAD", "objects", "refs"}
+	attach := func(body string, names ...string) func(*testing.T, *store.Store) {
+		return func(t *testing.T, st *store.Store) {
+			for _, n := range names {
+				if got, err := st.AddFile("acme", "F-001", n, strings.NewReader(body), alice); err != nil || got.Name != n {
+					t.Fatalf("%s: %+v %v", n, got, err)
+				}
+			}
+		}
+	}
+	scripts := func(folder string) func(*testing.T, *store.Store) {
+		boss := config.User{Username: "boss", Role: "director", IsAdmin: true}
+		return func(t *testing.T, st *store.Store) {
+			for _, n := range names {
+				if err := st.EditSettings("add "+n, boss, func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+					return []store.SettingsFile{{Path: folder + n, Data: []byte("#!/bin/sh\necho '[]'\n"), Exec: true}}, nil
+				}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for name, add := range map[string]func(*testing.T, *store.Store){
+		"attachments":                 attach("a text\n", names...),
+		"attachments in another case": attach("a text\n", "head", "Objects", "REFS"),
+		"evidence of a finding":       attach("%PDF-1.7\nx\n", names...),
+		"rule scripts":                scripts(".yars/rules/"),
+		"scripts of a destination":    scripts(".yars/exporters/"),
+		"engagements with evidence": func(t *testing.T, st *store.Store) {
+			for _, id := range names {
+				if err := st.CreateEngagement(store.Engagement{ID: id, Name: id}, alice); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := st.CreateFinding(id, "SQL injection", alice); err != nil {
+					t.Fatal(err)
+				}
+				attachPcap(t, st, id, 5000)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, d, st := dataFolder(t, "acme")
+			add(t, st)
+			// what is there under these names, outside git's own folders
+			var want []string
+			if err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+				if err == nil && e.Name() == ".git" {
+					return fs.SkipDir
+				}
+				switch strings.ToLower(e.Name()) {
+				case "head", "objects", "refs":
+					rel, _ := filepath.Rel(dir, p)
+					want = append(want, rel)
+				}
+				return err
+			}); err != nil || len(want) < 3 {
+				t.Fatalf("made %v %v", want, err)
+			}
+			k := newKey(t)
+			plain := backupFile(t, dir, d, st)
+			for form, p := range map[string]string{"plain": plain, "encrypted": sealFile(t, plain, k)} {
+				dest := filepath.Join(t.TempDir(), "restored")
+				if rep, err := RestoreSealed(p, dest, []seal.Identity{k}); err != nil || !rep.PointInTime {
+					t.Errorf("%s: %+v %v", form, rep, err)
+					continue
+				}
+				for _, rel := range want {
+					if _, err := os.Lstat(filepath.Join(dest, rel)); err != nil {
+						t.Errorf("%s: %v", form, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// No backup is made that a restore refuses for a name in it: Write says what
+// the restore would say, plain and encrypted.
+func TestWriteRefusesWhatRestoreRefuses(t *testing.T) {
+	for name, c := range map[string]struct {
+		put  []string // files, by their path in the data folder
+		drop string
+		want string
+	}{
+		"a repository without HEAD":      {nil, "engagements/acme/.git/HEAD", "engagements/acme/.git: holds no HEAD"},
+		"a .git that is a file":          {[]string{"notes/.git"}, "", "notes/.git: .git must be a folder"},
+		"a git folder in an engagement":  {[]string{"engagements/acme/HEAD", "engagements/acme/objects", "engagements/acme/refs"}, "", "engagements/acme: a git folder outside .git"},
+		"a name Windows reads as .git":   {[]string{"notes/GIT~1/x"}, "", "notes/GIT~1/: a name macOS or Windows reads as .git"},
+		"a name that is a path of parts": {[]string{`notes/a\b`}, "", `notes/a\b: not a plain file inside the data folder`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, d, st := dataFolder(t, "acme")
+			for _, rel := range c.put {
+				p := filepath.Join(dir, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.drop != "" {
+				if err := os.Remove(filepath.Join(dir, filepath.FromSlash(c.drop))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for form, o := range map[string]Options{"plain": {}, "encrypted": {Recipients: []seal.Recipient{newKey(t).Recipient()}}} {
+				if _, err := Write(io.Discard, dir, d, st, o); !errors.Is(err, ErrNotRestorable) || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("%s: %v", form, err)
+				}
+			}
 		})
 	}
 }

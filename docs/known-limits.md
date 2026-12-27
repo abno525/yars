@@ -14,7 +14,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The retention of archived engagements believes the server's clock | A clock that runs a year ahead deletes a year early ([deploy.md](deploy.md#retention)). |
 | YARS does not encrypt findings, chat, evidence or issued reports on the server | Only the keys and secrets it stores are encrypted, and their key is in the same data folder. Encrypt the disks ([deploy.md](deploy.md#disk-encryption)). Backups are encrypted once an admin sets backup keys ([deploy.md](deploy.md#backup-keys)). |
 | `yars backup` checks an encrypted backup before it is encrypted | The server has no key that opens the file. Restore one now and then where the secret key is ([deploy.md](deploy.md#backup-keys)). |
-| A download of Admin › System is not checked | `yars backup` checks the ZIP it writes; the download is sent as it is built. |
+| What is in a download of Admin › System is not checked | Only the names in it are: one that a restore refuses stops the download. `yars backup` unpacks its ZIP and checks the database and every repository. |
 | YARS 1.0 does not know the backup keys | It writes plain backups again after you go back to it ([deploy.md](deploy.md#upgrade)). |
 | The Full ZIP of an engagement is not encrypted | The backup keys are for backups. The other downloads and exports are not encrypted either. |
 | YARS 1.0 cannot restore an encrypted backup | Decrypt it first, then restore it with 1.0 ([deploy.md](deploy.md#upgrade)). A folder that a newer YARS restored does not open with 1.0. |

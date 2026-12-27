@@ -123,7 +123,7 @@ func TestServeRefusesWorkflowMismatch(t *testing.T) {
 // A data folder whose database is missing (yars.db deleted, or the folder
 // copied without it) gets a new one that holds no accounts or states yet:
 // it takes the workflow config.yaml names, as yars init records it. A
-// simple folder then refuses roles and starts on the simple workflow; a
+// simple folder then starts on the simple workflow and refuses roles; a
 // standard one stays standard.
 func TestNewDatabaseTakesConfigWorkflow(t *testing.T) {
 	dropDB := func(dir string) {
@@ -147,16 +147,13 @@ func TestNewDatabaseTakesConfigWorkflow(t *testing.T) {
 
 	dir := initSimple(t)
 	dropDB(dir)
-	var out bytes.Buffer
-	if err := cmdUseradd([]string{"--data", dir, "--role", "pentester", "carl"}, strings.NewReader("password-1\n"), &out); err == nil || err.Error() != "the simple workflow has no roles" {
-		t.Errorf("useradd --role pentester on a new database: %v", err)
-	}
-
-	dir = initSimple(t)
-	dropDB(dir)
 	cfg, d, st := start(dir)
 	if !cfg.Simple() || !st.Flow().Simple {
 		t.Errorf("a simple folder with a new database starts on %s", st.Flow().Name())
+	}
+	var out bytes.Buffer
+	if err := cmdUseradd([]string{"--data", dir, "--role", "pentester", "carl"}, strings.NewReader("password-1\n"), &out); err == nil || err.Error() != "the simple workflow has no roles" {
+		t.Errorf("useradd --role pentester on a new database: %v", err)
 	}
 	if w, err := d.Setting("workflow"); w != "simple" || err != nil {
 		t.Errorf("the new database's setting %q %v", w, err)

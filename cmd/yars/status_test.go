@@ -15,13 +15,10 @@ import (
 	"github.com/abno525/yars/internal/testgit"
 )
 
-// yars status asks the running server what it does now, over a socket in
-// the data folder that only the service's account can open: no password, no
-// token. It prints plain text: the version, the schema, the uptime, the
-// counts and the last warn and error lines. It prints no setup code, no
-// password and no escape sequence a client typed; it still answers when the
-// database is closed; without a server it says so in one line.
-func TestStatusCommand(t *testing.T) {
+// socketData is an initialised data folder whose status socket can be opened
+// and answered on. The test is skipped where that cannot be.
+func socketData(t *testing.T) string {
+	t.Helper()
 	// a socket's path is short: not under the test's own long folder
 	base, err := os.MkdirTemp("", "ys")
 	if err != nil {
@@ -47,6 +44,37 @@ func TestStatusCommand(t *testing.T) {
 	if err := cmdInit([]string{dir}); err != nil {
 		t.Fatal(err)
 	}
+	return dir
+}
+
+// A server that holds no lock (one from before it, or a system without flock)
+// answers on its status socket: beside it too a command leaves an older
+// database as it is.
+func TestCommandLeavesSchemaWhileSocketAnswers(t *testing.T) {
+	dir := socketData(t)
+	olderSchema(t, dir)
+	ln, err := net.Listen("unix", statusSocket(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	want := "yars: a server runs on " + dir + " with an older database ("
+	if code, out, errOut := yars(t, "", "users", "--data", dir); code == 0 || !strings.Contains(errOut, want) {
+		t.Errorf("exit %d, want %q\n%s%s", code, want, out, errOut)
+	}
+	if v, err := db.SchemaOf(db.Path(dir)); err != nil || v != db.SchemaVersion-1 {
+		t.Errorf("the database has schema %d (%v)", v, err)
+	}
+}
+
+// yars status asks the running server what it does now, over a socket in
+// the data folder that only the service's account can open: no password, no
+// token. It prints plain text: the version, the schema, the uptime, the
+// counts and the last warn and error lines. It prints no setup code, no
+// password and no escape sequence a client typed; it still answers when the
+// database is closed; without a server it says so in one line.
+func TestStatusCommand(t *testing.T) {
+	dir := socketData(t)
 	status := func() (string, error) {
 		var out bytes.Buffer
 		err := cmdStatus([]string{"--data", dir}, &out)

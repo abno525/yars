@@ -38,24 +38,34 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 		return 2, err
 	}
 	expiry := ""
-	if args[0] == "add" { // a mistake in the flags makes no token and touches nothing
+	switch args[0] { // a mistake in the command line changes nothing
+	case "add":
 		var err error
 		if expiry, err = tokenExpiry(*days, *expires, flagGiven(fs, "days"), flagGiven(fs, "expires"), time.Now().UTC()); err != nil {
 			return 2, err
+		}
+	case "list":
+		if fs.NArg() != 0 { // the list is of every account
+			return 2, errors.New("usage: yars token list --data <dir>")
+		}
+	case "revoke":
+		if flagGiven(fs, "id") && *id < 1 { // not every token: a script's variable can be 0
+			return 1, fmt.Errorf("--id: %d is no token's number (yars token list shows them)", *id)
 		}
 	}
 	r, err := openServerData(fs, *data)
 	if err != nil {
 		return 2, err
 	}
-	if err := ensureIgnored(r); err != nil {
-		return 1, err
-	}
-	d, err := dataDB(r.Dir)
+	// before anything in the folder is changed: it can refuse
+	d, err := commandDB(r.Dir)
 	if err != nil {
 		return 1, err
 	}
 	defer d.Close()
+	if err := ensureIgnored(r); err != nil {
+		return 1, err
+	}
 	tk := auth.NewTokens(d)
 	tk.Logger = termLogger()
 	switch args[0] {
@@ -84,10 +94,30 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 			return 1, fmt.Errorf("unknown user %s", user)
 		}
 		if args[0] == "revoke" {
-			if *id != 0 {
-				return 0, tk.RevokeID("cli", *id, user)
+			if flagGiven(fs, "id") {
+				if err := tk.RevokeID("cli", *id, user); err != nil {
+					return 1, err
+				}
+				fmt.Fprintf(out, "revoked token #%d of %s\n", *id, word(user))
+				return 0, nil
 			}
-			return 0, tk.Revoke("cli", user)
+			had, err := d.UserTokens(user)
+			if err == nil {
+				err = tk.Revoke("cli", user)
+			}
+			if err != nil {
+				return 1, err
+			}
+			if len(had) == 0 {
+				fmt.Fprintln(out, word(user), "has no tokens")
+				return 0, nil
+			}
+			var ids []string
+			for _, t := range had {
+				ids = append(ids, fmt.Sprintf("#%d", t.ID))
+			}
+			fmt.Fprintf(out, "revoked %s of %s: %s\n", count(len(had), "token"), word(user), strings.Join(ids, ", "))
+			return 0, nil
 		}
 		spec := db.TokenSpec{Name: *name, Kind: *kind, Scopes: splitList(*scopes)}
 		if spec.Kind == db.TokenGit {
@@ -129,6 +159,10 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 // otherwise: the choice Settings › Tokens › New token starts with.
 const tokenDays = 90
 
+// maxTokenDays is a hundred years. Far beyond it (292 years) a duration does
+// not hold the days, and the expiry would be in the past.
+const maxTokenDays = 36500
+
 // tokenExpiry is the expiry yars token add stores (RFC 3339, "" for
 // never): --days N from now (the default, tokenDays; 0 is never), or
 // --expires, a day (YYYY-MM-DD, to its end in UTC) or never. Both flags
@@ -151,6 +185,8 @@ func tokenExpiry(days int, expires string, daysGiven, expiresGiven bool, now tim
 		return end.Format(time.RFC3339), nil
 	case days < 0:
 		return "", errors.New("--days: 0 or more (0 = never)")
+	case days > maxTokenDays:
+		return "", fmt.Errorf("--days: at most %d (0 = never)", maxTokenDays)
 	case days == 0:
 		return "", nil
 	}

@@ -377,6 +377,48 @@ func TestDownloadBrokenKeys(t *testing.T) {
 	}
 }
 
+// A backup that a restore would refuse for a name in it is not sent, plain or
+// encrypted: the Backup panel says the name, in the place that is empty else.
+// The log line has the account only, since a path can hold a finding's title.
+func TestDownloadNotRestorable(t *testing.T) {
+	e := setupSerial(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	panel := func(page string) string { return between(page, `id="backup" `, "Last backup") }
+	if p := panel(e.do(t, "dora", "GET", "/admin/system", nil, nil).Body.String()); !strings.Contains(p, `<span class="pstate error" title=""></span><button class="btn primary sm w152">Download backup</button>`) {
+		t.Errorf("the panel has no place for a message:\n%s", p)
+	}
+	if err := os.MkdirAll(filepath.Join(e.dir, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, "notes", ".git"), []byte("gitdir: elsewhere\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const want = "not restorable: notes/.git: .git must be a folder"
+	_, public := sealKeys(t, 1)
+	for i, keys := range [][]string{nil, public} {
+		if err := e.srv.Store.SetBackupKeys(keys, config.User{Username: "dora", IsAdmin: true}); err != nil {
+			t.Fatal(err)
+		}
+		rec := e.do(t, "dora", "POST", "/admin/system/backup", url.Values{}, nil)
+		if rec.Code != http.StatusInternalServerError || rec.Header().Get("Content-Disposition") != "" {
+			t.Fatalf("%d keys: %d %v", len(keys), rec.Code, rec.Header())
+		}
+		if p := panel(rec.Body.String()); !strings.Contains(p, `<span class="pstate error" title="`+want+`">`+want+`</span>`) {
+			t.Errorf("%d keys: the panel does not say why:\n%s", len(keys), p)
+		}
+		if l := e.log.With("backup: not made, a restore would refuse it"); len(l) != i+1 || l[i].Str("user") != "dora" || strings.Contains(l[i].String(), "notes") {
+			t.Errorf("%d keys: log:\n%s", len(keys), e.log.Text())
+		}
+	}
+	if ents, _ := os.ReadDir(tmp); len(ents) != 0 {
+		t.Errorf("left in the temporary folder: %v", ents)
+	}
+	if l, _, err := e.srv.Store.DB().AuditQuery(db.AuditFilter{Action: "backup", Limit: 1}); err != nil || len(l) != 0 {
+		t.Errorf("audit %+v %v", l, err)
+	}
+}
+
 // The parts of a backup's audit row; rows of older versions have fewer.
 func TestBackupDetail(t *testing.T) {
 	for _, c := range [][4]string{
