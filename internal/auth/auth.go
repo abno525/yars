@@ -36,6 +36,10 @@ type Auth struct {
 	// means "/login". The website sets it, to come back to the page after the
 	// login; what it returns is used as the redirect's address as it is.
 	LoginURL func(*http.Request) string
+	// Fail is how Require answers a request whose session cannot be read; nil
+	// writes a line and answers 500. The website sets it to its own internal
+	// error.
+	Fail func(http.ResponseWriter, error)
 	// Box opens the box that encrypts the keys of the second factor
 	// (web.Server.Handler sets it to the server's own when nil).
 	Box func() (*secret.Box, error)
@@ -68,19 +72,33 @@ func New(d *db.DB) *Auth {
 	return &Auth{db: d, dummy: dummyHash}
 }
 
-// Users returns all accounts sorted by username.
+// Users returns all accounts sorted by username: none, and a line in the log,
+// when they cannot be read.
 func (a *Auth) Users() []config.User {
-	us, _ := a.db.Users()
+	us, err := a.db.Users()
+	if err != nil {
+		a.log().Error("the accounts are not read", "err", err)
+	}
 	return us
 }
 
-// Lookup returns one active account (a disabled one is not found).
-func (a *Auth) Lookup(name string) (config.User, bool) {
-	u, ok, _ := a.db.User(name)
-	if !ok || u.Disabled {
-		return config.User{}, false
+// Account returns one active account (a disabled one is not found).
+func (a *Auth) Account(name string) (config.User, bool, error) {
+	u, ok, err := a.db.User(name)
+	if err != nil || !ok || u.Disabled {
+		return config.User{}, false, err
 	}
-	return u, true
+	return u, true, nil
+}
+
+// Lookup is Account for a caller with no error to answer: one that cannot be
+// read is not found, and the log says why.
+func (a *Auth) Lookup(name string) (config.User, bool) {
+	u, ok, err := a.Account(name)
+	if err != nil {
+		a.log().Error("an account is not read", "err", err)
+	}
+	return u, ok
 }
 
 // MinPassword is the shortest password YARS accepts, in characters, and
@@ -135,14 +153,13 @@ var ErrRefused = errors.New("authentication required")
 // ErrTwoFactor or ErrRefused): git's password login, where no code can be
 // asked.
 func (a *Auth) CheckErr(username, pw string) (config.User, error) {
-	u, ok := a.verify(username, pw)
-	if !ok {
-		return config.User{}, ErrRefused
-	}
-	if u.MustChange {
+	u, err := a.verify(username, pw)
+	switch {
+	case err != nil:
+		return config.User{}, err
+	case u.MustChange:
 		return config.User{}, ErrMustChange
-	}
-	if u.TwoFactor {
+	case u.TwoFactor:
 		return config.User{}, ErrTwoFactor
 	}
 	return u, nil
@@ -162,13 +179,16 @@ func (a *Auth) Verify(username, pw string) bool {
 // lockout (failed). With a second factor a right password never clears the
 // count, only a good code does (Code): else who knows the password could
 // guess codes for ever. An MCP account has no password: a try of one takes as
-// long, and ends as, a try of a name without an account.
-func (a *Auth) verify(username, pw string) (config.User, bool) {
-	ok, _, err := a.db.LoginAttempt(username)
-	if err != nil || !ok {
-		return config.User{}, false
+// long, and ends as, a try of a name without an account. The error of a wrong
+// password and of a locked name is ErrRefused; any other is the database's.
+func (a *Auth) verify(username, pw string) (config.User, error) {
+	if err := a.attempt(username); err != nil {
+		return config.User{}, err
 	}
-	u, ok := a.Lookup(username)
+	u, ok, err := a.Account(username)
+	if err != nil {
+		return config.User{}, err
+	}
 	ok = ok && !u.MCP
 	hash := a.dummy
 	if ok {
@@ -177,24 +197,50 @@ func (a *Auth) verify(username, pw string) (config.User, bool) {
 	good := bcrypt.CompareHashAndPassword(hash, []byte(pw)) == nil && ok
 	switch {
 	case !good:
-		a.failed(username)
-		return config.User{}, false
+		return config.User{}, a.failed(username)
 	case u.TwoFactor:
-		a.db.LoginHalf(username)
-	default:
-		a.db.LoginDone(username, true)
+		return u, a.db.LoginHalf(username)
 	}
-	return u, true
+	_, _, err = a.db.LoginDone(username, true)
+	return u, err
 }
 
-// failed ends a try of username that was wrong, a password or a code; the one
-// that starts the lockout goes to the audit log and the service log.
-func (a *Auth) failed(username string) {
-	if locked, until, err := a.db.LoginDone(username, false); err == nil && locked {
-		a.db.AuditLogged(a.log(), username, "login.lockout", username, until.Format(time.RFC3339))
-		// the caller logs the failure with its address (LogFailedLogin)
-		a.log().Warn("login locked", "user", logCut(username, 64), "until", until.Format(time.RFC3339))
+// attempt reserves a try of username (db.LoginAttempt), a password or a code;
+// ErrRefused while the name is locked out.
+func (a *Auth) attempt(username string) error {
+	ok, locked, until, err := a.db.LoginAttempt(username)
+	if err != nil {
+		return err
 	}
+	if locked {
+		a.lockedOut(username, until)
+	}
+	if !ok {
+		return ErrRefused
+	}
+	return nil
+}
+
+// failed ends a try of username that was wrong: ErrRefused.
+func (a *Auth) failed(username string) error {
+	locked, until, err := a.db.LoginDone(username, false)
+	if err != nil {
+		return err
+	}
+	if locked {
+		a.lockedOut(username, until)
+	}
+	return ErrRefused
+}
+
+// lockedOut writes a lockout of username that starts now to the audit log and
+// the service log. The name is what somebody typed: it is the row's target,
+// cut, and not its actor.
+func (a *Auth) lockedOut(username string, until time.Time) {
+	name, end := config.CutName(username), until.Format(time.RFC3339)
+	a.db.AuditLogged(a.log(), db.FailedLoginActor, db.LoginLocked, name, end)
+	// the caller logs the failure with its address (LogFailedLogin, Confirm)
+	a.log().Warn("login locked", "user", name, "until", end)
 }
 
 // logCut cuts a client's text to n characters for a log line (the log's
@@ -216,67 +262,95 @@ func logCut(s string, n int) string {
 // header too, so it is never shown as the address. The password is never
 // logged.
 func (a *Auth) LogFailedLogin(what, username string, r *http.Request) {
-	attrs := []any{"user", logCut(username, 64), "remote", r.RemoteAddr}
+	if what == "git login" {
+		a.log().Warn("git login failed", a.whoFrom(username, r)...)
+		return
+	}
+	a.log().Warn("login failed", a.whoFrom(username, r)...)
+}
+
+// whoFrom are the fields of a refused password's or code's line.
+func (a *Auth) whoFrom(username string, r *http.Request) []any {
+	attrs := []any{"user", config.CutName(username), "remote", r.RemoteAddr}
 	if f := r.Header.Get("X-Forwarded-For"); a.Secure && f != "" {
 		attrs = append(attrs, "forwarded_for", logCut(f, 100))
 	}
 	if id := logs.ReqID(r.Context()); id != "" { // the request's own line has the same
 		attrs = append(attrs, "req", id)
 	}
-	if what == "git login" {
-		a.log().Warn("git login failed", attrs...)
-		return
-	}
-	a.log().Warn("login failed", attrs...)
+	return attrs
 }
 
 // LockedUntil reports whether username is locked out of password logins
 // now, and until when.
 func (a *Auth) LockedUntil(username string) (time.Time, bool) {
-	t, ok, _ := a.db.LockedUntil(username)
+	t, ok, err := a.db.LockedUntil(username)
+	if err != nil {
+		a.log().Error("a lockout is not read", "err", err)
+	}
 	return t, ok
 }
 
 // Login is Start for an account without a second factor (the first run); one
 // that needs a code is refused.
 func (a *Auth) Login(username, pw string) (string, bool) {
-	tok, _, ok := a.Start(username, pw)
-	return tok, ok && tok != ""
+	tok, _, err := a.Start(username, pw)
+	if err != nil && err != ErrRefused {
+		a.log().Error("a login is not checked", "err", err)
+	}
+	return tok, err == nil && tok != ""
 }
 
-func (a *Auth) Logout(token string) { a.db.DeleteSession(hashSecret(token)) }
+// Logout ends the session of token; with an error it goes on.
+func (a *Auth) Logout(token string) error { return a.db.DeleteSession(hashSecret(token)) }
 
-func (a *Auth) User(r *http.Request) (config.User, bool) {
-	c, err := r.Cookie(CookieName)
-	if err != nil {
-		return config.User{}, false
-	}
-	name, ok, _ := a.db.SessionUser(hashSecret(c.Value))
-	if !ok {
-		return config.User{}, false
-	}
-	return a.Lookup(name)
-}
+// User is the account r is signed in as; ErrRefused without a session.
+func (a *Auth) User(r *http.Request) (config.User, error) { return a.signedIn(r, a.db.SessionUser) }
 
 // Still is User for a request that was let in before and is still being
 // answered (an open event stream, a large upload): the account as it is now,
 // while its session holds. It is no use of the session: nothing is written.
-func (a *Auth) Still(r *http.Request) (config.User, bool) {
+func (a *Auth) Still(r *http.Request) (config.User, error) { return a.signedIn(r, a.db.SessionAlive) }
+
+// signedIn is the active account of r's session, which session finds.
+func (a *Auth) signedIn(r *http.Request, session func(hash string) (string, bool, error)) (config.User, error) {
 	c, err := r.Cookie(CookieName)
 	if err != nil {
-		return config.User{}, false
+		return config.User{}, ErrRefused
 	}
-	name, ok, _ := a.db.SessionAlive(hashSecret(c.Value))
+	name, ok, err := session(hashSecret(c.Value))
+	if err != nil {
+		return config.User{}, err
+	}
 	if !ok {
-		return config.User{}, false
+		return config.User{}, ErrRefused
 	}
-	return a.Lookup(name)
+	u, ok, err := a.Account(name)
+	if err == nil && !ok {
+		err = ErrRefused
+	}
+	return u, err
+}
+
+// notRead answers a request whose session cannot be read: it is no request
+// without one.
+func (a *Auth) notRead(w http.ResponseWriter, err error) {
+	if a.Fail != nil {
+		a.Fail(w, err)
+		return
+	}
+	a.log().Error("a session is not read", "err", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
 func (a *Auth) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u, ok := a.User(r)
-		if !ok {
+		u, err := a.User(r)
+		if err != nil && err != ErrRefused {
+			a.notRead(w, err)
+			return
+		}
+		if err != nil {
 			// htmx requests from an open page: the page keeps what was typed
 			if r.Header.Get("HX-Request") == "true" {
 				http.Error(w, "Session expired", http.StatusUnauthorized)

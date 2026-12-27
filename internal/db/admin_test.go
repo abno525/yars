@@ -110,15 +110,15 @@ func TestSessionsList(t *testing.T) {
 	}
 	var bob SessionInfo
 	for _, s := range ss {
-		if s.ID == 0 || s.Created == "" || s.LastSeen == "" {
+		if s.ID == "" || s.Created == "" || s.LastSeen == "" {
 			t.Fatalf("session %+v", s)
 		}
 		if s.User == "bob" {
 			bob = s
 		}
 	}
-	if err := d.DeleteSessionID(bob.ID); err != nil {
-		t.Fatal(err)
+	if user, since, err := d.DeleteSessionID(bob.ID); user != "bob" || since != bob.Created || err != nil {
+		t.Fatalf("ended %q since %q, %v", user, since, err)
 	}
 	if _, ok, _ := d.SessionUser("h2"); ok {
 		t.Fatal("revoked session still works")
@@ -126,8 +126,9 @@ func TestSessionsList(t *testing.T) {
 	if _, ok, _ := d.SessionUser("h1"); !ok {
 		t.Fatal("other session revoked")
 	}
-	if err := d.DeleteSessionID(bob.ID); err == nil {
-		t.Fatal("second revoke succeeded")
+	d.CreateSession("h3", "bob") // takes the row's number
+	if _, _, err := d.DeleteSessionID(bob.ID); err != ErrNoSession {
+		t.Fatalf("second revoke: %v", err)
 	}
 }
 
@@ -224,5 +225,28 @@ func TestAuditFilter(t *testing.T) {
 	d.AuditLoginFail(LoginFail, "mallory")
 	if actors, _ := d.AuditActors(); len(actors) != 3 || actors[0] != FailedLoginActor {
 		t.Fatalf("actors %v", actors)
+	}
+}
+
+// The row of a lockout is read with its names cut, whatever is stored, and a
+// name that stands as an actor there alone is nobody to pick. Rows of other
+// actions are read as they are.
+func TestAuditLockoutNamesCut(t *testing.T) {
+	d, _ := open(t)
+	long := strings.Repeat("ä", 1000)
+	d.Audit(long, "login.lockout", long, "2026-11-07T12:15:00Z")
+	d.Audit("ann", "eng.archive", long, "")
+	l, err := d.AuditLog(10)
+	if err != nil || len(l) != 2 {
+		t.Fatalf("%d rows, %v", len(l), err)
+	}
+	if cut := strings.Repeat("ä", 64) + "…"; l[1].Actor != cut || l[1].Target != cut || l[1].Detail != "2026-11-07T12:15:00Z" {
+		t.Errorf("the lockout: %+v", l[1])
+	}
+	if l[0].Target != long {
+		t.Errorf("another row is cut to %d letters", len([]rune(l[0].Target)))
+	}
+	if actors, err := d.AuditActors(); err != nil || len(actors) != 1 || actors[0] != "ann" {
+		t.Errorf("%d actors, %v", len(actors), err)
 	}
 }

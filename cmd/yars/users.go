@@ -250,6 +250,9 @@ func cmdUseradd(args []string, in io.Reader, out io.Writer) error {
 	if !store.ValidID(name) {
 		return fmt.Errorf("invalid username %q", name)
 	}
+	if config.LongName(name) { // as the website asks
+		return fmt.Errorf("username: at most %d characters", config.MaxUsername)
+	}
 	if *email = strings.TrimSpace(*email); *email != "" && !config.ValidEmail(*email) { // as the website asks
 		return fmt.Errorf("invalid email %q (want an address alone, such as bob@example.com)", *email)
 	}

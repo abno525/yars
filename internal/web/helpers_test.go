@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/db"
 )
 
 // Helpers that tests of every page use. The server with its accounts is
@@ -37,6 +38,16 @@ func (e *env) postFile(t *testing.T, user, path string, fields map[string]string
 	rec := httptest.NewRecorder()
 	e.h.ServeHTTP(rec, req)
 	return rec
+}
+
+// tokensOf are the API tokens of user.
+func (e *env) tokensOf(t *testing.T, user string) []db.TokenInfo {
+	t.Helper()
+	l, err := e.srv.Store.DB().UserTokens(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
 }
 
 // gate is why the finding fd of acme waits for a check, as the store says it

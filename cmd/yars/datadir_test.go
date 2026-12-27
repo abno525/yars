@@ -37,7 +37,7 @@ func TestUnlockCommand(t *testing.T) {
 	d := openDB(t, dir)
 	d.AddUser(config.User{Username: "ann", Role: "director"})
 	for range 5 {
-		if ok, _, _ := d.LoginAttempt("ann"); ok {
+		if ok, _, _, _ := d.LoginAttempt("ann"); ok {
 			d.LoginDone("ann", false)
 		}
 	}

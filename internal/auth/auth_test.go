@@ -276,3 +276,48 @@ func TestLoginFailAggregated(t *testing.T) {
 		t.Fatalf("actors %v", actors)
 	}
 }
+
+// The row of a lockout names the typed name as those of failed logins do: in
+// the target, cut, and never as the person.
+func TestLockoutAudited(t *testing.T) {
+	a, d := newAuth(t)
+	name := "dora" + strings.Repeat(" ", 1000)
+	for range db.LoginTries + 1 {
+		if _, ok := a.Login(name, "x"); ok {
+			t.Fatal("logged in")
+		}
+	}
+	l, _, err := d.AuditQuery(db.AuditFilter{Action: "login.lockout"})
+	if err != nil || len(l) != 1 || l[0].Actor != db.FailedLoginActor || l[0].Target != config.CutName(name) {
+		t.Fatalf("audit %+v, %v", l, err)
+	}
+	if actors, _ := d.AuditActors(); len(actors) != 1 || actors[0] != db.FailedLoginActor {
+		t.Errorf("actors %q", actors)
+	}
+}
+
+// An account from before names had a longest length still logs in, and its
+// failures lock it out as any other.
+func TestLongNameStillLogsIn(t *testing.T) {
+	a, d := newAuth(t)
+	h, err := HashPassword("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := strings.Repeat("a", config.MaxUsername+1)
+	if err := d.AddUser(config.User{Username: name, Role: "pentester", PasswordHash: h}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.Login(name, "secret"); !ok {
+		t.Fatal("refused")
+	}
+	for range db.LoginTries {
+		a.Login(name, "wrong")
+	}
+	if _, ok := a.Login(name, "secret"); ok {
+		t.Error("logged in during the lockout")
+	}
+	if _, locked := a.LockedUntil(name); !locked {
+		t.Error("not locked out")
+	}
+}

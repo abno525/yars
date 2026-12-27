@@ -21,12 +21,13 @@ func TestAccountChangeTakesItsLine(t *testing.T) {
 		"email":          func(d *DB) error { return d.SetEmail("bob", "b@example.test", line) },
 		"password":       func(d *DB) error { return d.SetPassword("bob", "h2", line) },
 		"reset":          func(d *DB) error { return d.ResetPassword("bob", "h2", line) },
-		"own password":   func(d *DB) error { return d.ChangePassword("bob", "h2", line) },
+		"own password":   func(d *DB) error { return d.ChangePassword(add("bob"), "h2", line) },
 		"role":           func(d *DB) error { return d.SetRole("bob", "reviewer", line) },
 		"admin":          func(d *DB) error { return d.SetAdmin("bob", true, line) },
 		"disabled":       func(d *DB) error { return d.SetDisabled("bob", true, line) },
 		"two-factor on":  func(d *DB) error { return d.SetTwoFactor(add("bob"), "enc", 0, nil, "", line) },
 		"two-factor off": func(d *DB) error { return drop(d.DropTwoFactor("ann", "", line)) },
+		"own factor off": func(d *DB) error { return drop(d.DropOwnTwoFactor(add("ann"), "", line)) },
 		"delete":         func(d *DB) error { _, err := d.DeleteUserReport("bob", line); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -92,7 +93,7 @@ func TestNewRecoveryCodesTakeTheirLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	failAudit(t, d)
-	if err := d.SetRecovery("ann", []string{"new"}, Line{Actor: "ann", Action: "user.2fa", Target: "ann"}); err == nil {
+	if err := d.SetRecovery(u, []string{"new"}, Line{Actor: "ann", Action: "user.2fa", Target: "ann"}); err == nil {
 		t.Error("replaced without a line")
 	}
 	if ok, _, err := d.UseRecovery("ann", "old"); !ok || err != nil {

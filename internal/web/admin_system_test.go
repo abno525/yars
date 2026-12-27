@@ -3,6 +3,7 @@ package web
 import (
 	"archive/zip"
 	"bytes"
+	"html"
 	"io"
 	"maps"
 	"net/http"
@@ -646,6 +647,92 @@ func TestAdminHealthExport(t *testing.T) {
 	}
 }
 
+// rowForm is the first form in the row of user on an admin page: where it goes
+// and its hidden fields.
+func rowForm(t *testing.T, b, user string) (string, url.Values) {
+	t.Helper()
+	row := between(b, `<td class="strong clip">`+user+`</td>`, "</tr>")
+	m := regexp.MustCompile(`<form method="post" action="([^"]+)">`).FindStringSubmatch(row)
+	if m == nil {
+		t.Fatalf("no form in the row of %s:\n%s", user, row)
+	}
+	f := url.Values{}
+	for _, h := range regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`).FindAllStringSubmatch(row, -1) {
+		f.Set(h[1], html.UnescapeString(h[2]))
+	}
+	return m[1], f
+}
+
+// Revoke on a page that is not the newest ends the session or token it shows,
+// or none: another one that came since stays. The row in Activity names whose
+// it was.
+func TestRevokeEndsWhatIsShown(t *testing.T) {
+	e := setup(t)
+	last := func(action string) db.AuditEntry {
+		t.Helper()
+		rows := e.auditOf(t, action)
+		if len(rows) == 0 {
+			t.Fatalf("no row %s", action)
+		}
+		return rows[0]
+	}
+	alive := func(user string) bool { return e.do(t, user, "GET", "/settings", nil, nil).Code == http.StatusOK }
+	sessions := func(user string) (string, url.Values) {
+		return rowForm(t, between(e.do(t, "dora", "GET", "/admin/activity", nil, nil).Body.String(), `id="sessions"`, "</section>"), user)
+	}
+	e.loginAs(t, "bob", "pw")
+	path, f := sessions("bob")
+	e.do(t, "bob", "POST", "/logout", nil, nil)
+	e.loginAs(t, "carol", "pw")
+	if rec := e.do(t, "dora", "POST", path, f, nil); rec.Code != http.StatusNotFound || !alive("carol") {
+		t.Errorf("a session that ended: %d, carol is signed in: %v", rec.Code, alive("carol"))
+	}
+	path, f = sessions("carol")
+	if rec := e.do(t, "dora", "POST", path, f, nil); rec.Code != http.StatusSeeOther || alive("carol") {
+		t.Errorf("carol's session: %d, she is signed in: %v", rec.Code, alive("carol"))
+	}
+	if a := last("session.revoke"); a.Actor != "dora" || a.Target != "carol" {
+		t.Errorf("the row: %+v", a)
+	}
+
+	add := func(user string) {
+		t.Helper()
+		if _, _, err := e.srv.Tokens.Create(user, user, db.TokenSpec{Name: "t", Kind: db.TokenMCP, Scopes: []string{db.ScopeRead}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func(user string) int {
+		t.Helper()
+		l, err := e.srv.Store.DB().UserTokens(user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(l)
+	}
+	tokens := func(user string) (string, url.Values) {
+		return rowForm(t, e.do(t, "dora", "GET", "/admin/tokens", nil, nil).Body.String(), user)
+	}
+	add("bob")
+	path, f = tokens("bob")
+	if _, err := e.srv.Store.DB().Exec("DELETE FROM tokens"); err != nil {
+		t.Fatal(err)
+	}
+	add("alice")
+	if rec := e.do(t, "dora", "POST", path, f, nil); rec.Code != http.StatusNotFound || left("alice") != 1 {
+		t.Errorf("a token that is gone: %d, alice has %d", rec.Code, left("alice"))
+	}
+	if rec := e.do(t, "dora", "POST", path, url.Values{}, nil); rec.Code != http.StatusNotFound || left("alice") != 1 {
+		t.Errorf("a form that does not name the ending: %d, alice has %d", rec.Code, left("alice"))
+	}
+	path, f = tokens("alice")
+	if rec := e.do(t, "dora", "POST", path, f, nil); rec.Code != http.StatusSeeOther || left("alice") != 0 {
+		t.Errorf("alice's token: %d, she has %d", rec.Code, left("alice"))
+	}
+	if a := last("token.revoke"); a.Actor != "dora" || a.Target != "alice" {
+		t.Errorf("the row: %+v", a)
+	}
+}
+
 func TestAdminActivity(t *testing.T) {
 	e := setup(t)
 	b := e.do(t, "dora", "GET", "/admin/activity", nil, nil).Body.String()
@@ -659,13 +746,13 @@ func TestAdminActivity(t *testing.T) {
 	}
 	// revoke alice's session
 	ss, _ := e.srv.Store.DB().Sessions()
-	var id int64
+	id := ""
 	for _, s := range ss {
 		if s.User == "alice" {
 			id = s.ID
 		}
 	}
-	if rec := e.do(t, "dora", "POST", "/admin/activity/sessions/"+strconv.FormatInt(id, 10)+"/revoke", url.Values{}, nil); rec.Code != http.StatusSeeOther {
+	if rec := e.do(t, "dora", "POST", "/admin/activity/sessions/"+id+"/revoke", url.Values{}, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("revoke session %d", rec.Code)
 	}
 	if rec := e.do(t, "alice", "GET", "/", nil, nil); rec.Code != http.StatusSeeOther {
@@ -679,7 +766,7 @@ func TestAdminActivity(t *testing.T) {
 	if b := e.do(t, "dora", "GET", "/admin/tokens", nil, nil).Body.String(); !strings.Contains(b, "…"+info.Last4) || !strings.Contains(b, ">Tokens · 1<") {
 		t.Fatal("token not listed")
 	}
-	if rec := e.do(t, "dora", "POST", "/admin/activity/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", url.Values{}, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/tokens" {
+	if rec := e.do(t, "dora", "POST", "/admin/activity/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", url.Values{"ending": {info.Last4}}, nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/tokens" {
 		t.Fatalf("revoke token %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	if l, _ := e.srv.Store.DB().UserTokens("bob"); len(l) != 0 {

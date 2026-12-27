@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/abno525/yars/internal/auth"
@@ -52,6 +53,9 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "setup.html", &page{Bare: true})
 }
 
+// longUsername refuses a name for a new account.
+var longUsername = "Username: at most " + strconv.Itoa(config.MaxUsername) + " characters"
+
 // setup creates the first account: an admin director, signed in at once.
 // The form carries the server's setup code, so the first visitor of an open
 // port is not the one who gets it.
@@ -76,6 +80,8 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !store.ValidID(name):
 		p.Error = "Username: letters, digits, dot, dash, underscore"
+	case config.LongName(name):
+		p.Error = longUsername
 	case emailProblem(email) != "":
 		p.Error = emailProblem(email)
 	default:

@@ -522,6 +522,25 @@ func TestUseraddEmail(t *testing.T) {
 	}
 }
 
+// useradd gives a name of 64 characters at most, as the website does, and
+// refuses a longer one before it asks for a password.
+func TestUseraddNameLength(t *testing.T) {
+	dir := t.TempDir()
+	if err := cmdInit([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	fits, in := strings.Repeat("a", 64), strings.NewReader("password-1\n")
+	if err := cmdUseradd([]string{"--data", dir, fits + "a"}, in, io.Discard); err == nil || err.Error() != "username: at most 64 characters" {
+		t.Errorf("65 characters: %v", err)
+	}
+	if in.Len() == 0 {
+		t.Error("the password was read")
+	}
+	if err := cmdUseradd([]string{"--data", dir, fits}, strings.NewReader("password-1\n"), io.Discard); err != nil {
+		t.Errorf("64 characters: %v", err)
+	}
+}
+
 // useradd and passwd ask for a password as the website does: 10 characters
 // at least (characters, not bytes) and 72 bytes at most (bcrypt's limit);
 // another is refused with the reason and changes nothing.

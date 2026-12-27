@@ -72,10 +72,7 @@ func TestAccessAskedAgainAfterTheBody(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := setupEnv(t)
-			e.gs.NeedsTwoFactor = func(u config.User) bool {
-				need, err := e.st.NeedsTwoFactor(u)
-				return need || err != nil
-			}
+			e.gs.NeedsTwoFactor = e.st.NeedsTwoFactor
 			pw := "pw"
 			if c.token {
 				pw = e.tokR

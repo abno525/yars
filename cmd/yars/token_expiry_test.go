@@ -56,12 +56,35 @@ func TestTokenRevokeSaysWhat(t *testing.T) {
 	}
 }
 
+// yars token add --name takes 64 characters at most, as the website does.
+func TestTokenAddNameLength(t *testing.T) {
+	dir := accounts(t, false, "ann")
+	if code, out, e := yars(t, "", "token", "add", "--data", dir, "--name", strings.Repeat("ä", 65), "ann"); code != 1 || out != "" || e != "yars: token name: at most 64 characters\n" {
+		t.Errorf("65 characters: exit %d %q %q", code, out, e)
+	}
+	if code, _, e := yars(t, "", "token", "add", "--data", dir, "--name", strings.Repeat("ä", 64), "ann"); code != 0 {
+		t.Errorf("64 characters: exit %d %q", code, e)
+	}
+}
+
 // yars token list lists every token. A name is refused: the list would not be
 // of that account alone.
 func TestTokenListTakesNoName(t *testing.T) {
 	dir := accounts(t, false, "ann")
 	code, out, e := yars(t, "", "token", "list", "--data", dir, "ann")
 	if code != 2 || out != "" || e != "yars: usage: yars token list --data <dir>\n" {
+		t.Errorf("exit %d %q %q", code, out, e)
+	}
+}
+
+// yars token list that cannot read the tokens says so: an empty list would say
+// that there are none.
+func TestTokenListFails(t *testing.T) {
+	dir := accounts(t, false, "ann")
+	if _, err := openDB(t, dir).Exec("ALTER TABLE tokens RENAME TO gone"); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, e := yars(t, "", "token", "list", "--data", dir); code != 1 || out != "" || !strings.Contains(e, "no such table") {
 		t.Errorf("exit %d %q %q", code, out, e)
 	}
 }

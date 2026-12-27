@@ -75,6 +75,28 @@ func TestGitLoginLockout(t *testing.T) {
 	}
 }
 
+// A long name is refused as an unknown one is, and what is stored of it stays
+// short.
+func TestGitLoginLongName(t *testing.T) {
+	srv, _, d := setupDB(t)
+	name := strings.Repeat("a", 100<<10)
+	for range db.LoginTries {
+		if c := status(t, "GET", srv.URL+acmeRefs, name, "x"); c != 401 {
+			t.Fatalf("%d", c)
+		}
+	}
+	if _, locked, err := d.LockedUntil(name); err != nil || !locked {
+		t.Errorf("not locked out, %v", err)
+	}
+	var stored int
+	if err := d.QueryRow("SELECT max(length(username)) FROM login_attempts").Scan(&stored); err != nil || stored > 100 {
+		t.Errorf("%d letters are stored, %v", stored, err)
+	}
+	if l, err := d.AuditLog(10); err != nil || len(l) != 1 || l[0].Action != db.LoginLocked || l[0].Target != config.CutName(name) {
+		t.Errorf("audit %+v, %v", l, err)
+	}
+}
+
 // Many first requests of one login at once (a clone) all get through: the
 // same credentials are checked once while that check runs, instead of each
 // counting as a login attempt in flight, past the lockout's limit refused.

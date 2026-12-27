@@ -1,10 +1,12 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 )
 
 // An account with a temporary password (an admin's Add user or Reset
@@ -73,7 +75,12 @@ func (s *Server) passwordSet(w http.ResponseWriter, r *http.Request) {
 	}
 	// every session of the account ends (the temporary one too); this
 	// browser signs in again with the new password
-	if err := s.Store.SetOwnPassword(hash, u); err != nil {
+	err = s.Store.SetOwnPassword(hash, u)
+	if errors.Is(err, db.ErrAccountChanged) { // reset again meanwhile, which ended this session
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if err != nil {
 		s.fail(w, err)
 		return
 	}

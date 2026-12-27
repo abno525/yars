@@ -165,6 +165,8 @@ func TestDeployGuideLogLines(t *testing.T) {
 		logLine(t, slog.LevelWarn, "login failed", "user", "alice", "remote", "127.0.0.1:53412", "forwarded_for", "203.0.113.9", "req", "7c1e0b3a"),
 		logLine(t, slog.LevelWarn, "git login failed", "user", "alice", "remote", "127.0.0.1:53418", "forwarded_for", "203.0.113.9", "req", "0d5f9a21"),
 		logLine(t, slog.LevelWarn, "login locked", "user", "alice", "until", "2026-11-26T14:15:00Z"),
+		logLine(t, slog.LevelWarn, "wrong password of a signed-in account", "user", "alice", "remote", "127.0.0.1:53412", "forwarded_for", "203.0.113.9", "req", "7c1e0b3a"),
+		logLine(t, slog.LevelWarn, "wrong code of a signed-in account", "user", "alice", "remote", "127.0.0.1:53412", "forwarded_for", "203.0.113.9", "req", "0d5f9a21"),
 	} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("the deploy guide lacks %q", want)
@@ -242,6 +244,8 @@ func TestDeployGuideFail2banPattern(t *testing.T) {
 	// other lines ban nobody
 	for _, line := range []string{
 		logLine(t, slog.LevelWarn, "login locked", "user", "alice", "until", "2026-11-26T14:15:00Z"),
+		logLine(t, slog.LevelWarn, "wrong password of a signed-in account", "user", "alice", "remote", real+":1", "forwarded_for", other, "req", "4f2a9c1b"),
+		logLine(t, slog.LevelWarn, "wrong code of a signed-in account", "user", "alice", "remote", real+":1", "forwarded_for", other, "req", "4f2a9c1b"),
 		logLine(t, slog.LevelInfo, "request", "req", "4f2a9c1b", "method", "POST", "route", "POST /login", "status", 401, "ms", 80),
 		logLine(t, slog.LevelInfo, "login failed", "user", "alice", "remote", real+":1"),
 		logLine(t, slog.LevelWarn, "request failed", "err", `msg="login failed" user=alice remote=`+other+":1 "),

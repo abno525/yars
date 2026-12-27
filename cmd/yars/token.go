@@ -70,7 +70,11 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 	tk.Logger = termLogger()
 	switch args[0] {
 	case "list":
-		for _, t := range tk.List() {
+		tokens, err := tk.List()
+		if err != nil {
+			return 1, err
+		}
+		for _, t := range tokens {
 			e := strings.Join(t.Engagements, ",")
 			if e == "" {
 				e = "all"
@@ -95,7 +99,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 		}
 		if args[0] == "revoke" {
 			if flagGiven(fs, "id") {
-				if err := tk.RevokeID("cli", *id, user); err != nil {
+				if err := tk.RevokeID("cli", *id, user, ""); err != nil {
 					return 1, err
 				}
 				fmt.Fprintf(out, "revoked token #%d of %s\n", *id, word(user))

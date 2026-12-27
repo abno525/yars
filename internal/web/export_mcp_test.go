@@ -278,7 +278,7 @@ func TestExportJobChecksTheAccountAgain(t *testing.T) {
 		lose func(*env, config.User) error
 		why  string
 	}{
-		"revoked": {"download:zip", func(e *env, u config.User) error { return e.srv.Tokens.RevokeID("dora", u.Token, "") }, noToken},
+		"revoked": {"download:zip", func(e *env, u config.User) error { return e.srv.Tokens.RevokeID("dora", u.Token, "", "") }, noToken},
 		"expired": {"docx", func(e *env, u config.User) error {
 			_, err := e.srv.Store.DB().Exec("UPDATE tokens SET expires = '2026-01-01T00:00:00Z'")
 			return err

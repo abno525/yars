@@ -44,7 +44,9 @@ func (s *Server) tabExtras() (counts map[string]int, dots map[string]string) {
 			dots["rules"] = strconv.Itoa(n) + " invalid"
 		}
 	}
-	counts["tokens"] = len(s.Tokens.List())
+	if l, err := s.Tokens.List(); err == nil {
+		counts["tokens"] = len(l)
+	}
 	if h := s.lastHealth.Load(); h != nil && h.Errors > 0 {
 		dots["system"] = plural(h.Errors, "error")
 	}

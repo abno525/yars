@@ -282,7 +282,7 @@ func TestTokenFormWithTwoFactor(t *testing.T) {
 		t.Fatalf("a wrong password: %d", rec.Code)
 	}
 	form.Set("password", "pw")
-	if rec := e.do(t, "alice", "POST", "/settings/tokens/new", form, nil); rec.Code != http.StatusSeeOther || len(e.srv.Tokens.ListFor("alice")) != 1 {
+	if rec := e.do(t, "alice", "POST", "/settings/tokens/new", form, nil); rec.Code != http.StatusSeeOther || len(e.tokensOf(t, "alice")) != 1 {
 		t.Fatalf("the right password: %d\n%s", rec.Code, rec.Body.String())
 	}
 }

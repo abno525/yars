@@ -131,7 +131,7 @@ func TestLostAuditLines(t *testing.T) {
 			t.Errorf("%s by %s: %d lines", action, user, n)
 		}
 	}
-	if rec := e.do(t, "alice", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", nil, nil); rec.Code != http.StatusSeeOther {
+	if rec := e.do(t, "alice", "POST", "/settings/tokens/"+strconv.FormatInt(info.ID, 10)+"/revoke", url.Values{"ending": {info.Last4}}, nil); rec.Code != http.StatusSeeOther {
 		t.Errorf("revoke: %d", rec.Code)
 	}
 	lost("token.revoke", "alice")

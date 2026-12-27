@@ -41,7 +41,7 @@ func TestMustChangeRefusesTokensAndCheck(t *testing.T) {
 		t.Fatal("a git token works before the new password")
 	}
 	nh, _ := HashPassword("new-password-1")
-	if err := d.ChangePassword("pen2", nh); err != nil {
+	if err := d.ChangePassword(config.User{Username: "pen2", PasswordHash: temp}, nh); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := tk.Verify(mcp, db.TokenMCP); !ok {
@@ -51,7 +51,7 @@ func TestMustChangeRefusesTokensAndCheck(t *testing.T) {
 	if _, _, ok := tk.Verify(git, db.TokenGit); !ok {
 		t.Fatal("the git token after the new password")
 	}
-	if l := tk.ListFor("pen2"); len(l) != 2 {
+	if l, err := tk.ListFor("pen2"); err != nil || len(l) != 2 {
 		t.Fatalf("tokens after the reset: %d", len(l))
 	}
 	if _, ok := a.Check("pen2", "new-password-1"); !ok {

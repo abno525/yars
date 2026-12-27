@@ -464,7 +464,11 @@ func (s *Server) issueJob(u config.User, engID string, t ticks, v, status, note,
 // read changed the report of t, a change of the team its testers, or a merge its
 // test coverage.
 func (s *Server) stillIssues(u config.User, engID, v string, t ticks, rd issueRead) error {
-	if now, ok := s.Auth.Lookup(u.Username); !ok || !canManage(s.Store.In(now, engID)) {
+	account, ok, err := s.Auth.Account(u.Username)
+	if err != nil {
+		return err
+	}
+	if !ok || !canManage(s.Store.In(account, engID)) {
 		return jobRefusal(notDirector)
 	}
 	changed, err := changedSince(rd.repo, rd.head, slices.Concat(t.Findings, t.Withdrawn)) // a withdrawn one's title is in it
