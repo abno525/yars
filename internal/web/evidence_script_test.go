@@ -134,7 +134,7 @@ func TestUploadScriptLinkDisturbsNobody(t *testing.T) {
 		"var s = late ? to : from, e = to;",
 		"if (typing) s = e = v.indexOf('\\n', to) + 1 || v.length;",
 		"|| typing && s === to ? '\\n' : '';",
-		"ta.value = v.slice(0, s) + pre + text + '\\n' + v.slice(e);",
+		"yarsPut(ta, s, e, pre + text + '\\n');",
 		"var keep = late && (typing || from < to) && s >= to;",
 		"ta.setSelectionRange(keep ? from : end, keep ? to : end);",
 		"var at = document.activeElement;\n",

@@ -14,24 +14,29 @@
 // link then goes after a selection, not over it, the selection stays, and the
 // focus is taken from nothing that has it. After a click or a key in the box
 // since the file was added (yarsTyping) someone writes there: the link goes
-// below the line of the caret, and the caret stays where it is.
+// below the line of the caret, and the caret stays where it is. It waits for the
+// word an input method is writing there.
 function yarsInsert(form, text, late) {
   var ta = form && form.querySelector('textarea[name=body]');
   if (!ta) return;
+  if (late && ta === yarsComposing) {
+    ta.addEventListener('compositionend', function () { setTimeout(function () { yarsInsert(form, text, late); }, 0); }, {once: true});
+    return;
+  }
   var from = ta.selectionStart || 0, to = ta.selectionEnd || 0, v = ta.value;
   var typing = late && ta.yarsTyping;
   var s = late ? to : from, e = to;
   if (typing) s = e = v.indexOf('\n', to) + 1 || v.length; // the next line, or the end
   if (ta.yarsAfter && ta.yarsAfter.v === v) s = e = ta.yarsAfter.at;
   var pre = s > 0 && v.charAt(s - 1) !== '\n' || typing && s === to ? '\n' : '';
-  ta.value = v.slice(0, s) + pre + text + '\n' + v.slice(e);
+  var at = document.activeElement;
+  // the page stays at the file: the caret can be a long text away from it
+  if (!late || !at || at === document.body) ta.focus({preventScroll: true});
+  yarsPut(ta, s, e, pre + text + '\n');
   var end = s + pre.length + text.length + 1;
   var keep = late && (typing || from < to) && s >= to;
   ta.setSelectionRange(keep ? from : end, keep ? to : end);
   ta.yarsAfter = {v: ta.value, at: end};
-  var at = document.activeElement;
-  // the page stays at the file: the caret can be a long text away from it
-  if (!late || !at || at === document.body) ta.focus({preventScroll: true});
   form.classList.add('dirty');
   if (window.htmx) htmx.trigger(ta, 'keyup');
 }

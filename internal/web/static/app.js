@@ -982,17 +982,29 @@ document.addEventListener('DOMContentLoaded', function () {
       false, function () { history.pushState({htmx: true}, '', was); });
   };
 });
+// yarsPut writes text in the place of s to e of the text box ta, as a key does:
+// the page hears of it (the draft, the dot in the heading) and Undo takes it
+// back. Only the browser's own insert keeps the steps of Undo, and it writes into
+// the box that has the focus. Any other gets its text set, which ends them.
+function yarsPut(ta, s, e, text) {
+  if (document.activeElement === ta) {
+    ta.setSelectionRange(s, e);
+    if (document.execCommand('insertText', false, text)) return;
+  }
+  ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
+  ta.setSelectionRange(s + text.length, s + text.length);
+  ta.dispatchEvent(new Event('input', {bubbles: true}));
+}
 // Quote request: a request block goes into the reply at the cursor.
 document.addEventListener('click', function (evt) {
   var b = evt.target.closest && evt.target.closest('[data-quote]');
   if (!b) return;
   var ta = b.closest('form') && b.closest('form').querySelector('textarea[name=text]');
   if (!ta) return;
-  var s = ta.selectionStart || 0, e = ta.selectionEnd || 0, v = ta.value, q = b.getAttribute('data-quote');
-  var pre = s > 0 && v.charAt(s - 1) !== '\n' ? '\n' : '';
-  ta.value = v.slice(0, s) + pre + q + v.slice(e);
-  ta.selectionStart = ta.selectionEnd = s + pre.length + q.length;
+  var s = ta.selectionStart || 0, e = ta.selectionEnd || 0;
+  var pre = s > 0 && ta.value.charAt(s - 1) !== '\n' ? '\n' : '';
   ta.focus();
+  yarsPut(ta, s, e, pre + b.getAttribute('data-quote'));
 });
 
 /* ---------- findings list and director inbox: bulk state change ---------- */
