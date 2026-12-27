@@ -41,7 +41,7 @@ func TestMustChangeRefusesTokensAndCheck(t *testing.T) {
 		t.Fatal("a git token works before the new password")
 	}
 	nh, _ := HashPassword("new-password-1")
-	if err := d.ChangePassword("pen2", nh); err != nil {
+	if err := d.ChangePassword(config.User{Username: "pen2", PasswordHash: temp}, nh); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := tk.Verify(mcp, db.TokenMCP); !ok {

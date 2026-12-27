@@ -73,7 +73,7 @@ func TestTwoFactorTables(t *testing.T) {
 	if n, err := d.RecoveryLeft("bob"); err != nil || n != 3 {
 		t.Errorf("%d codes left, %v", n, err)
 	}
-	if err := d.SetRecovery("bob", []string{"n1", "n2"}); err != nil {
+	if err := d.SetRecovery(bobUser, []string{"n1", "n2"}); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _, _ := d.UseRecovery("bob", "h1"); ok {
@@ -98,7 +98,7 @@ func TestTwoFactorTables(t *testing.T) {
 	if u, _, _ := d.User("bob"); u.TwoFactor || count(t, d, "recovery_codes") != 0 {
 		t.Error("something is left after off")
 	}
-	if err := d.SetRecovery("bob", []string{"x"}); err == nil {
+	if err := d.SetRecovery(bobUser, []string{"x"}); err == nil {
 		t.Error("recovery codes without a second factor")
 	}
 	if err := d.SetTwoFactor(bobUser, "enc", 1, []string{"h1"}, ""); err != nil {
@@ -247,6 +247,43 @@ func TestSetTwoFactorOnlyAsChecked(t *testing.T) {
 			}
 			if a, b := count(t, d, "two_factor"), count(t, d, "recovery_codes"); a+b != 0 {
 				t.Errorf("%d and %d rows", a, b)
+			}
+		})
+	}
+}
+
+// What an account changes of its own login is stored only while it has the
+// password that was checked: one that was set since stands, with the second
+// factor as it was.
+func TestOwnChangeOnlyAsChecked(t *testing.T) {
+	for name, set := range map[string]func(d *DB) error{
+		"an admin's reset": func(d *DB) error { return d.ResetPassword("bob", "new") },
+		"yars passwd":      func(d *DB) error { return d.SetPassword("bob", "new") },
+		"deleted":          func(d *DB) error { return d.DeleteUser("bob") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := withAccounts(t)
+			if err := d.SetTwoFactor(bobUser, "enc", 0, []string{"h1"}, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := set(d); err != nil {
+				t.Fatal(err)
+			}
+			was, there, err := d.User("bob")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, off := d.DropOwnTwoFactor(bobUser, "")
+			for what, err := range map[string]error{"the password": d.ChangePassword(bobUser, "own"), "the recovery codes": d.SetRecovery(bobUser, []string{"x"}), "2FA off": off} {
+				if !errors.Is(err, ErrAccountChanged) {
+					t.Errorf("%s: %v", what, err)
+				}
+			}
+			if u, _, err := d.User("bob"); err != nil || u != was {
+				t.Errorf("%+v, was %+v (%v)", u, was, err)
+			}
+			if ok, _, _ := d.UseRecovery("bob", "h1"); ok != there {
+				t.Errorf("the old recovery code: %v", ok)
 			}
 		})
 	}

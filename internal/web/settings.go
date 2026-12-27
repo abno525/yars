@@ -347,7 +347,12 @@ func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// every session of the account ends; this browser signs in again
-	if err := s.Store.SetOwnPassword(hash, u); err != nil {
+	err = s.Store.SetOwnPassword(hash, u)
+	if errors.Is(err, db.ErrAccountChanged) { // reset meanwhile
+		s.settingsError(w, r, func(v *settingsView) { v.PasswordErr = "Current password is wrong" })
+		return
+	}
+	if err != nil {
 		s.fail(w, err)
 		return
 	}

@@ -131,7 +131,8 @@ func TestStartAndFinish(t *testing.T) {
 		t.Errorf("audit %q", got)
 	}
 	// without a second factor the first step is all
-	if _, err := f.TurnOff("alice", tok); err != nil {
+	u, _ := f.Lookup("alice")
+	if _, err := f.TurnOff(u, tok); err != nil {
 		t.Fatal(err)
 	}
 	if f.sessions(t) != 1 {
@@ -362,7 +363,8 @@ func TestUnreadableSecretRecoveryWorks(t *testing.T) {
 		t.Error("a recovery code was good twice")
 	}
 	// new ones replace all the old ones
-	codes, err := f.NewCodes("alice")
+	u, _ := f.Lookup("alice")
+	codes, err := f.NewCodes(u)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,10 +398,11 @@ func TestLoginRefusesWithTwoFactor(t *testing.T) {
 // it.
 func TestLoginBegunBefore(t *testing.T) {
 	f := newFactor(t)
-	if _, err := f.TurnOff("alice", ""); err != nil {
+	u, _ := f.Lookup("alice")
+	if _, err := f.TurnOff(u, ""); err != nil {
 		t.Fatal(err)
 	}
-	u, _ := f.Lookup("alice")
+	u, _ = f.Lookup("alice")
 	if _, err := f.TurnOn(u, f.secret, 0, ""); err != nil {
 		t.Fatal(err)
 	}

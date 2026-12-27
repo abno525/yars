@@ -237,8 +237,9 @@ func (s *Server) factorChangePage(v factorView) http.HandlerFunc {
 
 // factorChange is a change of a second factor that is on: the password, then
 // a code of the app or a recovery code, then do. The password comes first, so
-// a mistake in it uses no code up. Both count as login tries.
-func (s *Server) factorChange(form factorView, do func(http.ResponseWriter, *http.Request, config.User)) http.HandlerFunc {
+// a mistake in it uses no code up. Both count as login tries. do answers only
+// when it returns no error.
+func (s *Server) factorChange(form factorView, do func(http.ResponseWriter, *http.Request, config.User) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u, v := auth.UserFrom(r.Context()), form
 		switch {
@@ -250,26 +251,32 @@ func (s *Server) factorChange(form factorView, do func(http.ResponseWriter, *htt
 		case !s.Auth.Code(u.Username, r.PostFormValue("code")):
 			v.Error = "Wrong code"
 		default:
-			do(w, r, u)
-			return
+			err := do(w, r, u)
+			if err == nil {
+				return
+			}
+			if !errors.Is(err, db.ErrAccountChanged) {
+				s.fail(w, err)
+				return
+			}
+			v.Error = "Password is wrong" // reset meanwhile
 		}
 		s.renderFactor(w, r, v)
 	}
 }
 
-func (s *Server) factorNewCodes(w http.ResponseWriter, r *http.Request, u config.User) {
-	codes, err := s.Auth.NewCodes(u.Username, ownFactor(u, "new recovery codes"))
-	if err != nil {
-		s.fail(w, err)
-		return
+func (s *Server) factorNewCodes(w http.ResponseWriter, r *http.Request, u config.User) error {
+	codes, err := s.Auth.NewCodes(u, ownFactor(u, "new recovery codes"))
+	if err == nil {
+		s.showCodes(w, r, codes)
 	}
-	s.showCodes(w, r, codes)
+	return err
 }
 
-func (s *Server) factorTurnOff(w http.ResponseWriter, r *http.Request, u config.User) {
-	if _, err := s.Auth.TurnOff(u.Username, sessionOf(r), ownFactor(u, "off")); err != nil {
-		s.fail(w, err)
-		return
+func (s *Server) factorTurnOff(w http.ResponseWriter, r *http.Request, u config.User) error {
+	_, err := s.Auth.TurnOff(u, sessionOf(r), ownFactor(u, "off"))
+	if err == nil {
+		http.Redirect(w, r, "/settings", http.StatusSeeOther)
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	return err
 }

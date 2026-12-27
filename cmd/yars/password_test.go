@@ -126,13 +126,14 @@ func TestPipedPasswordMustChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := openDB(t, dir)
-	if u, _, _ := d.User("bob"); !u.MustChange {
+	bob, _, _ := d.User("bob")
+	if !bob.MustChange {
 		t.Fatal("useradd with a piped password: no new password is asked at the first login")
 	}
 	if !strings.Contains(out.String(), "added bob as director (admin)\nthe first login asks for a new password\n") {
 		t.Fatalf("output %q", out.String())
 	}
-	if err := d.ChangePassword("bob", "x"); err != nil { // bob set his own
+	if err := d.ChangePassword(bob, "x"); err != nil { // bob set his own
 		t.Fatal(err)
 	}
 	out.Reset()

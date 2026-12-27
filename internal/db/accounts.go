@@ -423,32 +423,48 @@ func (d *DB) DeleteUserReport(name string, line ...Line) (Deleted, error) {
 // are kept; revoke them separately. An MCP account gets none, here and in the
 // two below (ErrMCPAccount).
 func (d *DB) SetPassword(name, hash string, line ...Line) error {
-	return d.setPassword(name, hash, "", line)
+	return d.Tx(func(tx *Tx) error { return tx.setPassword(name, hash, "", line) })
 }
 
 // ResetPassword is SetPassword with a temporary password an admin gave: the
 // user must set a new one before anything else.
 func (d *DB) ResetPassword(name, hash string, line ...Line) error {
-	return d.setPassword(name, hash, ", must_change = 1", line)
+	return d.Tx(func(tx *Tx) error { return tx.setPassword(name, hash, ", must_change = 1", line) })
 }
 
-// ChangePassword is the user's own new password: SetPassword that also
-// ends the need to set one.
-func (d *DB) ChangePassword(name, hash string, line ...Line) error {
-	return d.setPassword(name, hash, ", must_change = 0", line)
-}
-
-func (d *DB) setPassword(name, hash, also string, line []Line) error {
+// ChangePassword is u's own new password: SetPassword that also ends the need
+// to set one. A password that was set since u was read, an admin's reset among
+// them, stands (ErrAccountChanged).
+func (d *DB) ChangePassword(u config.User, hash string, line ...Line) error {
 	return d.Tx(func(tx *Tx) error {
-		if err := notMCP(tx, name); err != nil {
+		if err := samePassword(tx, u); err != nil {
 			return err
 		}
-		if err := tx.updateUser(name, line, "UPDATE users SET password_hash = ?"+also+" WHERE username = ?", hash, name); err != nil {
-			return err
-		}
-		_, err := tx.Exec("DELETE FROM sessions WHERE username = ?", name)
-		return err
+		return tx.setPassword(u.Username, hash, ", must_change = 0", line)
 	})
+}
+
+// samePassword returns ErrAccountChanged when u was deleted or has another
+// password than u says. An account's own change of its login asks this in its
+// transaction: the password it was allowed with is still the account's.
+func samePassword(tx *Tx, u config.User) error {
+	var n int
+	err := tx.QueryRow("SELECT count(*) FROM users WHERE username = ? AND password_hash = ?", u.Username, u.PasswordHash).Scan(&n)
+	if err == nil && n != 1 {
+		return ErrAccountChanged
+	}
+	return err
+}
+
+func (tx *Tx) setPassword(name, hash, also string, line []Line) error {
+	if err := notMCP(tx, name); err != nil {
+		return err
+	}
+	if err := tx.updateUser(name, line, "UPDATE users SET password_hash = ?"+also+" WHERE username = ?", hash, name); err != nil {
+		return err
+	}
+	_, err := tx.Exec("DELETE FROM sessions WHERE username = ?", name)
+	return err
 }
 
 func (d *DB) SetRole(name, role string, line ...Line) error {

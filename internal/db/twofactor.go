@@ -142,10 +142,14 @@ func (d *DB) UseRecovery(name, hash string) (ok bool, left int, err error) {
 	return ok && err == nil, left, err
 }
 
-// SetRecovery replaces the recovery codes of an account whose second factor
-// is on.
-func (d *DB) SetRecovery(name string, hashes []string, line ...Line) error {
+// SetRecovery replaces the recovery codes of u, whose second factor is on;
+// ErrAccountChanged when u's password was set since u was read.
+func (d *DB) SetRecovery(u config.User, hashes []string, line ...Line) error {
+	name := u.Username
 	return d.Tx(func(tx *Tx) error {
+		if err := samePassword(tx, u); err != nil {
+			return err
+		}
 		if on, err := hasTwoFactor(tx, name); err != nil {
 			return err
 		} else if !on {
@@ -170,26 +174,41 @@ func (d *DB) RecoveryLeft(name string) (int, error) {
 // DropTwoFactor turns it off and ends the account's sessions but the one
 // stored as keep ("" = none kept). It reports whether it was on; when not,
 // nothing changes.
-func (d *DB) DropTwoFactor(name, keep string, line ...Line) (bool, error) {
-	var was bool
-	err := d.Tx(func(tx *Tx) error {
-		res, err := tx.Exec("DELETE FROM two_factor WHERE username = ?", name)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return nil
-		}
-		was = true
-		if err := putRecovery(tx, name, nil); err != nil {
-			return err
-		}
-		if err := endSessions(tx, name, keep); err != nil {
-			return err
-		}
-		return tx.lines(line)
+func (d *DB) DropTwoFactor(name, keep string, line ...Line) (was bool, err error) {
+	err = d.Tx(func(tx *Tx) (err error) {
+		was, err = tx.dropTwoFactor(name, keep, line)
+		return err
 	})
 	return was && err == nil, err
+}
+
+// DropOwnTwoFactor is DropTwoFactor by u itself; ErrAccountChanged when u's
+// password was set since u was read.
+func (d *DB) DropOwnTwoFactor(u config.User, keep string, line ...Line) (was bool, err error) {
+	err = d.Tx(func(tx *Tx) (err error) {
+		if err = samePassword(tx, u); err == nil {
+			was, err = tx.dropTwoFactor(u.Username, keep, line)
+		}
+		return err
+	})
+	return was && err == nil, err
+}
+
+func (tx *Tx) dropTwoFactor(name, keep string, line []Line) (bool, error) {
+	res, err := tx.Exec("DELETE FROM two_factor WHERE username = ?", name)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return false, nil
+	}
+	if err := putRecovery(tx, name, nil); err != nil {
+		return false, err
+	}
+	if err := endSessions(tx, name, keep); err != nil {
+		return false, err
+	}
+	return true, tx.lines(line)
 }
 
 // TwoFactorCount is the number of accounts with a second factor.

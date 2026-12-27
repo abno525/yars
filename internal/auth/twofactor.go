@@ -327,19 +327,21 @@ func (a *Auth) TurnOn(u config.User, secret string, step int64, keep string, lin
 	return codes, a.db.SetTwoFactor(u, enc, step, hashes, hashSecret(keep), line...)
 }
 
-// NewCodes replaces username's recovery codes.
-func (a *Auth) NewCodes(username string, line ...db.Line) ([]string, error) {
-	codes, hashes, err := recoverySet(username)
+// NewCodes replaces u's recovery codes. u is the account as it was before its
+// password was checked, here and in TurnOff: one that got another since is
+// refused (db.ErrAccountChanged).
+func (a *Auth) NewCodes(u config.User, line ...db.Line) ([]string, error) {
+	codes, hashes, err := recoverySet(u.Username)
 	if err != nil {
 		return nil, err
 	}
-	return codes, a.db.SetRecovery(username, hashes, line...)
+	return codes, a.db.SetRecovery(u, hashes, line...)
 }
 
-// TurnOff ends username's second factor and its sessions but keep ("" = none
-// kept); false when it had none.
-func (a *Auth) TurnOff(username, keep string, line ...db.Line) (bool, error) {
-	return a.db.DropTwoFactor(username, hashSecret(keep), line...)
+// TurnOff ends u's own second factor and its sessions but keep; false when it
+// had none.
+func (a *Auth) TurnOff(u config.User, keep string, line ...db.Line) (bool, error) {
+	return a.db.DropOwnTwoFactor(u, hashSecret(keep), line...)
 }
 
 func recoverySet(username string) (codes, hashes []string, err error) {

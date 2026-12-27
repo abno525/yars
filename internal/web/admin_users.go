@@ -106,12 +106,12 @@ func (s *Server) userFactorReset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	actor := auth.UserFrom(r.Context()).Username
-	if u.Username == actor {
+	actor := auth.UserFrom(r.Context())
+	if u.Username == actor.Username {
 		s.usersPage(w, r, http.StatusBadRequest, usersAdmin{Error: "Your own: in Settings"})
 		return
 	}
-	if _, err := s.Auth.TurnOff(u.Username, "", db.Line{Actor: actor, Action: "user.2fa", Target: u.Username, Detail: "reset"}); err != nil {
+	if err := s.Store.ResetAccountTwoFactor(u.Username, actor); err != nil {
 		s.fail(w, err)
 		return
 	}
