@@ -50,6 +50,44 @@ func TestTemplatesSaveListGetDelete(t *testing.T) {
 	}
 }
 
+// A new template has the name of its title, with a number behind it while that
+// is taken, and its title follows the rule of a finding's.
+func TestCreateTemplate(t *testing.T) {
+	s, dir := withEngagement(t)
+	odd := filepath.Join(dir, ".yars", "templates", "odd.md")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(odd), 0o700), os.WriteFile(odd, []byte("no template"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ title, slug string }{{" Missing HSTS ", "missing-hsts"}, {"Missing HSTS", "missing-hsts-2"}, {"missing: HSTS", "missing-hsts-3"}, {"New", "new-2"}, {"Odd", "odd-2"}} {
+		slug, err := s.CreateTemplate(c.title, s.NewTemplate("x"), alice)
+		if err != nil || slug != c.slug {
+			t.Fatalf("%q: %q, %v, want %q", c.title, slug, err, c.slug)
+		}
+		if tp, err := s.Template(slug); err != nil || tp.F.Meta.Title != strings.TrimSpace(c.title) {
+			t.Fatalf("%s: %v, title %q", slug, err, tp.F.Meta.Title)
+		}
+	}
+	long := strings.Repeat("a", 201)
+	for _, bad := range []string{"", " ", "a\nb", "a\x00b", long} {
+		if slug, err := s.CreateTemplate(bad, s.NewTemplate("x"), alice); !errors.Is(err, ErrInvalidValue) || slug != "" {
+			t.Errorf("%.10q: %q, %v", bad, slug, err)
+		}
+		if err := s.UpdateTemplateHead("new-2", &bad, nil, alice); !errors.Is(err, ErrInvalidValue) {
+			t.Errorf("a change to %.10q: %v", bad, err)
+		}
+	}
+	title, sev := "Newer", "high"
+	if err := s.UpdateTemplateHead("new-2", &title, &sev, alice); err != nil {
+		t.Fatal(err)
+	}
+	if tp, err := s.Template("new-2"); err != nil || tp.F.Meta.Title != title || tp.F.Meta.Severity != sev {
+		t.Fatalf("%v, %+v", err, tp.F.Meta)
+	}
+	if err := s.UpdateTemplateHead("none", &title, nil, alice); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("no such template: %v", err)
+	}
+}
+
 func TestTemplateSectionConflict(t *testing.T) {
 	s, _ := withEngagement(t)
 	newTemplate(t, s, "hsts", "HSTS")
