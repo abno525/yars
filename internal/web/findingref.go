@@ -13,7 +13,33 @@ import (
 func (s *Server) findingRef(w http.ResponseWriter, r *http.Request) (store.FindingRef, bool) {
 	ref, err := s.Store.Finding(r.PathValue("eng"), r.PathValue("fid"))
 	if err != nil {
-		s.fail(w, err)
+		s.gone(w, r, err)
+		return ref, false
+	}
+	return ref, true
+}
+
+// gone answers a request for a finding that could not be read (err): of one that
+// was moved, where it is now, for who may see it there. That is a 404 too: htmx
+// puts a 409 in the place of the editor that sent the text.
+func (s *Server) gone(w http.ResponseWriter, r *http.Request, err error) {
+	if at, ok := s.movedTo(r); ok {
+		http.Error(w, movedText(at), http.StatusNotFound)
+		return
+	}
+	s.fail(w, err)
+}
+
+// partRef is findingRef for the GET of a part that the page itself fetches
+// again: one of a finding that is gone reloads the page (HX-Refresh), which then
+// says so. With something unsaved on it the page stays (app.js).
+func (s *Server) partRef(w http.ResponseWriter, r *http.Request) (store.FindingRef, bool) {
+	ref, err := s.Store.Finding(r.PathValue("eng"), r.PathValue("fid"))
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			w.Header().Set("HX-Refresh", "true")
+		}
+		s.gone(w, r, err)
 		return ref, false
 	}
 	return ref, true
@@ -32,16 +58,13 @@ func (s *Server) locked(r *http.Request, ref store.FindingRef) bool {
 }
 
 // liveRef is findingRef for a read panel's GET: a live refresh of a panel
-// that is still current gets 204; one of a finding that is gone reloads
-// the page (HX-Refresh), which then says so.
+// that is still current gets 204, and one of a finding that is gone is
+// answered as partRef does.
 func (s *Server) liveRef(w http.ResponseWriter, r *http.Request) (store.FindingRef, bool) {
-	ref, err := s.Store.Finding(r.PathValue("eng"), r.PathValue("fid"))
-	if err != nil {
-		if r.URL.Query().Get("live") != "" && errors.Is(err, store.ErrNotFound) {
-			w.Header().Set("HX-Refresh", "true")
-		}
-		s.fail(w, err)
-		return ref, false
+	load := s.findingRef
+	if r.URL.Query().Get("live") != "" {
+		load = s.partRef
 	}
-	return ref, !s.unchanged(w, r, ref)
+	ref, ok := load(w, r)
+	return ref, ok && !s.unchanged(w, r, ref)
 }

@@ -197,10 +197,15 @@ func (s *Server) renderMoveGone(w http.ResponseWriter, status int, p *page, m db
 // to, or err.
 func (s *Server) moveGone(w http.ResponseWriter, r *http.Request, err error) {
 	if at, ok := s.movedTo(r); ok { // pressed in a second tab
-		http.Error(w, "the finding was moved to "+at.EngID+"; it is "+at.F.Meta.ID+" there", http.StatusConflict)
+		http.Error(w, movedText(at), http.StatusConflict)
 		return
 	}
 	s.fail(w, err)
+}
+
+// movedText says where a moved finding is now.
+func movedText(at store.FindingRef) string {
+	return "the finding was moved to " + at.EngID + "; it is " + at.F.Meta.ID + " there"
 }
 
 // moveWaits is whether the finding of r's path is gone and its move is not

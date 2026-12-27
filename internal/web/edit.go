@@ -365,9 +365,8 @@ func (s *Server) newFinding(w http.ResponseWriter, r *http.Request) {
 // sectionRef loads the finding and validates that the section is either
 // configured or already present in the file.
 func (s *Server) sectionRef(w http.ResponseWriter, r *http.Request) (store.FindingRef, string, bool) {
-	ref, err := s.Store.Finding(r.PathValue("eng"), r.PathValue("fid"))
-	if err != nil {
-		s.fail(w, err)
+	ref, ok := s.findingRef(w, r)
+	if !ok {
 		return ref, "", false
 	}
 	name := r.PathValue("section")

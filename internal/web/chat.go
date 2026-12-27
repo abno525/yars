@@ -284,7 +284,7 @@ func (s *Server) chatFor(ref store.FindingRef, msgs []chat.Message, stamp string
 }
 
 func (s *Server) chatList(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.findingRef(w, r)
+	ref, ok := s.partRef(w, r)
 	if !ok {
 		return
 	}

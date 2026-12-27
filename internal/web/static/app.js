@@ -1839,6 +1839,19 @@ function yarsHeld(own, text) {
   yarsNotSaved('Not saved');
   yarsSayOnce(yarsHeldSay, own, text);
 }
+// A part that refreshes itself gets 404 and HX-Refresh once its finding is gone
+// (moved, deleted), and htmx loads the page again, which says so. With something
+// unsaved on it the page stays: the text is kept as a draft and the toast says
+// why. The page's own requests say it once: the finding does not come back.
+var yarsGoneSay = {};
+document.addEventListener('htmx:beforeOnLoad', function (evt) {
+  var x = evt.detail.xhr;
+  if (!x || x.status !== 404 || !x.getResponseHeader('HX-Refresh')) return;
+  if (!yarsDirty(document) && !yarsFilesOut()) return;
+  evt.preventDefault();
+  yarsNotSaved('Not saved');
+  yarsSayOnce(yarsGoneSay, yarsOwn(evt.detail), x.responseText.trim());
+});
 function yarsDraftOffer(root) {
   var forms = root.matches && root.matches('form[data-guard]') ? [root] : root.querySelectorAll ? root.querySelectorAll('form[data-guard]') : [];
   Array.prototype.forEach.call(forms, function (form) {

@@ -388,7 +388,7 @@ func (s *Server) aiHead() string {
 
 // checksGet answers the checks panel alone (live refreshes).
 func (s *Server) checksGet(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.findingRef(w, r)
+	ref, ok := s.partRef(w, r)
 	if !ok {
 		return
 	}

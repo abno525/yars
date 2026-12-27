@@ -137,6 +137,9 @@ func (s *Server) presenceFor(r *http.Request, ref store.FindingRef, section stri
 }
 
 func (s *Server) presenceGet(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.partRef(w, r); !ok {
+		return
+	}
 	if ref, name, ok := s.sectionRef(w, r); ok {
 		s.exec(w, "finding.html", "presence", s.presenceFor(r, ref, name))
 	}

@@ -132,7 +132,7 @@ func attachItemOf(base string, a store.Attachment) attachItem {
 // attachmentsPanel answers the finding page's Attachments panel alone (live
 // refreshes).
 func (s *Server) attachmentsPanel(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.findingRef(w, r)
+	ref, ok := s.partRef(w, r)
 	if !ok {
 		return
 	}
