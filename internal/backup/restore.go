@@ -86,7 +86,6 @@ func RestoreSealed(path, destDir string, keys []seal.Identity) (Report, error) {
 // its clear text goes nowhere else.
 func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error) {
 	var rep Report
-	existed := false
 	if fi, err := os.Stat(destDir); err == nil {
 		if !fi.IsDir() {
 			return rep, fmt.Errorf("%s is a file; restore into a new folder", destDir)
@@ -98,21 +97,10 @@ func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error
 		if len(ents) > 0 {
 			return rep, fmt.Errorf("%s is not empty; restore into a new folder", destDir)
 		}
-		existed = true
 	} else if !os.IsNotExist(err) {
 		return rep, err
 	}
-
-	undo := func() {
-		if !existed {
-			os.RemoveAll(destDir)
-			return
-		}
-		ents, _ := os.ReadDir(destDir)
-		for _, e := range ents {
-			os.RemoveAll(filepath.Join(destDir, e.Name()))
-		}
-	}
+	dest := &target{dir: filepath.Clean(destDir)}
 
 	f, err := os.Open(path)
 	if err != nil {
@@ -129,7 +117,11 @@ func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error
 		if err != nil {
 			return rep, err
 		}
-		return restoreZip(f, fi.Size(), path, destDir, tempDir, undo)
+		rep, err := restoreZip(f, fi.Size(), path, dest, tempDir)
+		if err != nil {
+			dest.undo()
+		}
+		return rep, err
 	}
 
 	if len(keys) == 0 {
@@ -142,12 +134,12 @@ func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error
 	if err != nil {
 		return rep, err
 	}
-	if err := os.MkdirAll(destDir, 0o700); err != nil {
+	if err := dest.take(); err != nil { // the clear text is written into it
 		return rep, err
 	}
-	c, err := decrypt(r, destDir)
+	c, err := decrypt(r, dest.dir)
 	if err == nil {
-		rep, err = restoreZip(c.f, c.size, path, destDir, destDir, undo)
+		rep, err = restoreZip(c.f, c.size, path, dest, dest.dir)
 		// closed before the undo below: some file systems keep a name for a
 		// removed file that is open
 		if cerr := c.close(); err == nil {
@@ -155,9 +147,71 @@ func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error
 		}
 	}
 	if err != nil {
-		undo()
+		dest.undo()
 	}
 	return rep, err
+}
+
+// target is the folder a restore writes into. Two restores can be given the
+// same one, and both find it missing or empty: it is of the one that makes
+// .yars in it (take), and only that one clears it after a failure (undo).
+type target struct {
+	dir   string
+	taken bool
+	made  bool // the folder too is this restore's
+}
+
+// take makes the folder this restore's, before anything is written into it.
+func (t *target) take() error {
+	if t.taken {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(t.dir), 0o700); err != nil {
+		return err
+	}
+	err := os.Mkdir(t.dir, 0o700)
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	made := err == nil
+	err = os.Mkdir(filepath.Join(t.dir, ".yars"), 0o700)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("%s: another restore writes into it; restore into a new folder", t.dir)
+		}
+		if made {
+			os.Remove(t.dir)
+		}
+		return err
+	}
+	ents, err := os.ReadDir(t.dir)
+	if err == nil && len(ents) > 1 {
+		err = fmt.Errorf("%s is not empty; restore into a new folder", t.dir)
+	}
+	if err != nil {
+		os.Remove(filepath.Join(t.dir, ".yars"))
+		return err
+	}
+	t.taken, t.made = true, made
+	return nil
+}
+
+// undo puts the folder back as it was before take. .yars goes last: until
+// then no other restore has the folder.
+func (t *target) undo() {
+	if !t.taken {
+		return
+	}
+	ents, _ := os.ReadDir(t.dir)
+	for _, e := range ents {
+		if e.Name() != ".yars" {
+			os.RemoveAll(filepath.Join(t.dir, e.Name()))
+		}
+	}
+	os.RemoveAll(filepath.Join(t.dir, ".yars"))
+	if t.made {
+		os.Remove(t.dir)
+	}
 }
 
 // clearFile is the decrypted ZIP of an encrypted backup, while it is
@@ -198,8 +252,9 @@ func (c *clearFile) close() error {
 }
 
 // restoreZip restores the plain ZIP in r; path is the backup's name for the
-// errors. undo puts destDir back after a failure.
-func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo func()) (Report, error) {
+// errors. It takes dest once the backup is known to be one, and leaves it to
+// the caller to undo after a failure.
+func restoreZip(r io.ReaderAt, size int64, path string, dest *target, tempDir string) (Report, error) {
 	var rep Report
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
@@ -233,28 +288,25 @@ func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo f
 		return rep, fmt.Errorf("%w (schema %d, this yars writes %d); upgrade yars first", ErrNewer, rep.Schema, db.SchemaVersion)
 	}
 
-	if err := os.MkdirAll(destDir, 0o700); err != nil {
+	if err := dest.take(); err != nil {
 		return rep, err
 	}
-	if err := unpack(zr.File, destDir); err != nil {
-		undo()
+	if err := unpack(zr.File, dest.dir); err != nil {
 		return rep, err
 	}
 	// after unpack, which dropped the hooks and wrote the git configs again:
 	// git runs nothing of the ZIP's
 	if m, ok := readMeta(metaFile); ok {
-		left, err := rewind(destDir, m)
+		left, err := rewind(dest.dir, m)
 		if err != nil {
-			undo()
 			return rep, err
 		}
 		rep.PointInTime, rep.NotReset = len(left) == 0, strings.Join(left, ", ")
 	}
-	if err := check(destDir, &rep); err != nil {
-		undo()
+	if err := check(dest.dir, &rep); err != nil {
 		return rep, err
 	}
-	rep.Findings = countFindings(destDir)
+	rep.Findings = countFindings(dest.dir)
 	return rep, nil
 }
 
