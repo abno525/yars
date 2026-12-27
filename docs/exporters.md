@@ -48,6 +48,7 @@ The file itself, saved as `<engagement id>.<extension>` and sent with the type o
 | Environment | `PATH`, `HOME` |
 | Working directory | `.yars/exporters` |
 | Script path | inside `.yars/exporters` · symlinks resolved · executable |
+| Programs it starts | end with the script |
 | After success | `mark_reported: true` moves the sent complete findings to reported |
 | Without `mark_reported` | a destination that makes a file (pandoc, script, data, Confluence HTML) marks nothing · one that publishes (Jira, Confluence with `base_url`) marks |
 

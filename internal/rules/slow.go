@@ -107,8 +107,9 @@ type scriptResult struct {
 
 // scriptFormat is part of the script results' key: raise it when the
 // violations kept for a run change form. 2: the row that counts the results
-// past MaxPerRule is kept with them.
-const scriptFormat = "2"
+// past MaxPerRule is kept with them. 3: null is no result that passes, and
+// the targets ai and rules are read as finding.
+const scriptFormat = "3"
 
 // Script runs a script rule on d, or returns what the same run gave
 // before: one with the same rules folder (every file in it), script file,
@@ -157,11 +158,12 @@ func (rn *Runner) runScript(ctx context.Context, r Rule, path string, input []by
 	defer cancel()
 	cmd := program.Command(ctx, time.Second, path)
 	cmd.Dir = filepath.Dir(path)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+	// Python writes no __pycache__ into the rules folder
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "PYTHONDONTWRITEBYTECODE=1"}
 	cmd.Stdin = bytes.NewReader(input)
 	out, stderr := &program.Output{Max: 1 << 20}, &program.Output{Max: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, stderr
-	err := cmd.Run()
+	err := program.Run(cmd)
 	if out.Over {
 		return failed(r, "output too large (limit 1 MB)"), false
 	}
@@ -176,7 +178,7 @@ func (rn *Runner) runScript(ctx context.Context, r Rule, path string, input []by
 		return failed(r, quote(msg)), false
 	}
 	var res []scriptResult
-	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil || res == nil { // null is no array
 		return failedAs(r, InvalidOutput+" (want a JSON array): "+quote(out.String()), InvalidOutput), false
 	}
 	for _, x := range res[:min(len(res), MaxPerRule+MaxCounted+1)] {
@@ -185,8 +187,9 @@ func (rn *Runner) runScript(ctx context.Context, r Rule, path string, input []by
 			msg = r.message()
 		}
 		target := x.Target
-		// the counting row's target is not a script's to write
-		if target == "" || strings.HasPrefix(target, moreTarget) {
+		// the targets of the counting row and of a rule that could not run
+		// are not a script's to write: its result would be none
+		if target == "" || target == "ai" || target == "rules" || strings.HasPrefix(target, moreTarget) {
 			target = "finding"
 		}
 		vs = append(vs, r.v(target, msg, x.Quote))

@@ -8,3 +8,5 @@ import "os/exec"
 // context kills the program itself (exec's default), and a process it started
 // can outlive it. WaitDelay still closes its pipes.
 func ownGroup(*exec.Cmd) {}
+
+func endGroup(*exec.Cmd) {}

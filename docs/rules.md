@@ -181,7 +181,7 @@ A JSON array; `[]` means the finding passes.
 |---|---|---|
 | `message` | string | empty → the rule's message |
 | `quote` | string | the offending text, cut to 80 characters + … |
-| `target` | string | `title`, `section:<Name>`, `details:<Row>`, `cvss`, or empty (`finding`) · `more:<n>` is read as empty |
+| `target` | string | `title`, `section:<Name>`, `details:<Row>`, `cvss`, or empty (`finding`) · `ai`, `rules` and `more:<n>` are read as empty |
 
 ### Example: no_internal_hosts.py
 
@@ -221,8 +221,10 @@ A stored result is deleted after the days set for check runs on **Admin › Syst
 | Hits per rule | 20 shown · the rest is counted in a last row, up to 1,000 |
 | Quote | 80 characters |
 | Message | 4,000 characters · the page cuts it to one line with …, the whole text on hover |
-| Environment | `PATH`, `HOME` |
+| Environment | `PATH`, `HOME` and `PYTHONDONTWRITEBYTECODE=1` |
 | Working directory | the script's own folder (`.yars/rules`, or `.yars/rules/lib` for `lib/x.py`) |
+| Files it writes | not in `.yars/rules`: each file there counts as a change of the rules, so the Check that ran the script is out of date at once · a `__pycache__` folder does not count |
+| Programs it starts | end with the script |
 | Script path | inside `.yars/rules` · symlinks resolved · executable |
 | Runs | Check button · `start_check` and `lint_finding all=true` (MCP) · Test bench · `yars lint --all` |
 
@@ -238,7 +240,7 @@ A script that can't run reports a violation with target `rules` at the rule's le
 | `rule failed: output too large (limit 1 MB)` | stdout |
 | `rule failed: <stderr>` | Non-zero exit |
 | `rule failed: <stderr>` or `rule failed: output too large` | stderr over 64 KB: the rule fails even when the script exits 0 |
-| `rule failed: invalid output (want a JSON array): …` | Not a JSON array |
+| `rule failed: invalid output (want a JSON array): …` | Not a JSON array, `null` too |
 
 A rules file with a mistake reports `rule invalid (<file>): …`, always as an error, whatever the rule's level. It holds Submit, Sign off, Approve and Complete of every finding, with Require Check on and off, because nobody knows what the rule would have found. It cannot be dismissed. It ends when the file is right again; with Require Check on, a new Check follows, as after every change of a rule.
 

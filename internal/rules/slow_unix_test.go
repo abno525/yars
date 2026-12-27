@@ -26,6 +26,30 @@ func TestScriptTimeoutKillsChildren(t *testing.T) {
 	if len(vs) != 1 || !strings.Contains(vs[0].Message, "timed out") {
 		t.Fatalf("got %+v", vs)
 	}
+	childEnds(t, dir)
+}
+
+// Neither does a script that ended by itself, with or without an error. What
+// it had found counts.
+func TestScriptEndKillsChildren(t *testing.T) {
+	for end, want := range map[string]string{"echo '[]'": "", "echo '[{\"message\":\"m\"}]'": "m", "exit 3": "rule failed: exit status 3"} {
+		dir := t.TempDir()
+		script(t, dir, "bg.sh", "cat >/dev/null\nsleep 30 >/dev/null 2>&1 &\necho $! > pid\n"+end+"\n")
+		got := ""
+		for _, v := range NewRunner(dir, config.AIConfig{}).Script(t.Context(), Rule{ID: "s", Level: "error", Script: "bg.sh"}, doc()) {
+			got += v.Message
+		}
+		if got != want {
+			t.Errorf("%s: %q, want %q", end, got, want)
+		}
+		childEnds(t, dir)
+	}
+}
+
+// childEnds waits for the end of the process whose number a script wrote to
+// pid in dir.
+func childEnds(t *testing.T, dir string) {
+	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, "pid"))
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +62,8 @@ func TestScriptTimeoutKillsChildren(t *testing.T) {
 	for syscall.Kill(pid, 0) == nil {
 		if time.Now().After(deadline) {
 			syscall.Kill(pid, syscall.SIGKILL)
-			t.Fatalf("the script's child %d still runs after the timeout", pid)
+			t.Errorf("the script's child %d still runs after the script", pid)
+			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
