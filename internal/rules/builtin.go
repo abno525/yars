@@ -6,12 +6,12 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/cvss"
+	"github.com/abno525/yars/internal/render"
 )
 
 func (r Rule) builtin(d Doc, cfg config.Config) []Violation {
@@ -59,8 +59,8 @@ func (r Rule) builtin(d Doc, cfg config.Config) []Violation {
 	return vs
 }
 
-// tableMD reads tables as the page's renderer does (GFM tables).
-var tableMD = goldmark.New(goldmark.WithExtensions(extension.Table))
+// tableMD reads tables as the page's renderer does.
+var tableMD = goldmark.New(goldmark.WithExtensions(render.Tables))
 
 // blanked is a section's text with its code blanked: every byte of a fenced
 // block (its language word too), an indented block or a code span is a

@@ -21,11 +21,11 @@ import (
 	"unicode"
 
 	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/render"
 	"github.com/abno525/yars/internal/store"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
 	ghtml "github.com/yuin/goldmark/renderer/html"
@@ -40,7 +40,7 @@ type httpDoer interface {
 // md renders untrusted finding Markdown: raw HTML becomes text (rawText: no
 // script, no Confluence macro), output is XHTML for the storage format.
 // A body's headings sit below the finding's title and its section's.
-var md = goldmark.New(goldmark.WithExtensions(extension.GFM),
+var md = goldmark.New(goldmark.WithExtensions(render.GFM),
 	goldmark.WithRendererOptions(ghtml.WithXHTML(), renderer.WithNodeRenderers(util.Prioritized(rawText{}, 100))),
 	goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(headingFloor{}, 100))))
 
