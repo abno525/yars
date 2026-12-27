@@ -16,6 +16,9 @@ What changed for people who run or use YARS. Newest first.
 - `yars token add --days` takes at most 36500. A much larger number made a token that had already expired.
 - `yars check` names an entry of `appendices` in `config.yaml` that is no report section, one that is there twice, and a list of all the sections. The server starts with such a file as before.
 - A start of the server that waits for another `yars` command to bring the database up to date says so after five seconds.
+- An added file can get another name than it had: a picture the ending of its type (`photo.jfif` is `photo.jpg`), a name that Windows keeps for a device a `file-` before it (`file-aux.log`), a name that differs from another file's only in its capitals a number (`Shot-2.png` beside `shot.png`), and a dot at the end is dropped. Files that are there keep their names ([docs/git.md](docs/git.md#names-of-attached-files)).
+- The content of a file says whether it is a picture, not its name. A text called `x.png` is listed as a file, and a report that shows it reads `[image removed: …]`.
+- A Confluence page that has a picture under the wrong ending gets it under the new name at the next send. The old one is deleted.
 
 ### Fixed
 
@@ -25,6 +28,12 @@ What changed for people who run or use YARS. Newest first.
 - `yars token revoke --id 0` revoked every token of the account.
 - `yars status` says that a server runs when its status socket is missing. Before, it said that no server is running.
 - `yars seed` looks at its numbers before it makes the folder.
+- The PDF printed straight quotes, backticks and pairs such as `<<`, `>>` and `,,` as other characters, on the cover, in the contents, in headings and in the text. They come out as typed.
+- A list more than four levels deep in one finding stopped the PDF of the whole engagement, and so did a code block in the sixth level. Nine levels of a kind work now, and nineteen lists and quotes in all, with a code block in the last one too ([docs/known-limits.md](docs/known-limits.md)).
+- A picture stored under a name without a picture's ending, such as `photo.jfif`, was missing in the reports.
+- Two pictures of one finding that get one name in the HTML ZIP or on a Confluence page, such as `shot.bmp` and `shot.bmp.png`, both showed the first.
+- A clone on Windows or macOS could not have every attachment, because of its name.
+- SARIF had a score of the new rating beside a severity that was kept from before YARS read CVSS 4.0. It has no score there.
 - Over MCP, `transition` now says that it can send text outside YARS (`openWorldHint`): while Require Check is off, Approve and Complete run the AI rules, which send the finding to the AI provider. An assistant's program may ask you before such a call ([docs/mcp.md](docs/mcp.md)).
 
 ## 1.3.0 (2026-12-26)

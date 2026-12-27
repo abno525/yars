@@ -82,7 +82,6 @@ func macros(x string) string {
 
 var imgTag = regexp.MustCompile(`<img src="([^"]*)" alt="([^"]*)"(?: title="[^"]*")? ?/?>`)
 var attachmentRef = regexp.MustCompile(`^attachments/[A-Za-z0-9][A-Za-z0-9._-]*$`)
-var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp"}
 
 // attachmentLink is a link into attachments/ as md writes it.
 var attachmentLink = regexp.MustCompile(`(?s)<a href="(attachments/[^"]*)"(?: title="[^"]*")?>(.*?)</a>`)
@@ -130,24 +129,23 @@ func pictureName(f *finding.Finding, rel string) string {
 // data URIs (a push shows them as attachments of the page) and removes every
 // other image, so a report can never pull in server files or remote URLs. A
 // BMP or WebP picture (an upload is stored as PNG; an earlier version may have
-// left one) goes out as a PNG, named with .png added.
-// Evidence with a picture's name is removed too: what is read is its pointer,
-// not a picture. Links to attachments become names (linkNames) before the
-// pictures' bytes make the text large.
+// left one) goes out as a PNG, named with .png added. The bytes decide whether
+// a file is a picture (readable), and its name gets their ending: an earlier
+// version kept a photo.jfif as it was. A text with a picture's name is removed,
+// and so is evidence: what is read is its pointer. Links to attachments become
+// names (linkNames) before the pictures' bytes make the text large.
 func images(x string, f *finding.Finding, in Input) string {
 	return imgTag.ReplaceAllStringFunc(linkNames(x), func(m string) string {
 		sub := imgTag.FindStringSubmatch(m)
 		src, alt := html.UnescapeString(sub[1]), sub[2]
-		ct := imageTypes[strings.ToLower(path.Ext(src))]
-		if attachmentRef.MatchString(src) && ct != "" {
+		if attachmentRef.MatchString(src) {
+			ct := ""
 			data, ok := in.picture(f, src)
-			if _, pointer, err := store.ParsePointer(data); pointer || err != nil {
-				ok = false
-			}
 			if ok {
-				data, ct, src, ok = readable(data, ct, src)
+				data, ct, src, ok = readable(data, src)
 			}
 			if ok && (!in.strictImages && !in.preview || decodes(data)) {
+				src = store.PictureName(src, data)
 				if in.attach != nil {
 					return `<ac:image ac:alt="` + alt + `"><ri:attachment ri:filename="` + html.EscapeString(in.attach(f, src, ct, data)) + `" /></ac:image>`
 				}
@@ -172,22 +170,20 @@ func images(x string, f *finding.Finding, in Input) string {
 	})
 }
 
-// readable is a picture as the export formats read it. The bytes decide its
-// type, not the file's name: a BMP or WebP picture becomes a PNG (ok false
-// when it cannot be converted), with .png added to its name; a PNG, JPEG or
-// GIF keeps its bytes and gets its own type; anything else keeps ct.
-func readable(data []byte, ct, src string) ([]byte, string, string, bool) {
-	switch t := store.AttachmentType(data); {
-	case t == "image/bmp" || t == "image/webp":
+// readable is a picture as the export formats read it, with its type and its
+// name. The bytes decide what it is, not the file's name: a BMP or WebP picture
+// becomes a PNG (ok false when it cannot be converted), with .png added to its
+// name; a PNG, JPEG or GIF keeps its bytes; anything else is none (ok false).
+func readable(data []byte, src string) (picture []byte, ct, name string, ok bool) {
+	ct = store.AttachmentType(data)
+	if ct == "image/bmp" || ct == "image/webp" {
 		out, _, err := store.PNGOf(data)
 		if err != nil {
 			return nil, "", "", false
 		}
 		return out, "image/png", src + ".png", true
-	case strings.HasPrefix(t, "image/"):
-		ct = t
 	}
-	return data, ct, src, true
+	return data, ct, src, strings.HasPrefix(ct, "image/")
 }
 
 // maxPDFPixels is the largest picture the PDF decodes to check it. It is
@@ -366,11 +362,10 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	// the pictures become attachments of the page, shown where
 	// they stand (Confluence may not show data URIs); names as the HTML ZIP's
 	var pics []pagePic
-	used := map[string]bool{}
+	names := pictureNames{}
 	in.attach = func(f *finding.Finding, rel, ct string, data []byte) string {
-		name := pictureName(f, rel)
-		if !used[name] {
-			used[name] = true
+		name, fresh := names.give(pictureName(f, rel), data)
+		if fresh {
 			pics = append(pics, pagePic{name, ct, data})
 		}
 		return name
@@ -446,7 +441,7 @@ func (r *Runner) confluence(ctx context.Context, e Exporter, in Input) (Result, 
 	// last the pictures a push left that the body no longer shows: a current
 	// attachment stays downloadable to anyone who can view the page
 	for _, f := range had {
-		if f.ID != "" && strings.HasPrefix(f.Comment, "sha256:") && !used[f.Title] {
+		if f.ID != "" && strings.HasPrefix(f.Comment, "sha256:") && !slices.ContainsFunc(pics, func(p pagePic) bool { return p.name == f.Title }) {
 			if err := api.remove(ctx, f); err != nil && !notFound(err) {
 				return Result{}, err
 			}

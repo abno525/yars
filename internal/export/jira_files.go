@@ -51,7 +51,7 @@ func (in Input) issueBytes(f *finding.Finding, rel string, image bool) (name, ct
 	}
 	ct = store.AttachmentType(data)
 	if image {
-		if data, ct, rel, ok = readable(data, ct, rel); !ok || !strings.HasPrefix(ct, "image/") {
+		if data, ct, rel, ok = readable(data, rel); !ok {
 			return "", "", nil, false
 		}
 	}

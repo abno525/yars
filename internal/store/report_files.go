@@ -51,25 +51,24 @@ func (s *Store) ReadReportAttachment(eng, rel string) ([]byte, error) {
 	return s.readRegular(path.Join(engDir(eng), "report", rel), maxRead)
 }
 
-// pictureName is name with the ending of the picture data (a PNG, JPEG or
-// GIF): the pages and the exports go by the ending, so a PNG called shot.txt
-// would be kept and never shown.
-func pictureName(name string, data []byte) string {
-	ext := path.Ext(name)
-	want := ".png"
-	switch low := strings.ToLower(ext); AttachmentType(data) {
+// PictureName is name with the ending of the picture data (a PNG, JPEG or
+// GIF): a browser or a computer that gets the file goes by it. The name of any
+// other file stays as it is.
+func PictureName(name string, data []byte) string {
+	ext, want := path.Ext(name), ""
+	if len(ext) > 1 && ext[1] >= '0' && ext[1] <= '9' {
+		ext = "" // the end of an address or a time (10.0.0.5), not an ending
+	}
+	switch AttachmentType(data) {
 	case "image/png":
-		if low == want {
-			return name
-		}
+		want = ".png"
 	case "image/jpeg":
-		if want = ".jpg"; low == want || low == ".jpeg" {
-			return name
-		}
+		want = ".jpg"
 	case "image/gif":
-		if want = ".gif"; low == want {
-			return name
-		}
+		want = ".gif"
+	}
+	if want == "" || strings.EqualFold(ext, want) || want == ".jpg" && strings.EqualFold(ext, ".jpeg") {
+		return name
 	}
 	return strings.TrimSuffix(name, ext) + want
 }
@@ -85,10 +84,10 @@ func (s *Store) AddReportAttachment(eng, name string, data []byte, a Actor) (str
 	if err != nil {
 		return "", err
 	}
-	name = pictureName(SafeName(name), data)
+	name = PictureName(SafeName(name), data)
 	err = s.reportFile(eng, a, "attach", func() (string, []byte, error) {
-		name = s.freeAttachment(reportAttachDir(eng), name)
-		return name, data, nil
+		name, err = s.freeAttachment(reportAttachDir(eng), name)
+		return name, data, err
 	}, nil)
 	if err != nil {
 		return "", err

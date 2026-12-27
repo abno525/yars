@@ -1,6 +1,8 @@
 package store
 
 import (
+	"errors"
+	"io/fs"
 	"path"
 	"strings"
 )
@@ -20,29 +22,29 @@ func checkAttachment(data []byte) error {
 
 // AddAttachment stores data in the finding's attachments/ folder under a
 // safe, free version of name, with a commit, and returns the name used. A
-// BMP or WebP picture is stored as a PNG (PNGOf), under a .png name. A text
-// that is an evidence pointer is taken only for bytes the engagement holds.
+// BMP or WebP picture is stored as a PNG (PNGOf), and every picture under a
+// name that ends as its type does (PictureName). A text that is an evidence
+// pointer is taken only for bytes the engagement holds.
 func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (string, error) {
 	if err := checkAttachment(data); err != nil {
 		return "", err
 	}
-	data, converted, err := PNGOf(data)
+	data, _, err := PNGOf(data)
 	if err != nil {
 		return "", err
 	}
-	safe := SafeName(name)
-	if converted {
-		// before the free name is looked for: shot.webp beside a shot.png
-		// becomes shot-2.png
-		safe = strings.TrimSuffix(safe, path.Ext(safe)) + ".png"
-	}
+	// the ending before the free name is looked for: shot.webp beside a
+	// shot.png becomes shot-2.png
+	safe := PictureName(SafeName(name), data)
 	_, err = s.changeFiles(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		// under the lock: the bytes cannot go between this and the commit
 		if err := s.checkPointer(engID, data); err != nil {
 			return nil, "", err
 		}
 		ad := attachDir(engID, ref.Dir)
-		safe = s.freeAttachment(ad, safe)
+		if safe, err = s.freeAttachment(ad, safe); err != nil {
+			return nil, "", err
+		}
 		if data == nil {
 			data = []byte{} // an empty file: nil would remove it
 		}
@@ -52,12 +54,27 @@ func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (st
 }
 
 // freeAttachment is name, or the next version of it that the attachments
-// folder ad does not have (freeName).
-func (s *Store) freeAttachment(ad, name string) string {
-	return freeName(name, func(n string) bool {
-		_, err := s.root.Lstat(path.Join(ad, n))
-		return err == nil
-	})
+// folder ad does not have (FreeName).
+func (s *Store) freeAttachment(ad, name string) (string, error) {
+	have, err := s.namesIn(ad)
+	if err != nil {
+		return "", err
+	}
+	return FreeName(name, func(n string) bool { return have[strings.ToLower(n)] }), nil
+}
+
+// namesIn are the names in the attachments folder ad, in small letters: of two
+// that differ in their capitals alone a clone on Windows or macOS has one file.
+func (s *Store) namesIn(ad string) (map[string]bool, error) {
+	ents, err := s.readDir(ad)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	have := map[string]bool{}
+	for _, e := range ents {
+		have[strings.ToLower(e.Name())] = true
+	}
+	return have, nil
 }
 
 // ReplaceAttachment is RedactAttachment without its report.

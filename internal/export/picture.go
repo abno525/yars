@@ -40,6 +40,27 @@ func (p *pictures) add(_ *finding.Finding, _, ct string, data []byte) string {
 	return name
 }
 
+// pictureNames are the pictures of one document that has them as files, by the
+// name in small letters: Windows and macOS, where a ZIP is unpacked, take
+// Shot.png and shot.png for one file.
+type pictureNames map[string]struct{ name, sum string }
+
+// give is the name of the picture data in the document: want, or want with a
+// number when another picture has it. fresh: the document did not have it yet.
+func (p pictureNames) give(want string, data []byte) (name string, fresh bool) {
+	sum := hexSum(data)
+	name = store.FreeName(want, func(n string) bool {
+		had, taken := p[strings.ToLower(n)]
+		return taken && had.sum != sum
+	})
+	low := strings.ToLower(name)
+	if had, there := p[low]; there {
+		return had.name, false
+	}
+	p[low] = struct{ name, sum string }{name, sum}
+	return name, true
+}
+
 // pixelsToInch is how many pixels to the inch a PNG or a JPEG says it has: 72,
 // as pandoc and xelatex take it, when it says nothing or what no picture has.
 func pixelsToInch(data []byte) float64 {

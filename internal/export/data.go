@@ -270,7 +270,8 @@ func (run *sarifRun) ruleOf(f *finding.Finding, in Input) sarifRule {
 	if v, err := cvss.Parse(m.CVSS); err == nil {
 		props["cvss"] = v.String()
 		// who reads the score first would show the rating, not the team's severity
-		if sc, _ := cvss.Score(v); reason == "" {
+		// or the one kept from before the vector was read
+		if sc, _ := cvss.Score(v); reason == "" && !store.Kept(m) {
 			props["security-severity"] = cvss.FormatScore(sc)
 		}
 	}

@@ -262,7 +262,10 @@ func (s *Store) addEvidence(engID, dir, name string, r io.Reader, who func() (Ac
 	folder, safe := "", SafeName(name)
 	_, err = s.changeFilesThen(engID, dir, a, func(ref FindingRef) (map[string][]byte, string, error) {
 		ad := attachDir(engID, ref.Dir)
-		folder, safe = ref.Dir, s.freeAttachment(ad, safe)
+		folder = ref.Dir
+		if safe, err = s.freeAttachment(ad, safe); err != nil {
+			return nil, "", err
+		}
 		if !EvidenceHeld(s.repo.Dir, engID, p) {
 			if err := s.root.Rename(tmp, evidencePath(engID, p.SHA256)); err != nil {
 				return nil, "", pathless(err)
