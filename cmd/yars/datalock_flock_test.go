@@ -336,6 +336,33 @@ func TestLockDataWaitsForCommand(t *testing.T) {
 	}
 }
 
+// A command that does not come to its end holds the start: after a while the
+// start says on stderr what it waits for, once.
+func TestLockDataSaysItsWait(t *testing.T) {
+	dir := checkData(t)
+	log, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	defer func(f *os.File, d time.Duration) { os.Stderr, lockSilence = f, d }(os.Stderr, lockSilence)
+	os.Stderr, lockSilence = log, 10*time.Millisecond
+	done, err := shareData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(300*time.Millisecond, done)
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	b, err := os.ReadFile(log.Name())
+	if want := `level=WARN msg="start: waiting for a yars command that brings the database up to date"`; err != nil || strings.Count(string(b), "\n") != 1 || !strings.Contains(string(b), want) {
+		t.Errorf("stderr %q %v, want one line %s", b, err, want)
+	}
+}
+
 // The lock is for a second server only. The commands that write beside a
 // running server keep working while it holds the lock, the lock file is no
 // change in the main repository, and a backup leaves it out.

@@ -691,6 +691,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 |---|---|
 | `yars serving` | the start: version, schema, workflow, address, and whether AI, SMTP and pandoc are on |
 | `start: uncommitted files were removed from an engagement's findings folder` | the start removed files a stop had left between their write and their commit: the engagement and a count (`warn`) |
+| `start: waiting for a yars command that brings the database up to date` | a command has been migrating the database for 5 seconds (`warn`, always as text). The start goes on when that command ends: look for one that hangs or was suspended |
 | `start: waiting for a git lock file that a stop left, up to 2 minutes` | a lock file of git is younger than 2 minutes: the engagement (none for the main repository) (`warn`, always as text) |
 | `start: git lock files that a stop left were removed` | a stop left lock files of git: the engagement (none for the main repository) and a count (`warn`) |
 | `start: git lock files are not removed` | the service account may not read a folder under `.git/refs` or not remove a lock file there, such as one of another account's mirror: the error (`warn`). The start goes on |

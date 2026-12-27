@@ -13,6 +13,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// lockSilence is how long a start waits for a command before it says so (a
+// test shortens it).
+var lockSilence = 5 * time.Second
+
 // lockData takes the data folder's lock for a yars serve: an exclusive
 // advisory lock (flock) on .yars/yars.db.lock, held until release is called
 // or the process ends, however it ends. The file is made once and never
@@ -36,6 +40,11 @@ func lockData(dir string) (release func(), err error) {
 		return nil, fmt.Errorf("the data folder's lock: %w", err)
 	}
 	return takeLock(dir, func(f *os.File) error {
+		// the service log is made from config.yaml, which is read after this
+		say := time.AfterFunc(lockSilence, func() {
+			termLogger().Warn("start: waiting for a yars command that brings the database up to date")
+		})
+		defer say.Stop()
 		for {
 			err := tryLock(f, unix.LOCK_EX)
 			// a lock that can be shared is no server's
