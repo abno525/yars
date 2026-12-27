@@ -245,6 +245,78 @@ func TestExporterFileOfAnother(t *testing.T) {
 	saved("its own file beside it", &a, a, "of a again")
 }
 
+// A stop before the commit of a new brand or exporter leaves its logo, script or
+// template in no commit too. Save puts all of it into git as the cut-off save
+// would have, the next Save finds nothing to do, and Delete takes all of it.
+func TestSaveWithOwnFileInNoCommit(t *testing.T) {
+	director := config.User{Username: "dan", Role: "director"}
+	logo := logoPNG(t, 30, 8)
+	brand := Brand{ID: "acme", Name: "ACME", Cover: "#102A43", Accent: "#F26B1D"}
+	sum := Exporter{ID: "sum", Name: "Sum", Type: "script", Script: "sum.sh", Extension: "csv", Statuses: []string{"complete"}}
+	firm := Exporter{ID: "firm", Name: "Firm", Type: "pandoc", Format: "docx", Template: "firm.docx", Statuses: []string{"complete"}}
+	exporter := func(prev *Exporter, ex Exporter, own []byte) func(*store.Store) error {
+		return func(st *store.Store) error { return SaveExporter(st, prev, ex, own, director) }
+	}
+	for _, c := range []struct {
+		name, folder      string
+		first, save, drop func(st *store.Store) error
+	}{
+		{"a brand", ".yars/brands/", func(st *store.Store) error {
+			b := brand
+			b.Logo = logo
+			return SaveBrand(st, BrandSave{Brand: b, New: true}, director)
+		}, func(st *store.Store) error {
+			text, err := os.ReadFile(filepath.Join(BrandsDir(st.Repo().Dir), "acme.yaml"))
+			if err != nil {
+				return err
+			}
+			return SaveBrand(st, BrandSave{Brand: brand, Base: BrandHash(text, logo)}, director)
+		}, func(st *store.Store) error { return DeleteBrand(st, "acme", director) }},
+		{"a script", ".yars/exporters/", exporter(nil, sum, []byte("#!/bin/sh\n")), exporter(&sum, sum, nil),
+			func(st *store.Store) error { return DeleteExporter(st, "sum", director) }},
+		{"a template", ".yars/exporters/", exporter(nil, firm, []byte("PK")), exporter(&firm, firm, nil),
+			func(st *store.Store) error { return DeleteExporter(st, "firm", director) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			there, err := gitrepo.Init(t.TempDir()) // where the save was not cut off
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.first(store.New(there, config.Default(), nil)); err != nil {
+				t.Fatal(err)
+			}
+			r, err := gitrepo.Init(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.CopyFS(filepath.Join(r.Dir, c.folder), os.DirFS(filepath.Join(there.Dir, c.folder))); err != nil {
+				t.Fatal(err)
+			}
+			st := store.New(r, config.Default(), nil)
+			files := func(r *gitrepo.Repo) string { return testgit.Run(t, r.Dir, "ls-tree", "-r", "HEAD", c.folder) }
+			if err := c.save(st); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := files(r), files(there); got != want || strings.Count(want, "\n") != 1 {
+				t.Errorf("after Save git has:\n%s\nwant:\n%s", got, want)
+			}
+			head, _ := gitrepo.ReadHead(r.Dir)
+			if err := c.save(st); err != nil {
+				t.Error(err)
+			}
+			if now, _ := gitrepo.ReadHead(r.Dir); now != head {
+				t.Error("a second Save made a commit")
+			}
+			if err := c.drop(st); err != nil {
+				t.Errorf("deleted: %v", err)
+			}
+			if got := files(r) + testgit.Run(t, r.Dir, "status", "--porcelain", ".yars"); got != "" {
+				t.Errorf("after Delete git has:\n%s", got)
+			}
+		})
+	}
+}
+
 // A script or a template goes into the folder with the exporter it is uploaded
 // for, in one commit, and out of it when no exporter names it any more.
 func TestExporterOwnFile(t *testing.T) {

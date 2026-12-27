@@ -159,7 +159,7 @@ func (s *Store) SaveRule(old, base string, rule rules.Rule, script []byte, who A
 		}
 		// EditSettings sees whether anything of it is new
 		files := []SettingsFile{{Path: rulesDir + file, Data: nb}}
-		now, _ := scriptRel(rule.Script)
+		now, ok := scriptRel(rule.Script)
 		written := ""
 		if script != nil {
 			written = now
@@ -169,6 +169,12 @@ func (s *Store) SaveRule(old, base string, rule rules.Rule, script []byte, who A
 				return nil, &RuleError{"script", scriptTaken(cur, rule.Script, written)}
 			}
 			files = append(files, SettingsFile{Path: written, Data: script, Exec: true})
+		} else if ok && !strings.HasSuffix(now, ".yaml") && !strings.HasSuffix(now, ".yml") {
+			left, err := s.Uncommitted(now, true)
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, left...)
 		}
 		// the script the rule had and no longer names (another upload,
 		// another kind) goes with this commit

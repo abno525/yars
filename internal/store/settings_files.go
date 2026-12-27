@@ -50,6 +50,32 @@ func maySet(who Actor, p string) error {
 	return nil
 }
 
+// Uncommitted is the settings file p as it is on disk, for the save of a rule, a
+// brand or an exporter that names it and brings no new one: a stop can leave both
+// in no commit, and what names a file goes into git with it. exec is what the
+// file would have been saved with. It is none when p is in the last commit, and
+// for a path that is no settings file or no regular file. fn of EditSettings
+// calls it.
+func (s *Store) Uncommitted(p string, exec bool) ([]SettingsFile, error) {
+	if !settingsPath(p) {
+		return nil, nil
+	}
+	if info, err := s.root.Lstat(p); err != nil || !info.Mode().IsRegular() {
+		return nil, nil // the check of what names it says so
+	}
+	if in, err := s.inHead(p); err != nil || in {
+		return nil, err
+	}
+	b, err := s.readFile(p)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil {
+		b = []byte{} // nil would remove it
+	}
+	return []SettingsFile{{Path: p, Data: b, Exec: exec}}, nil
+}
+
 // EditSettings changes settings in the main repo with one commit as who (maySet,
 // of the account as it is under the main repo's lock). fn reads the current files
 // (read returns an fs.ErrNotExist error for a missing one) and returns the files

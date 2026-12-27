@@ -94,7 +94,8 @@ func SaveBrand(st *store.Store, sv BrandSave, who store.Actor) error {
 		case sv.NoLogo, sv.New: // a new brand has no logo somebody left there
 			return dropLogo(files, logoFile, read)
 		}
-		return files, nil
+		left, err := st.Uncommitted(logoFile, false)
+		return append(files, left...), err
 	}, func() error {
 		if _, err := OpenBrand(BrandsDir(st.Repo().Dir), sv.ID); err != nil { // the logo it keeps is broken, or its language
 			return &Refused{err.Error()}
@@ -201,6 +202,7 @@ func (e Exporter) ownFile() string {
 // ex cannot be saved.
 func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u config.User) error {
 	name := ex.ownFile()
+	inFolder := store.ValidID(name) && !strings.HasSuffix(name, ".yaml") && !strings.HasSuffix(name, ".yml")
 	switch {
 	case !IDRe.MatchString(ex.ID):
 		return &Refused{"id: lowercase letters, digits, - and _"}
@@ -208,7 +210,7 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u co
 		return &Refused{"name is required"}
 	case NeedsAdmin(prev, ex) && !u.IsAdmin:
 		return &Refused{AdminOnly}
-	case own != nil && (!store.ValidID(name) || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")):
+	case own != nil && !inFolder:
 		return &Refused{"invalid file name"}
 	}
 	data, err := yaml.Marshal(ex)
@@ -230,6 +232,12 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u co
 				}
 			}
 			files = append(files, store.SettingsFile{Path: exportersRel + name, Data: own, Exec: ex.Type == "script"})
+		} else if inFolder {
+			left, err := st.Uncommitted(exportersRel+name, ex.Type == "script")
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, left...)
 		}
 		if prev != nil && prev.ownFile() != name {
 			files = dropOwnFile(st, *prev, files)
