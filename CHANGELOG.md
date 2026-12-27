@@ -53,6 +53,11 @@ What changed for people who run or use YARS. Newest first.
 - A program that a rule script, an export script or pandoc started and left running ends with it.
 - An AI rule and Fix with AI give an Anthropic model 16,000 tokens for its reply, before 4,096 and 8,192. What the model thinks before it answers counts in them. The time limits are the same.
 - The Checks table has no Action column for somebody who may dismiss nothing on the finding. In a wide window Section has room for the whole name.
+- A finding whose `finding.md` cannot be read is on Export, marked `Unreadable`. Issue is refused while there is one, and so are a file and the preview, on the website and over MCP, that would lack it without a choice: `F-002 cannot be read`. A send to Jira or Confluence goes on. Its result names the finding, and `get_export` has it in `unreadable`. `yars export` without named findings ends with exit code 1 ([docs/exporters.md](docs/exporters.md#parts-that-cannot-be-read)).
+- An uploaded template or script whose name is that of another destination's file is refused: `report.docx is used by: client-a`. A destination still renews the file it named before, also one that it shares.
+- In a Jira issue the numbers of a list are written as text where Jira would count otherwise: with code, an empty line or a second paragraph between the steps, when a step begins with another list, or when the list does not begin at 1. Lists have at most 20 levels there ([docs/exporters.md](docs/exporters.md#jira-text)).
+- When Jira does not find the issue of a finding and a new one is made, the result says so: `PEN-7 was not found, a new issue was made`. It is on Export, in `yars export` and, as `note`, in `get_export` over MCP. The old issue may still be there ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
+- The nginx example has `large_client_header_buffers 4 64k;`. Add it to your own file: without it nginx refuses Load more, Preview and Issue with many findings (414).
 
 ### Fixed
 
@@ -113,6 +118,9 @@ What changed for people who run or use YARS. Newest first.
 - **Admin › Rules** says `file too large` beside the script and keeps the other fields. Before, the page answered with an error and they were gone.
 - After a refused save on **Admin › Rules** the refused field has the focus and is in view.
 - The rules that are off are easier to read on **Admin › Rules**.
+- Two people who send the same finding to Jira at the same time make one issue, on the website and over MCP. The second send waits for that finding. It then updates its issue, or says `not sent: …` when the first one has marked the finding reported.
+- Text sent to Jira: a line of code in three backticks no longer makes code of the text after it, and a line that begins with a number, such as `2021. Nobody`, keeps the number.
+- Text sent to Jira: a list in another list has the right level and kind, also when it is indented by a tab or by three spaces. Indented code is a code block.
 
 ## 1.3.0 (2026-12-26)
 
