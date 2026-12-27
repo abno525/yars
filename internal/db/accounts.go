@@ -752,19 +752,20 @@ func (d *DB) TokenUsed(id int64) error {
 	return err
 }
 
-// RevokeToken deletes token id; owner "" revokes anyone's (an admin), else
-// only owner's own.
-func (d *DB) RevokeToken(id int64, owner string) error {
-	return d.Tx(func(tx *Tx) error {
-		res, err := tx.Exec("DELETE FROM tokens WHERE id = ? AND (? = '' OR username = ?)", id, owner, owner)
-		if err != nil {
-			return err
+// RevokeToken deletes token id and returns whose it was; owner "" revokes
+// anyone's (an admin), else only owner's own. last4 is the ending of the token
+// that is meant: a number can be another token's by now ("" does not ask).
+// ErrNoToken when there is none.
+func (d *DB) RevokeToken(id int64, owner, last4 string) (user string, err error) {
+	err = d.Tx(func(tx *Tx) error {
+		err := tx.QueryRow(`DELETE FROM tokens WHERE id = ? AND (? = '' OR username = ?) AND (? = '' OR last4 = ?) RETURNING username`,
+			id, owner, owner, last4, last4).Scan(&user)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w %d", ErrNoToken, id)
 		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return fmt.Errorf("no token %d", id)
-		}
-		return nil
+		return err
 	})
+	return user, err
 }
 
 func (d *DB) RevokeTokens(user string) error {

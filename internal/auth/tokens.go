@@ -112,12 +112,14 @@ func (t *Tokens) Revoke(actor, user string) error {
 }
 
 // RevokeID removes token id; owner "" revokes anyone's (admins), otherwise
-// only a token of owner.
-func (t *Tokens) RevokeID(actor string, id int64, owner string) error {
-	if err := t.db.RevokeToken(id, owner); err != nil {
+// only a token of owner. last4 is the ending the page showed for it, "" for a
+// number alone (db.RevokeToken). The row names whose it was.
+func (t *Tokens) RevokeID(actor string, id int64, owner, last4 string) error {
+	user, err := t.db.RevokeToken(id, owner, last4)
+	if err != nil {
 		return err
 	}
-	t.db.AuditLogged(logs.Or(t.Logger), actor, "token.revoke", owner, fmt.Sprintf("#%d", id))
+	t.db.AuditLogged(logs.Or(t.Logger), actor, "token.revoke", user, fmt.Sprintf("#%d", id))
 	return nil
 }
 

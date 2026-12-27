@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -24,9 +25,8 @@ type activityAdmin struct {
 }
 
 type sessionRow struct {
-	ID                      int64
-	User, Created, LastSeen string
-	Self                    bool
+	ID, User, Created, LastSeen string
+	Self                        bool
 }
 
 // auditGroups are the Action filter's choices (an action or its group).
@@ -130,28 +130,40 @@ func (s *Server) tokensPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sessionRevoke(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	user, created, err := s.Store.DB().DeleteSessionID(r.PathValue("id"))
+	if errors.Is(err, db.ErrNoSession) {
+		http.NotFound(w, r)
+		return
+	}
 	if err != nil {
-		http.NotFound(w, r)
+		s.fail(w, err)
 		return
 	}
-	if err := s.Store.DB().DeleteSessionID(id); err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	s.audit(auth.UserFrom(r.Context()).Username, "session.revoke", "", "#"+strconv.FormatInt(id, 10))
+	s.audit(auth.UserFrom(r.Context()).Username, "session.revoke", user, "signed in "+created)
 	http.Redirect(w, r, "/admin/activity#sessions", http.StatusSeeOther)
 }
 
 func (s *Server) adminTokenRevoke(w http.ResponseWriter, r *http.Request) {
+	s.revokeToken(w, r, "", "/admin/tokens")
+}
+
+// revokeToken ends the token of the row whose Revoke was pressed, one of owner
+// ("" = anybody's), and goes to. The form names its ending: the number can be a
+// newer token's by now.
+func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, owner, to string) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	if err := s.Tokens.RevokeID(auth.UserFrom(r.Context()).Username, id, ""); err != nil {
+	err = s.Tokens.RevokeID(auth.UserFrom(r.Context()).Username, id, owner, r.PostFormValue("ending"))
+	if errors.Is(err, db.ErrNoToken) {
 		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, "/admin/tokens", http.StatusSeeOther)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }

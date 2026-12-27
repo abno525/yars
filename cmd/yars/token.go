@@ -95,7 +95,7 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 		}
 		if args[0] == "revoke" {
 			if flagGiven(fs, "id") {
-				if err := tk.RevokeID("cli", *id, user); err != nil {
+				if err := tk.RevokeID("cli", *id, user, ""); err != nil {
 					return 1, err
 				}
 				fmt.Fprintf(out, "revoked token #%d of %s\n", *id, word(user))

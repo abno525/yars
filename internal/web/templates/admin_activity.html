@@ -52,7 +52,7 @@
         <td class="stack"><span title="{{.Can}}">{{.Kind}} · {{.Can}}</span><span class="muted" title="{{.Where}}">{{.Where}}</span></td>
         <td class="stack"><span class="mono">{{.Expires}}</span>{{with .ExpireSoon}}<span class="soon">{{.}}</span>{{end}}</td>
         <td class="mono">{{.LastUsed}}</td>
-        <td><form method="post" action="/admin/activity/tokens/{{.ID}}/revoke"><button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s token {{.Name}}?" aria-keyshortcuts="R">Revoke</button></form></td>
+        <td><form method="post" action="/admin/activity/tokens/{{.ID}}/revoke"><input type="hidden" name="ending" value="{{.Last4}}"><button class="btn danger sm w96" data-confirm="Revoke {{.User}}'s token {{.Name}}?" aria-keyshortcuts="R">Revoke</button></form></td>
       </tr>
       {{else}}
       {{template "empty_row" 6}}

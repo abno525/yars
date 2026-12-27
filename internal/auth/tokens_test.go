@@ -95,17 +95,17 @@ func TestScopedTokenVerify(t *testing.T) {
 	}
 	d.SetDisabled("bob", false)
 	// revoke by id: only the owner, or anyone with owner ""
-	if err := tk.RevokeID("eve", info.ID, "eve"); err == nil {
+	if err := tk.RevokeID("eve", info.ID, "eve", ""); err == nil {
 		t.Fatal("revoked another account's token")
 	}
-	if err := tk.RevokeID("bob", info.ID, "bob"); err != nil {
+	if err := tk.RevokeID("bob", info.ID, "", info.Last4); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := tk.Verify(sec, db.TokenGit); ok {
 		t.Fatal("revoked token accepted")
 	}
 	log, _ := d.AuditLog(10)
-	if len(log) != 2 || log[0].Action != "token.revoke" || log[1].Action != "token.create" || log[1].Actor != "bob" {
+	if len(log) != 2 || log[0].Action != "token.revoke" || log[0].Target != "bob" || log[1].Action != "token.create" || log[1].Actor != "bob" {
 		t.Fatalf("audit %+v", log)
 	}
 }

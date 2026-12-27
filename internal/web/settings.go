@@ -41,6 +41,7 @@ type settingsView struct {
 type tokenRow struct {
 	ID                                   int64
 	User, Name, Kind, Can, Where, Ending string
+	Last4                                string // Ending as its Revoke sends it
 	// the day it ends and the minute it was last used ("never" for none),
 	// the day it was made (timeEl)
 	Expires, LastUsed, Created template.HTML
@@ -173,7 +174,7 @@ func (s *Server) secrets() (*secret.Box, error) {
 // tokenRowOf describes a stored token for a list (simple: the simple
 // workflow names approve complete).
 func tokenRowOf(t db.TokenInfo, now time.Time, simple bool) tokenRow {
-	r := tokenRow{ID: t.ID, User: t.User, Name: t.Name, Kind: strings.ToUpper(t.Kind), Ending: "…" + t.Last4,
+	r := tokenRow{ID: t.ID, User: t.User, Name: t.Name, Kind: strings.ToUpper(t.Kind), Ending: "…" + t.Last4, Last4: t.Last4,
 		Expires: "never", LastUsed: "never", Created: day(t.Created), Can: tokenCan(t, simple)}
 	if t.Kind == db.TokenGit {
 		r.Kind = "Git"
@@ -576,17 +577,7 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose confi
 }
 
 func (s *Server) tokenRevoke(w http.ResponseWriter, r *http.Request) {
-	u := auth.UserFrom(r.Context())
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	if err := s.Tokens.RevokeID(u.Username, id, u.Username); err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	s.revokeToken(w, r, auth.UserFrom(r.Context()).Username, "/settings")
 }
 
 // connKeys are the service hosts a personal key can be kept for: those of

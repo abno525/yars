@@ -110,15 +110,15 @@ func TestSessionsList(t *testing.T) {
 	}
 	var bob SessionInfo
 	for _, s := range ss {
-		if s.ID == 0 || s.Created == "" || s.LastSeen == "" {
+		if s.ID == "" || s.Created == "" || s.LastSeen == "" {
 			t.Fatalf("session %+v", s)
 		}
 		if s.User == "bob" {
 			bob = s
 		}
 	}
-	if err := d.DeleteSessionID(bob.ID); err != nil {
-		t.Fatal(err)
+	if user, since, err := d.DeleteSessionID(bob.ID); user != "bob" || since != bob.Created || err != nil {
+		t.Fatalf("ended %q since %q, %v", user, since, err)
 	}
 	if _, ok, _ := d.SessionUser("h2"); ok {
 		t.Fatal("revoked session still works")
@@ -126,8 +126,9 @@ func TestSessionsList(t *testing.T) {
 	if _, ok, _ := d.SessionUser("h1"); !ok {
 		t.Fatal("other session revoked")
 	}
-	if err := d.DeleteSessionID(bob.ID); err == nil {
-		t.Fatal("second revoke succeeded")
+	d.CreateSession("h3", "bob") // takes the row's number
+	if _, _, err := d.DeleteSessionID(bob.ID); err != ErrNoSession {
+		t.Fatalf("second revoke: %v", err)
 	}
 }
 

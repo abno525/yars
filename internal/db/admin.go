@@ -3,7 +3,6 @@ package db
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -67,30 +66,39 @@ func (d *DB) Settings(prefix string) (map[string]string, error) {
 	return pairs[string, string](d, "SELECT key, value FROM server_settings WHERE substr(key, 1, ?) = ?", len(prefix), prefix)
 }
 
-// SessionInfo is one signed-in browser (the cookie itself is never stored).
+// SessionInfo is one signed-in browser (the cookie itself is never stored). ID
+// is the start of the hash its session is stored by: SQLite gives the number of
+// a deleted row to a new one, and a session that ended must not stand for
+// another.
 type SessionInfo struct {
-	ID                      int64
-	User, Created, LastSeen string
+	ID, User, Created, LastSeen string
 }
+
+const sessionID = "substr(hash, 1, 16)"
 
 // Sessions lists every session, most recently used first.
 func (d *DB) Sessions() ([]SessionInfo, error) {
 	return list(d, func(r scanner) (s SessionInfo, err error) {
 		err = r.Scan(&s.ID, &s.User, &s.Created, &s.LastSeen)
 		return s, err
-	}, "SELECT rowid, username, created, last_seen FROM sessions ORDER BY last_seen DESC, rowid DESC")
+	}, "SELECT "+sessionID+", username, created, last_seen FROM sessions ORDER BY last_seen DESC, rowid DESC")
 }
 
-// DeleteSessionID ends session id (as listed by Sessions).
-func (d *DB) DeleteSessionID(id int64) error {
-	res, err := d.Exec("DELETE FROM sessions WHERE rowid = ?", id)
-	if err != nil {
-		return err
+// ErrNoSession is a session that ended already, ErrNoToken a token that is
+// revoked or another account's.
+var (
+	ErrNoSession = errors.New("no such session")
+	ErrNoToken   = errors.New("no token")
+)
+
+// DeleteSessionID ends session id (as listed by Sessions) and returns whose it
+// was and since when.
+func (d *DB) DeleteSessionID(id string) (user, created string, err error) {
+	err = d.QueryRow("DELETE FROM sessions WHERE "+sessionID+" = ? RETURNING username, created", id).Scan(&user, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNoSession
 	}
-	if n, _ := res.RowsAffected(); n != 1 {
-		return fmt.Errorf("no session %d", id)
-	}
-	return nil
+	return user, created, err
 }
 
 // Snapshot writes a consistent copy of the database to path (VACUUM INTO);

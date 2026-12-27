@@ -61,7 +61,7 @@ func TestMCPKeys(t *testing.T) {
 		t.Fatalf("after it expired: %v %v", done, err)
 	}
 	// a revoked token's keys go with it
-	if err := d.RevokeToken(tok, ""); err != nil {
+	if _, err := d.RevokeToken(tok, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	var n int
