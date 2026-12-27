@@ -600,24 +600,16 @@ func (s *Store) acceptFix(ctx context.Context, ref FindingRef, part fixPart, old
 		after.SetSection(part.name, body)
 	}
 	same := sameAs(v)
-	mine := func(x rules.Violation) bool { return x.Rule == v.Rule && x.Target == v.Target }
-	fastBefore, fastAfter := s.Linter.Lint(ctx, ref.F, rules.Fast), s.Linter.Lint(ctx, after, rules.Fast)
+	fast := hitsIn(s.Linter.Lint(ctx, ref.F, rules.Fast), v.Target, old)
+	fastAfter := s.Linter.Lint(ctx, after, rules.Fast)
 	// what the rule finds in the section, before and after
-	before := map[string]bool{}
-	var found []rules.Violation
-	if fastKind(kind) {
-		for _, x := range fastBefore {
-			if mine(x) {
-				before[squash(x.Quote)] = true
-			}
+	before, found := fast, fastAfter
+	if !fastKind(kind) {
+		stored := make([]rules.Violation, len(all))
+		for i, r := range all {
+			stored[i] = storedViolation(r)
 		}
-		found = fastAfter
-	} else {
-		for _, r := range all {
-			if r.Rule == v.Rule && r.Target == v.Target {
-				before[squash(r.Quote)] = true
-			}
-		}
+		before = hitsIn(stored, v.Target, old)
 		sc, ok := s.Linter.(StepChecker)
 		if !ok {
 			return "the rule could not run on the new text"
@@ -631,22 +623,43 @@ func (s *Store) acceptFix(ctx context.Context, ref FindingRef, part fixPart, old
 			return "the rule could not run on the new text"
 		case same(x):
 			return "the rule still finds the problem"
-		case x.Target == v.Target && !before[squash(x.Quote)]:
+		case x.Target == v.Target && !before.had(x):
 			return "the rule finds a new problem (" + x.Quote + ")"
 		}
 	}
-	errs := map[string]bool{}
-	for _, x := range fastBefore {
-		if x.Level == "error" && x.Target == v.Target {
-			errs[x.Rule+"\x00"+squash(x.Quote)] = true
-		}
-	}
 	for _, x := range fastAfter {
-		if x.Level == "error" && x.Target == v.Target && !errs[x.Rule+"\x00"+squash(x.Quote)] {
+		if x.Level == "error" && x.Target == v.Target && !fast.had(x) {
 			return "the change brings a new error (" + x.Rule + ": " + x.Message + ")"
 		}
 	}
 	return ""
+}
+
+// hits is what the rules found in one part before a fix.
+type hits struct {
+	text string          // the part's, squashed
+	rows map[string]bool // rule and quote of each listed one
+	cut  map[string]bool // the rules that found more than they list (rules.More)
+}
+
+func hitsIn(vs []rules.Violation, target, text string) hits {
+	h := hits{squash(text), map[string]bool{}, map[string]bool{}}
+	for _, x := range vs {
+		if _, more := rules.More(x); more {
+			h.cut[x.Rule] = true
+		} else if x.Target == target {
+			h.rows[x.Rule+"\x00"+squash(x.Quote)] = true
+		}
+	}
+	return h
+}
+
+// had reports whether x, found after the fix, was there before it: it was
+// listed, or its rule found more than it lists and x's quote was in the text. A
+// fix that takes one of the listed ones away brings the next one into the list.
+func (h hits) had(x rules.Violation) bool {
+	q := squash(x.Quote)
+	return h.rows[x.Rule+"\x00"+q] || h.cut[x.Rule] && q != "" && strings.Contains(h.text, strings.TrimSuffix(q, "…"))
 }
 
 // fixWrite writes the AI's text of part (a section's body, the title, one
