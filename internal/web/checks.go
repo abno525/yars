@@ -53,7 +53,8 @@ type checksView struct {
 	AIHead                   string    // the AI provider and its time limit
 	ConfigErrors             int       // rule files with problems
 	Rows, Dismissed          []checkRow
-	Errors, Warnings         int // rows not dismissed
+	NoAct                    bool // the viewer may dismiss nothing on the finding: no Action column
+	Errors, Warnings         int  // rows not dismissed
 	// Gate: the fast rules' errors that are not dismissed; they block
 	// submit and approve like the store's gate.
 	Gate []string
@@ -182,6 +183,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	// asked once and not per row
 	mayErr, mayWarn := s.Store.CanDismiss(u, ref.EngID, ref.F.Meta, "error"), s.Store.CanDismiss(u, ref.EngID, ref.F.Meta, "warning")
 	canDismiss := func(level string) bool { return level == "error" && mayErr || level != "error" && mayWarn }
+	v.NoAct = !mayErr && !mayWarn // not by ReadOnly: an archived finding keeps its places
 	items := s.Rules.Lint(r.Context(), ref.F, rules.Fast)
 	st, err := s.Store.CheckStatusOf(ref)
 	if err != nil && !errors.Is(err, store.ErrNoDB) {

@@ -33,8 +33,8 @@
       {{end}}
     </div>
     {{end}}
-    <table class="table checktable">
-      <thead><tr><th class="c-level">Level</th><th>Message</th><th class="c-quote">Quote</th><th class="c-where">Section</th><th class="c-act">Action</th></tr></thead>
+    <table class="table checktable{{if .NoAct}} noact{{end}}">
+      <thead><tr><th class="c-level">Level</th><th>Message</th><th class="c-quote">Quote</th><th class="c-where">Section</th>{{if not .NoAct}}<th class="c-act">Action</th>{{end}}</tr></thead>
       <tbody>
         {{range .Rows}}
         <tr>
@@ -42,7 +42,7 @@
           <td title="{{.Message}} · {{.Rule}}">{{.Message}}</td>
           <td title="{{.Quote}}">{{if .Quote}}<code>{{.Quote}}</code>{{else}}<span class="muted">—</span>{{end}}</td>
           <td title="{{.Where}}">{{with .Where}}{{.}}{{else}}<span class="muted">—</span>{{end}}</td>
-          <td>{{if .CanDismiss}}<button type="button" class="btn ghost sm w96" aria-controls="dismiss-{{.N}}" aria-expanded="false" data-dismiss-toggle>Dismiss</button>{{else}}<span class="slot w96"></span>{{end}}</td>
+          {{if not $.NoAct}}<td>{{if .CanDismiss}}<button type="button" class="btn ghost sm w96" aria-controls="dismiss-{{.N}}" aria-expanded="false" data-dismiss-toggle>Dismiss</button>{{else}}<span class="slot w96"></span>{{end}}</td>{{end}}
         </tr>
         {{if .CanDismiss}}
         <tr class="dismissrow" id="dismiss-{{.N}}" hidden>
@@ -55,15 +55,15 @@
           </td>
         </tr>
         {{end}}
-        {{else}}{{template "empty_row" 5}}
+        {{else}}{{if .NoAct}}{{template "empty_row" 4}}{{else}}{{template "empty_row" 5}}{{end}}
         {{end}}
       </tbody>
     </table>
     {{if .Dismissed}}
     <details class="dismissed">
       <summary>Dismissed <span class="badge">{{len .Dismissed}}</span></summary>
-      <table class="table checktable">
-        <thead><tr><th class="c-level">Level</th><th>Message</th><th class="c-reason">Reason</th><th class="c-where">Covers · By</th><th class="c-act">Action</th></tr></thead>
+      <table class="table checktable{{if .NoAct}} noact{{end}}">
+        <thead><tr><th class="c-level">Level</th><th>Message</th><th class="c-reason">Reason</th><th class="c-where">Covers · By</th>{{if not .NoAct}}<th class="c-act">Action</th>{{end}}</tr></thead>
         <tbody>
           {{range .Dismissed}}
           <tr>
@@ -71,7 +71,7 @@
             <td title="{{.Message}} · {{.Rule}}{{with .Quote}} · {{.}}{{end}}">{{.Message}}</td>
             <td title="{{.Reason}}">{{if .Reason}}{{.Reason}}{{else}}<span class="muted">—</span>{{end}}</td>
             <td title="{{.By}} · {{.At}}">{{.Covers}} · {{.By}}</td>
-            <td>{{if .CanDismiss}}<form hx-post="{{$.UndismissURL}}" hx-target="#checks" hx-swap="outerHTML"><input type="hidden" name="rule" value="{{.Rule}}"><input type="hidden" name="target" value="{{.Target}}"><input type="hidden" name="quote" value="{{.Quote}}">{{if not .Quote}}<input type="hidden" name="message" value="{{.Message}}">{{end}}<button class="btn ghost sm w96">Restore</button></form>{{else}}<span class="slot w96"></span>{{end}}</td>
+            {{if not $.NoAct}}<td>{{if .CanDismiss}}<form hx-post="{{$.UndismissURL}}" hx-target="#checks" hx-swap="outerHTML"><input type="hidden" name="rule" value="{{.Rule}}"><input type="hidden" name="target" value="{{.Target}}"><input type="hidden" name="quote" value="{{.Quote}}">{{if not .Quote}}<input type="hidden" name="message" value="{{.Message}}">{{end}}<button class="btn ghost sm w96">Restore</button></form>{{else}}<span class="slot w96"></span>{{end}}</td>{{end}}
           </tr>
           {{end}}
         </tbody>

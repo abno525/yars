@@ -887,6 +887,11 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .table.checktable th.c-quote { width: 96px; }
 .table.checktable th.c-where { width: 96px; }
 .table.checktable th.c-act { width: 136px; }
+/* who may dismiss nothing here has no Action: Section takes its width. With
+   it, Section holds "Steps to Reproduce" once Message keeps its 318px of a
+   window of 1440 */
+.checktable.noact th.c-where { width: 232px; }
+@container (width >= 864px) { .checktable:not(.noact) th.c-where { width: 168px; } }
 .checktable td { height: 48px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .checktable td code { font: 500 13px var(--mono); }
 .checktable td form { margin: 0; display: flex; }
@@ -969,6 +974,7 @@ summary.panelhead::-webkit-details-marker { display: none; }
   .checks > .headacts .btn, .checks .checkstate { padding: 0 4px; }
   .checktable, .checktable thead, .checktable tbody { display: block; }
   .checktable tr:not([hidden]) { display: grid; grid-template-columns: 104px minmax(0, 2fr) minmax(0, 3fr) 112px; border-bottom: 1px solid var(--line-soft); }
+  .checktable.noact tr:not([hidden]) { grid-template-columns: 104px minmax(0, 2fr) minmax(0, 3fr); }
   .checktable tr > * { padding: 0 8px; border-bottom: 0; }
   .checktable th { display: flex; align-items: center; }
   .checktable td { display: block; line-height: 48px; }
