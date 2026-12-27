@@ -4,11 +4,13 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -190,6 +192,91 @@ func TestServeRefusedOnFolderWithoutYars(t *testing.T) {
 	}
 	if _, err := os.Stat(db.Path(dir)); !os.IsNotExist(err) {
 		t.Fatalf("the refused start made a database: %v", err)
+	}
+}
+
+// While a server of an earlier schema holds the folder, no command brings its
+// database up to date: each stops, says what to do and changes nothing.
+func TestCommandsLeaveServersSchema(t *testing.T) {
+	dir := checkData(t)
+	olderSchema(t, dir)
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	before := tree(t, dir)
+	for _, args := range [][]string{
+		{"users", "--data", dir},
+		{"useradd", "--data", dir, "--role", "director", "ann"},
+		{"disable", "--data", dir, "ann"},
+		{"token", "list", "--data", dir},
+		{"token", "add", "--data", dir, "ann"},
+		{"backup", "--data", dir, "--out", filepath.Join(t.TempDir(), "b.zip")},
+		{"lint", "--data", dir},
+		{"export", "--data", dir, "--exporter", "confluence", "--out", filepath.Join(t.TempDir(), "f.html"), "acme"},
+		{"migrate", "--data", dir},
+	} {
+		code, out, errOut := yars(t, "password-1\n", args...)
+		want := fmt.Sprintf("yars: a server runs on %s with an older database (schema %d, this yars writes %d): ", dir, db.SchemaVersion-1, db.SchemaVersion)
+		if code == 0 || !strings.Contains(errOut, want) {
+			t.Errorf("%s: exit %d, want %q\n%s%s", args[0], code, want, out, errOut)
+		}
+	}
+	if after := tree(t, dir); after != before {
+		t.Errorf("the folder changed:\n%s", treeDiff(before, after))
+	}
+	if v, err := db.SchemaOf(db.Path(dir)); err != nil || v != db.SchemaVersion-1 {
+		t.Errorf("the database has schema %d (%v)", v, err)
+	}
+}
+
+// Without a server the same command brings the database up to date and keeps
+// the copy of it, as before.
+func TestCommandMigratesWithoutServer(t *testing.T) {
+	dir := checkData(t)
+	olderSchema(t, dir)
+	if code, out, errOut := yars(t, "", "users", "--data", dir); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if v, err := db.SchemaOf(db.Path(dir)); err != nil || v != db.SchemaVersion {
+		t.Errorf("the database has schema %d (%v)", v, err)
+	}
+	if _, err := os.Stat(fmt.Sprintf("%s.before-v%d", db.Path(dir), db.SchemaVersion-1)); err != nil {
+		t.Error(err)
+	}
+	// the lock is free again, for the next start
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}
+
+// A start waits while a command brings the database up to date: that is no
+// other server.
+func TestLockDataWaitsForCommand(t *testing.T) {
+	dir := checkData(t)
+	done, err := shareData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan error, 1)
+	go func() {
+		release, err := lockData(dir)
+		if err == nil {
+			release()
+		}
+		started <- err
+	}()
+	select {
+	case err := <-started:
+		t.Fatalf("the start did not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	done()
+	if err := <-started; err != nil {
+		t.Fatal(err)
 	}
 }
 

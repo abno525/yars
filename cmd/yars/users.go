@@ -140,11 +140,16 @@ func accountCmd(name string, args []string, want int, setup func(*flag.FlagSet))
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := ensureIgnored(r); err != nil {
+	// before anything in the folder is changed: it can refuse
+	d, err := commandDB(r.Dir)
+	if err != nil {
 		return nil, nil, err
 	}
-	d, err := dataDB(r.Dir)
-	return fs, d, err
+	if err := ensureIgnored(r); err != nil {
+		d.Close()
+		return nil, nil, err
+	}
+	return fs, d, nil
 }
 
 // errNoRoles refuses a role in the simple workflow, where every account is

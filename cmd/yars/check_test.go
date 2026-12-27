@@ -410,10 +410,10 @@ func TestCheckPendingMigrationIsANote(t *testing.T) {
 	}
 }
 
-// A database from before two-factor login has no table for it: the check
-// reads no account there, so it only says that a migration is to come.
-func TestCheckOlderSchema(t *testing.T) {
-	dir := checkData(t)
+// olderSchema makes dir's database one from before two-factor login: one
+// migration is to come.
+func olderSchema(t *testing.T, dir string) {
+	t.Helper()
 	s := rawDB(t, dir)
 	for _, q := range []string{"DROP TABLE recovery_codes", "DROP TABLE two_factor", "DELETE FROM schema_migrations WHERE name LIKE '%-two-factor'",
 		fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion-1)} {
@@ -422,6 +422,13 @@ func TestCheckOlderSchema(t *testing.T) {
 		}
 	}
 	s.Close()
+}
+
+// A database from before two-factor login has no table for it: the check
+// reads no account there, so it only says that a migration is to come.
+func TestCheckOlderSchema(t *testing.T) {
+	dir := checkData(t)
+	olderSchema(t, dir)
 	code, out, _ := yars(t, "", "check", "--data", dir)
 	if code != 0 || !strings.Contains(out, fmt.Sprintf("note: database schema %d; the next start runs 1 migration\n", db.SchemaVersion-1)) {
 		t.Fatalf("exit %d:\n%s", code, out)

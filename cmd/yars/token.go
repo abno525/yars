@@ -48,14 +48,15 @@ func cmdToken(args []string, out io.Writer) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	if err := ensureIgnored(r); err != nil {
-		return 1, err
-	}
-	d, err := dataDB(r.Dir)
+	// before anything in the folder is changed: it can refuse
+	d, err := commandDB(r.Dir)
 	if err != nil {
 		return 1, err
 	}
 	defer d.Close()
+	if err := ensureIgnored(r); err != nil {
+		return 1, err
+	}
 	tk := auth.NewTokens(d)
 	tk.Logger = termLogger()
 	switch args[0] {

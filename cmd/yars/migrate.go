@@ -255,7 +255,7 @@ func cmdMigrate(args []string, out io.Writer) error {
 	if err := checkMigrate(r); err != nil {
 		return err
 	}
-	d, err := db.Open(db.Path(r.Dir))
+	d, err := commandDB(r.Dir)
 	if err != nil {
 		return err
 	}

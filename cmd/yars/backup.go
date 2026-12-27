@@ -80,7 +80,7 @@ func cmdBackup(args []string, out io.Writer) error {
 	if *workDir != "" && inside(filepath.Join(work, "x"), r.Dir) {
 		return fmt.Errorf("--work %s is in the data folder %s; the backup would hold its own working copies", work, r.Dir)
 	}
-	d, err := dataDB(r.Dir)
+	d, err := commandDB(r.Dir)
 	if err != nil {
 		return err
 	}

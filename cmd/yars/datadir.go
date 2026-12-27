@@ -309,6 +309,41 @@ func dataDB(dir string) (*db.DB, error) {
 	return d, nil
 }
 
+// commandDB is dataDB for a command, which works beside a running server. It
+// never brings an older database up to date while a server holds the folder:
+// that server is an older yars, and would go on in a schema it does not know.
+// The lock is shared meanwhile, so none starts either.
+func commandDB(dir string) (*db.DB, error) {
+	version, pending := 0, 1 // unknown is taken as older
+	ro, readErr := db.OpenReadOnly(db.Path(dir))
+	if errors.Is(readErr, fs.ErrNotExist) {
+		return dataDB(dir)
+	}
+	if readErr == nil {
+		// one that this yars cannot use has none pending: dataDB says why
+		version, pending, _ = ro.SchemaCheck()
+		ro.Close()
+	}
+	if pending == 0 {
+		return dataDB(dir)
+	}
+	release, err := shareData(dir)
+	if err == nil {
+		defer release()
+		if !otherServer(dir) { // one from before the lock answers on its socket
+			return dataDB(dir)
+		}
+		err = errDataLocked(dir)
+	}
+	switch {
+	case !errors.Is(err, errLocked):
+		return nil, err
+	case readErr != nil:
+		return nil, readErr
+	}
+	return nil, fmt.Errorf("a server runs on %s with an older database (schema %d, this yars writes %d): restart the server with this yars first, or run the command with the server's own", dir, version, db.SchemaVersion)
+}
+
 // fileWorkflow is the workflow config.yaml in dir names, read through its
 // workflow key alone (the rest of the file may be broken): standard when
 // the file or the key does not read.
@@ -328,5 +363,5 @@ func existingDB(dir string) (*db.DB, error) {
 	if _, err := os.Stat(db.Path(dir)); err != nil {
 		return nil, nil
 	}
-	return dataDB(dir)
+	return commandDB(dir)
 }
