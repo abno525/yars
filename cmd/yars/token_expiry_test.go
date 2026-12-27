@@ -9,6 +9,63 @@ import (
 	"github.com/abno525/yars/internal/config"
 )
 
+// yars token revoke says what it revoked. A number that is no token of the
+// account revokes none and fails, 0 too: it does not mean every token.
+func TestTokenRevokeSaysWhat(t *testing.T) {
+	dir := accounts(t, false, "ann", "bob")
+	d := openDB(t, dir)
+	for _, name := range []string{"ann", "bob", "bob", "bob"} { // #1, then #2 to #4
+		if code, _, e := yars(t, "", "token", "add", "--data", dir, name); code != 0 {
+			t.Fatal(e)
+		}
+	}
+	left := func() (n int) {
+		ts, err := d.Tokens()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ts)
+	}
+	for id, want := range map[string]string{
+		"0":  "yars: --id: 0 is no token's number (yars token list shows them)\n",
+		"-2": "yars: --id: -2 is no token's number (yars token list shows them)\n",
+		"1":  "yars: no token 1\n", // ann's
+		"99": "yars: no token 99\n",
+	} {
+		if code, out, e := yars(t, "", "token", "revoke", "--data", dir, "--id", id, "bob"); code != 1 || out != "" || e != want {
+			t.Errorf("--id %s: exit %d %q %q", id, code, out, e)
+		}
+	}
+	if n := left(); n != 4 {
+		t.Fatalf("%d tokens are left of 4", n)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+		left int
+	}{
+		{[]string{"--id", "3", "bob"}, "revoked token #3 of bob\n", 3},
+		{[]string{"bob"}, "revoked 2 tokens of bob: #2, #4\n", 1},
+		{[]string{"bob"}, "bob has no tokens\n", 1},
+		{[]string{"ann"}, "revoked 1 token of ann: #1\n", 0},
+	} {
+		code, out, e := yars(t, "", append([]string{"token", "revoke", "--data", dir}, c.args...)...)
+		if code != 0 || out != c.want || e != "" || left() != c.left {
+			t.Errorf("%v: exit %d %q %q, %d left", c.args, code, out, e, left())
+		}
+	}
+}
+
+// yars token list lists every token. A name is refused: the list would not be
+// of that account alone.
+func TestTokenListTakesNoName(t *testing.T) {
+	dir := accounts(t, false, "ann")
+	code, out, e := yars(t, "", "token", "list", "--data", dir, "ann")
+	if code != 2 || out != "" || e != "yars: usage: yars token list --data <dir>\n" {
+		t.Errorf("exit %d %q %q", code, out, e)
+	}
+}
+
 // yars token add gives a token 90 days unless told otherwise: --days N,
 // --expires <date> (to the end of that day, UTC) or --expires never. A date
 // that is past or does not read, and both flags together, make no token.
@@ -58,6 +115,9 @@ func TestTokenAddExpiry(t *testing.T) {
 	if exp, _ := expiry("--days", "7"); days(exp) < 6.9 || days(exp) > 7.1 {
 		t.Fatalf("--days 7: %q", exp)
 	}
+	if exp, _ := expiry("--days", "36500"); days(exp) < 36499.9 || days(exp) > 36500.1 {
+		t.Fatalf("--days 36500: %q", exp)
+	}
 	// never is asked for in words
 	for _, args := range [][]string{{"--expires", "never"}, {"--days", "0"}} {
 		if exp, out := expiry(args...); exp != "" || !strings.Contains(out, "never expires") {
@@ -79,6 +139,9 @@ func TestTokenAddExpiry(t *testing.T) {
 		"--days or --expires":       {"--days", "7", "--expires", day},
 		"--days: 0 or more":         {"--days", "-3"},
 		"a date (YYYY-MM-DD) or ne": {"--expires", ""},
+		"--days: at most 36500":     {"--days", "36501"},
+		// more nanoseconds than an int64 holds: the sum would be a day long past
+		"--days: at most 36500 (": {"--days", "106752"},
 	} {
 		var out bytes.Buffer
 		code, err := cmdToken(append(append([]string{"add", "--data", dir}, args...), "bob"), &out)
