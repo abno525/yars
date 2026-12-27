@@ -291,6 +291,10 @@ func TestLockoutAudited(t *testing.T) {
 	if err != nil || len(l) != 1 || l[0].Actor != db.FailedLoginActor || l[0].Target != config.CutName(name) {
 		t.Fatalf("audit %+v, %v", l, err)
 	}
+	until, _ := a.LockedUntil(name)
+	if want := "until " + until.UTC().Format("2006-01-02 15:04") + " UTC"; l[0].Detail != want {
+		t.Errorf("detail %q, want %q", l[0].Detail, want)
+	}
 	if actors, _ := d.AuditActors(); len(actors) != 1 || actors[0] != db.FailedLoginActor {
 		t.Errorf("actors %q", actors)
 	}
