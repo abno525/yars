@@ -357,7 +357,7 @@ func (s *Server) resend(w http.ResponseWriter, r *http.Request, serverKey bool) 
 		fail(http.StatusBadRequest, "nothing to retry")
 		return
 	}
-	refs, msg := s.picked(p.Eng.ID, dirs, ex.Statuses)
+	refs, _, msg := s.pickedFor(ex, p.Eng.ID, ticks{Findings: dirs})
 	if msg != "" {
 		fail(http.StatusBadRequest, msg)
 		return

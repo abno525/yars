@@ -99,7 +99,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d := downloads[i]
-		refs, wd, msg := s.pickedReport(p.Eng.ID, ticksOf(r.PostForm))
+		refs, wd, msg := s.pickedReport(p.Eng.ID, ticksOf(r.PostForm), false)
 		if msg == "" && d.Data {
 			msg = noAppendix(export.Exporter{Name: d.Name, Type: "data"}, wd)
 		}
@@ -139,10 +139,7 @@ func (s *Server) exportRun(w http.ResponseWriter, r *http.Request) {
 	if n := p.ExportV.Pickable; ex.Service() && p.ExportV.Ticked == n && len(t.Findings) == n {
 		t.Findings = s.fitting(p.User, p.Eng.ID, t.Findings, ex.Statuses)
 	}
-	refs, wd, msg := s.pickedTicks(p.Eng.ID, t, ex.Statuses)
-	if msg == "" {
-		msg = noAppendix(ex, wd)
-	}
+	refs, wd, msg := s.pickedFor(ex, p.Eng.ID, t)
 	if msg != "" {
 		fail(http.StatusBadRequest, msg)
 		return

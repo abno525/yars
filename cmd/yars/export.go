@@ -157,6 +157,22 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 	if len(missing) > 0 {
 		return 2, fmt.Errorf("no finding matches %s", strings.Join(missing, ", "))
 	}
+	if fs.NArg() == 1 {
+		// all of them: one that cannot be read may be a finished one, and nothing
+		// would say that it is missing. Who names the findings has chosen.
+		dirs, err := st.FindingDirs(e.ID)
+		if err != nil {
+			return 1, err
+		}
+		for _, dir := range dirs {
+			if slices.ContainsFunc(refs, func(r store.FindingRef) bool { return r.Dir == dir }) {
+				continue
+			}
+			if _, err := st.Finding(e.ID, dir); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return 1, err
+			}
+		}
+	}
 	var picked []store.FindingRef
 	for _, ref := range refs {
 		if !workflow.Active(ref.F.Meta.Status) {

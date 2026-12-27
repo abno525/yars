@@ -121,6 +121,19 @@ A file is not made when a part of it is there and cannot be read: a report secti
 
 The preview opens and names what is missing. `yars check` finds a file of the engagement that does not load, and the service log has the reason ([deploy.md](deploy.md#logs)).
 
+A finding whose `finding.md` cannot be read is on Export under the name of its folder, marked `Unreadable`. It cannot be ticked.
+
+| What you make | With such a finding |
+|---|---|
+| a file or the preview, with every other finding ticked | refused: `F-002 cannot be read` |
+| a file or the preview, with a finished finding left out too | made |
+| an issued report | refused, whatever is ticked |
+| a send to Jira or Confluence | the ticked findings are sent, and the result page names the one that cannot be read |
+| `yars export` | without named findings it ends with an error and sends nothing · with named ones it exports those |
+| an export over MCP | as on the website: the named findings are the ticked ones |
+
+[Correct the file on the server](git.md#changing-a-file-on-the-server).
+
 ## Jira priorities
 
 A destination of type `jira` sends each finding's severity as a Jira priority. The key `priorities` under `jira:` names the priority of a severity. Write it in the file: Export › Destinations has no field for it and keeps it on save. The address and the key are described in [deploy.md](deploy.md#confluence-and-jira).

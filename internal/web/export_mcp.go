@@ -74,6 +74,7 @@ func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (str
 		return "", mcp.Refuse("invalid", msg)
 	}
 	var work jobWork
+	file, statuses := true, exportable // what lacks asks of a file
 	if send {
 		if msg := s.maySend(u, engID, refs); msg != "" {
 			return "", mcp.Refuse("not_allowed", msg)
@@ -83,10 +84,16 @@ func (x mcpExports) Start(u config.User, engID, dest string, dirs []string) (str
 		if !ok { // deleted meanwhile
 			return "", mcp.Refuse("invalid", "unknown destination "+strconv.Quote(dest))
 		}
+		file, statuses = !ex.Service(), ex.Statuses
 		work = jobWork{name: ex.Name, dest: ex.ID, pdf: ex.PDF(), service: ex.Service(), build: s.sendJob(u, engID, ex, ticks{Findings: dirsOf(refs)}, nil)}
 	} else {
 		dl := dest[len(mcpDownload):]
 		work = jobWork{name: d.Name, dest: dest, pdf: dl == "pdf", build: s.downloadJob(u, engID, dl, ticks{Findings: dirsOf(refs)})}
+	}
+	if file {
+		if msg := s.lacks(engID, refs, statuses, false); msg != "" {
+			return "", mcp.Refuse("invalid", msg)
+		}
 	}
 	tok, err := s.reserveJobFor(u.Username, engID, work.name)
 	if err != nil { // one of theirs runs, the server's are full or it stops

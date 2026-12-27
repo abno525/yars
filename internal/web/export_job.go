@@ -451,7 +451,7 @@ func (s *Server) downloadJob(u config.User, engID, dl string, t ticks) func(cont
 		if err != nil {
 			return madeFile{}, err
 		}
-		refs, wd, msg := s.pickedReport(engID, t)
+		refs, wd, msg := s.pickedReport(engID, t, false)
 		if msg != "" {
 			return madeFile{}, jobRefusal(msg)
 		}
@@ -503,10 +503,7 @@ func (s *Server) sendJob(u config.User, engID string, was export.Exporter, t tic
 		if ex.PDF() != was.PDF() || ex.Service() != was.Service() { // the job holds the workers of the other kind
 			return madeFile{}, jobRefusal("the destination has changed: export again")
 		}
-		refs, wd, msg := s.pickedTicks(engID, t, ex.Statuses)
-		if msg == "" {
-			msg = noAppendix(ex, wd)
-		}
+		refs, wd, msg := s.pickedFor(ex, engID, t)
 		if msg == "" {
 			msg = s.maySend(u, engID, refs)
 		}
