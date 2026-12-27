@@ -89,11 +89,11 @@ func (s *Server) reportAttachGet(w http.ResponseWriter, r *http.Request) {
 // put into the text, as attachmentAdd's do.
 func (s *Server) reportAttachAdd(w http.ResponseWriter, r *http.Request) {
 	eng := r.PathValue("eng")
-	name, data, ok := s.takeUpload(w, r)
-	if !ok {
-		return
+	name, data, u, err := s.takeUpload(w, r, eng)
+	if err == nil {
+		name, err = s.Store.AddReportAttachment(eng, name, data, u)
 	}
-	name, err := s.Store.AddReportAttachment(eng, name, data, auth.UserFrom(r.Context()))
+	s.dropBody(w, r)
 	if err != nil {
 		s.attachFail(w, err)
 		return
@@ -107,11 +107,11 @@ func (s *Server) reportAttachAdd(w http.ResponseWriter, r *http.Request) {
 // on the version base (attachmentRedact).
 func (s *Server) reportAttachRedact(w http.ResponseWriter, r *http.Request) {
 	eng := r.PathValue("eng")
-	_, data, ok := s.takeUpload(w, r)
-	if !ok {
-		return
+	_, data, u, err := s.takeUpload(w, r, eng)
+	if err == nil {
+		err = s.Store.RedactReportAttachment(eng, r.PathValue("name"), r.URL.Query().Get("base"), data, u)
 	}
-	err := s.Store.RedactReportAttachment(eng, r.PathValue("name"), r.URL.Query().Get("base"), data, auth.UserFrom(r.Context()))
+	s.dropBody(w, r)
 	if err != nil {
 		s.redactFail(w, err)
 		return

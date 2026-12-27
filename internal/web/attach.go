@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/abno525/yars/internal/auth"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -242,29 +243,6 @@ func (s *Server) sendEvidence(w http.ResponseWriter, r *http.Request, f *os.File
 	out.rc.SetWriteDeadline(time.Now().Add(out.idle)) // the last of it is flushed after the handler
 }
 
-// upload reads the "file" field of a redaction's multipart request of at most
-// the attachment limit (plus room for the form).
-func upload(w http.ResponseWriter, r *http.Request) (string, []byte, int, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, store.MaxAttachment+64<<10)
-	f, fh, err := r.FormFile("file")
-	if err != nil {
-		var mb *http.MaxBytesError
-		if errors.As(err, &mb) {
-			return "", nil, http.StatusRequestEntityTooLarge, store.ErrTooLarge
-		}
-		return "", nil, http.StatusBadRequest, errNoFile
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, store.MaxAttachment+1))
-	if err != nil {
-		return "", nil, http.StatusBadRequest, err
-	}
-	if len(b) > store.MaxAttachment {
-		return "", nil, http.StatusRequestEntityTooLarge, store.ErrTooLarge
-	}
-	return fh.Filename, b, 0, nil
-}
-
 // defaultUploadIdle is how long the client of an upload may send nothing, and
 // that of evidence's or a Full ZIP's download take nothing, before it is cut.
 const defaultUploadIdle = 2 * time.Minute
@@ -385,18 +363,30 @@ func (s *Server) attachFailAs(w http.ResponseWriter, err error, words string) {
 	}
 }
 
-// takeUpload is upload with its refusals answered.
-func (s *Server) takeUpload(w http.ResponseWriter, r *http.Request) (name string, data []byte, ok bool) {
-	name, data, code, err := upload(w, r)
-	switch {
-	case err == nil:
-		return name, data, true
-	case code == http.StatusRequestEntityTooLarge:
-		s.attachFail(w, err)
-	default:
-		http.Error(w, err.Error(), code)
+// takeUpload reads a file of git whole (a redacted copy, a report picture), at
+// most the attachment limit, and then the account that sent it: no timeout
+// bounds how long the file takes. The caller drops the rest of the body.
+func (s *Server) takeUpload(w http.ResponseWriter, r *http.Request, eng string) (name string, data []byte, u config.User, err error) {
+	name, body, err := s.filePart(w, r, store.MaxAttachment+64<<10) // room for the form
+	if err == nil {
+		data, err = io.ReadAll(io.LimitReader(body, store.MaxAttachment+1))
 	}
-	return "", nil, false
+	var big *http.MaxBytesError
+	switch {
+	case errors.As(err, &big), len(data) > store.MaxAttachment:
+		return "", nil, u, store.ErrTooLarge
+	case err != nil:
+		return "", nil, u, err
+	}
+	u, err = s.still(r, eng)
+	return name, data, u, err
+}
+
+// refusedUpload takes the body of an upload that is refused before its file is
+// looked at: the short answer goes out when the handler ends.
+func (s *Server) refusedUpload(w http.ResponseWriter, r *http.Request, limit int64) {
+	s.limitUpload(w, r, limit)
+	s.dropBody(w, r)
 }
 
 // attachmentAdd stores an uploaded file, read as a stream, and answers with
@@ -406,9 +396,8 @@ func (s *Server) takeUpload(w http.ResponseWriter, r *http.Request) (name string
 func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
 	limit := s.attachMax() + 64<<10 // room for the form
 	ref, ok := s.editRef(w, r)
-	if !ok { // its short answer goes out when the handler ends
-		s.limitUpload(w, r, limit)
-		s.dropBody(w, r)
+	if !ok {
+		s.refusedUpload(w, r, limit)
 		return
 	}
 	var got store.Added
@@ -438,13 +427,15 @@ func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
 func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.editRef(w, r)
 	if !ok {
+		s.refusedUpload(w, r, store.MaxAttachment+64<<10)
 		return
 	}
-	_, data, ok := s.takeUpload(w, r)
-	if !ok {
-		return
+	var rd store.Redaction
+	_, data, u, err := s.takeUpload(w, r, ref.EngID)
+	if err == nil {
+		rd, err = s.Store.RedactAttachmentAt(ref.EngID, ref.Dir, r.PathValue("name"), r.URL.Query().Get("base"), data, u)
 	}
-	rd, err := s.Store.RedactAttachmentAt(ref.EngID, ref.Dir, r.PathValue("name"), r.URL.Query().Get("base"), data, auth.UserFrom(r.Context()))
+	s.dropBody(w, r)
 	if err != nil {
 		s.redactFail(w, err)
 		return
