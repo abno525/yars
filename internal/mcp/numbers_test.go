@@ -117,11 +117,14 @@ var wantHints = map[string]hint{
 	// all=true starts a check run: not read-only)
 	"lint_finding": {openWorld: true}, "start_check": {openWorld: true},
 	// they replace what is there
-	"update_section": {destructive: true}, "set_field": {destructive: true}, "transition": {destructive: true},
+	"update_section": {destructive: true}, "set_field": {destructive: true},
 	"merge_finding": {destructive: true}, "move_finding": {destructive: true}, "hand_over": {destructive: true}, "update_report_section": {destructive: true}, "update_coverage": {destructive: true}, "update_scope": {destructive: true},
 	"delete_attachment": {destructive: true},
 	"set_lead_state":    {destructive: true}, "set_lead_severity": {destructive: true}, "edit_lead": {destructive: true},
 	"fix_checks": {destructive: true, openWorld: true},
+	// approve and complete run the AI rules themselves while Require Check is
+	// off
+	"transition": {destructive: true, openWorld: true},
 	"get_export": {readOnly: true}, "list_destinations": {readOnly: true},
 	// it sends to a destination outside YARS, which marks findings reported
 	// and replaces the page or issue of an earlier send
