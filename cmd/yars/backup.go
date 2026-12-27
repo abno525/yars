@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -146,10 +147,12 @@ func newPart(file string) (*os.File, error) {
 // takeBackup writes a plain backup of dataDir to file, which must not exist,
 // and checks it, both with their working copies in work. One that does not
 // verify is taken again. It returns the ZIP's size and what it holds; after an
-// error there is no file.
+// error there is no file. A writing server fails the tries in different ways,
+// so one reason for all of them is a fault that stays, and the error says it.
 func takeBackup(file, dataDir, work string, d *db.DB, withKey bool) (int64, backup.Report, error) {
 	var last error
-	for try := 0; try < backupTries; try++ {
+	same := true // as far as it was tried
+	for try := range backupTries {
 		fh, err := newPart(file)
 		if err != nil {
 			return 0, backup.Report{}, err
@@ -171,10 +174,20 @@ func takeBackup(file, dataDir, work string, d *db.DB, withKey bool) (int64, back
 		if errors.Is(err, syscall.ENOSPC) || db.DiskFull(err) {
 			return 0, rep, err // no server's write: a next try fills the disk again
 		}
+		same = same && (try == 0 || reason(err) == reason(last))
 		last = err
+	}
+	if same {
+		return 0, backup.Report{}, fmt.Errorf("could not take a consistent backup: %d tries failed for the same reason: %v", backupTries, last)
 	}
 	return 0, backup.Report{}, fmt.Errorf("could not take a consistent backup while the server is writing; try again (last try: %v)", last)
 }
+
+// workFolders are the names of a try's own folders, another number each time.
+var workFolders = regexp.MustCompile(`yars-(backup|verify|restore)-[0-9]+`)
+
+// reason is why a try failed, the same text for the same reason.
+func reason(err error) string { return workFolders.ReplaceAllString(err.Error(), "") }
 
 // encryptedBackup writes a backup of dataDir to the file at to, encrypted to
 // keys, and returns that file's size and what the backup holds. Everything in

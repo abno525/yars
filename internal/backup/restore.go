@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -50,6 +51,9 @@ var (
 	// ErrNoKey: none of the keys given opens it. Damage in the file's header
 	// can read as this too.
 	ErrNoKey = errors.New("no key opens this backup")
+	// ErrNotRestorable: Write made no backup, since a restore would refuse it
+	// for a name in it.
+	ErrNotRestorable = errors.New("not restorable")
 )
 
 const dbEntry = ".yars/yars.db"
@@ -202,35 +206,15 @@ func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo f
 		return rep, err
 	}
 	var dbFile, metaFile *zip.File
-	var lay gitLayout
+	var names nameCheck
 	for _, f := range zr.File {
-		if !plain(f) {
-			return rep, fmt.Errorf("%s: not a plain file inside the data folder", f.Name)
+		if err := names.add(f.Name, f.Mode()); err != nil {
+			return rep, err
 		}
-		name := strings.TrimSuffix(f.Name, "/")
-		// an older YARS put in what lay there: left out, whatever it is
-		if leftOut(name) {
-			continue
-		}
-		lay.note(f.Name, f.Mode().IsDir())
-		// macOS and Windows open .GIT or GIT~1 as the .git beside it: hooks
-		// and a config under such a name would be git's own there, out of
-		// reach of the clean-up of .git
-		if slices.ContainsFunc(strings.Split(name, "/"), gitAlias) {
-			return rep, fmt.Errorf("%s: a name macOS or Windows reads as .git", f.Name)
-		}
-		// a .git file names another folder as the repository
-		if part, ok := gitPart(name); ok && len(part) == 0 && !f.Mode().IsDir() {
-			return rep, fmt.Errorf("%s: .git must be a folder", f.Name)
-		}
-		isMeta := name == metaEntry && !f.Mode().IsDir()
-		if name != dbEntry && !isMeta && Skip(name, true) {
-			return rep, fmt.Errorf("%s: not part of a backup", f.Name)
-		}
-		switch {
+		switch name := strings.TrimSuffix(f.Name, "/"); {
 		case name == dbEntry && !f.Mode().IsDir():
 			dbFile = f
-		case isMeta && metaFile == nil:
+		case name == metaEntry && !f.Mode().IsDir() && metaFile == nil:
 			metaFile = f
 		case name == ".yars/secret.key":
 			rep.HasKey = true
@@ -239,7 +223,7 @@ func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo f
 	if dbFile == nil {
 		return rep, fmt.Errorf("%s holds no %s; it is not a YARS backup", path, dbEntry)
 	}
-	if err := lay.refuse(); err != nil {
+	if err := names.lay.refuse(); err != nil {
 		return rep, err
 	}
 	if rep.Schema, err = schemaIn(dbFile, tempDir); err != nil {
@@ -416,14 +400,44 @@ func VerifyIn(zipPath, dir string) (Report, error) {
 	return restore(zipPath, filepath.Join(tmp, "data"), tmp, nil)
 }
 
+// nameCheck is what a restore asks of the names in a ZIP. Write asks the same
+// of each entry it puts in, so it makes no backup that a restore refuses for
+// its names. What only several names show together, lay.refuse says at the end.
+type nameCheck struct{ lay gitLayout }
+
+// add checks the next entry.
+func (c *nameCheck) add(entry string, mode fs.FileMode) error {
+	if !plain(entry, mode) {
+		return fmt.Errorf("%s: not a plain file inside the data folder", entry)
+	}
+	name := strings.TrimSuffix(entry, "/")
+	// an older YARS put in what lay there: left out, whatever it is
+	if leftOut(name) {
+		return nil
+	}
+	c.lay.note(entry, mode.IsDir())
+	// macOS and Windows open .GIT or GIT~1 as the .git beside it: hooks
+	// and a config under such a name would be git's own there, out of
+	// reach of the clean-up of .git
+	if slices.ContainsFunc(strings.Split(name, "/"), gitAlias) {
+		return fmt.Errorf("%s: a name macOS or Windows reads as .git", entry)
+	}
+	// a .git file names another folder as the repository
+	if part, ok := gitPart(name); ok && len(part) == 0 && !mode.IsDir() {
+		return fmt.Errorf("%s: .git must be a folder", entry)
+	}
+	if isMeta := name == metaEntry && !mode.IsDir(); name != dbEntry && !isMeta && Skip(name, true) {
+		return fmt.Errorf("%s: not part of a backup", entry)
+	}
+	return nil
+}
+
 // plain reports whether a ZIP entry is a regular file or a folder whose
 // name stays inside the folder it is unpacked into.
-func plain(f *zip.File) bool {
-	m := f.Mode()
+func plain(name string, m fs.FileMode) bool {
 	if !m.IsRegular() && !m.IsDir() {
 		return false
 	}
-	name := f.Name
 	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, `\`) || filepath.IsAbs(name) {
 		return false
 	}

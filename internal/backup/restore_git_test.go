@@ -2,6 +2,7 @@ package backup
 
 import (
 	"archive/zip"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -617,6 +618,45 @@ func TestRestoreTakesDataWithGitsNames(t *testing.T) {
 					if _, err := os.Lstat(filepath.Join(dest, rel)); err != nil {
 						t.Errorf("%s: %v", form, err)
 					}
+				}
+			}
+		})
+	}
+}
+
+// No backup is made that a restore refuses for a name in it: Write says what
+// the restore would say, plain and encrypted.
+func TestWriteRefusesWhatRestoreRefuses(t *testing.T) {
+	for name, c := range map[string]struct {
+		put  []string // files, by their path in the data folder
+		drop string
+		want string
+	}{
+		"a repository without HEAD":      {nil, "engagements/acme/.git/HEAD", "engagements/acme/.git: holds no HEAD"},
+		"a .git that is a file":          {[]string{"notes/.git"}, "", "notes/.git: .git must be a folder"},
+		"a git folder in an engagement":  {[]string{"engagements/acme/HEAD", "engagements/acme/objects", "engagements/acme/refs"}, "", "engagements/acme: a git folder outside .git"},
+		"a name Windows reads as .git":   {[]string{"notes/GIT~1/x"}, "", "notes/GIT~1/: a name macOS or Windows reads as .git"},
+		"a name that is a path of parts": {[]string{`notes/a\b`}, "", `notes/a\b: not a plain file inside the data folder`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, d, st := dataFolder(t, "acme")
+			for _, rel := range c.put {
+				p := filepath.Join(dir, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.drop != "" {
+				if err := os.Remove(filepath.Join(dir, filepath.FromSlash(c.drop))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for form, o := range map[string]Options{"plain": {}, "encrypted": {Recipients: []seal.Recipient{newKey(t).Recipient()}}} {
+				if _, err := Write(io.Discard, dir, d, st, o); !errors.Is(err, ErrNotRestorable) || !strings.Contains(err.Error(), c.want) {
+					t.Errorf("%s: %v", form, err)
 				}
 			}
 		})

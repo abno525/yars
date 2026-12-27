@@ -133,6 +133,9 @@ type meta struct {
 // of it already: a ZIP never holds an engagement's rows without its files. And
 // it fails when findings keep moving between engagements (readState).
 //
+// A ZIP that a restore would refuse for a name in it is not made: Write says
+// the name (ErrNotRestorable). What the files hold is not looked at here.
+//
 // With Options.Recipients the ZIP is encrypted on its way to w, and the bytes
 // written are those of the encrypted file. The copy of the database in TempDir
 // is clear text all the same, while Write runs.
@@ -233,6 +236,9 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 		if isGone(id) {
 			return cw.n, errDeleted(id)
 		}
+	}
+	if err := b.names.lay.refuse(); err != nil {
+		return cw.n, notRestorable(err)
 	}
 	if err := b.writeMeta(heads); err != nil {
 		return cw.n, err
@@ -440,9 +446,14 @@ type writer struct {
 	zw      *zip.Writer
 	root    string
 	withKey bool
+	names   nameCheck // of the entries so far
 
 	beforeInfo func(path string) // test hook: runs before an entry is read
 }
+
+// notRestorable is what a restore says of a name in the backup, as an error of
+// Write.
+func notRestorable(err error) error { return fmt.Errorf("%w: %w", ErrNotRestorable, err) }
 
 // walkOutside adds a folder of files kept outside git. A data folder that
 // never had one has no such folder.
@@ -506,6 +517,9 @@ func (b *writer) dir(rel string, info fs.FileInfo) error {
 		return err
 	}
 	h.Name = rel + "/"
+	if err := b.names.add(h.Name, info.Mode()); err != nil {
+		return notRestorable(err)
+	}
 	_, err = b.zw.CreateHeader(h)
 	return err
 }
@@ -524,6 +538,9 @@ func (b *writer) add(src, rel string, info fs.FileInfo) error {
 		return err
 	}
 	defer f.Close()
+	if err := b.names.add(h.Name, info.Mode()); err != nil {
+		return notRestorable(err)
+	}
 	out, err := b.zw.CreateHeader(h)
 	if err != nil {
 		return err
