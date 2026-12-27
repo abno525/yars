@@ -36,6 +36,7 @@ What changed for people who run or use YARS. Newest first.
 - The row of a lockout in **Admin › Activity** has the person `(anonymous)` and the name that was typed as its target, cut at 64 characters, as the row of a failed login has. The Person filter lists no typed names. The log cuts the name too ([docs/deploy.md](docs/deploy.md#failed-logins)).
 - A wrong password or code in **Settings**, or for the token of an MCP account, has a row in **Admin › Activity** and a line in the log: `wrong password of a signed-in account` or `wrong code of a signed-in account`. The fail2ban filter of the guide does not count these lines. While the account is locked out, Settings says when to try again.
 - When the database cannot be read or written, a login, a page, Log out, git and MCP answer with an internal error, and the log has the cause. This does not count as a failed login, and nobody is logged out by it. `yars token list` ends with the error ([docs/deploy.md](docs/deploy.md#failed-logins)).
+- MCP: a tool that writes into a finding that is approved, completed, reported, withdrawn or merged says so in its answer, as `note`: `F-001 is withdrawn: merged into F-005`. Nothing is refused for it.
 
 ### Fixed
 
@@ -73,6 +74,18 @@ What changed for people who run or use YARS. Newest first.
 - The name of a token has 64 characters at most, counted as characters: a name with umlauts was refused earlier than that. `yars token add --name` has the limit too.
 - A daily prune that fails half way has its row in **Admin › Activity**, with what it deleted and `not finished`, and the counts in the log.
 - A database change that crashes is rolled back, and the next one does not wait for it.
+- Save by an account that must first set up two-factor login or a new password says so again and keeps the text as a draft. In 1.3.0 nothing happened on the page.
+- An editor that was open while somebody else approved, completed, withdrew or merged the finding saves nothing into it any more. The page says what happened (`not saved: F-001 was merged into F-005`) and the text stays in the editor. Before, a director or a lead, and in the simple workflow everybody, saved into the closed finding without a word. The same holds for Save all, Add row, a choice in the CVSS editor and a file sent from the editor. An editor opened on the closed finding saves as before.
+- When a finding is moved or deleted while you type in it, the page stays with your text, keeps it as a draft and says once where the finding is now (`the finding was moved to acme-2; it is F-004 there`). Before, the page reloaded itself. Save at the old address says the same words, where it said `404 page not found`. Who cannot see the new engagement still reads that.
+- The chat shows new messages while you type a reply: your text, the caret and the place of the box stay. Before, it stood still until a reload while any reply box had text. A reply to a thread that somebody resolves meanwhile stays until you empty its box or send it.
+- The workflow bar, Checks, the findings list, the Inbox and the team board follow again as soon as you are done there: a box is emptied and left, a row is unticked, a menu is closed. Before, they waited for the next change, and the bar stood still after Cancel of a Return or Withdraw with a reason in it.
+- A text box takes no letters while its text is being saved or sent. Before, what was typed between the press and the answer was lost without a word on a slow line. A refused Save gives the box back.
+- In the CVSS editor the caret stays in the reason box when a choice is worked out meanwhile.
+- Team board: a reply or the reason of a Dismiss stays in its box when the lead became a finding or was changed meanwhile. A message says so (`not posted: L-003 is a finding now`). Before, the board was drawn again and the text was gone.
+- Details: when an admin takes a row off Admin › Structure while you type in it, the refused Save shows your text under Other, to be copied. Before, it was gone.
+- Chat: an edited message that cannot be saved stays in its box, with a message that says why: the thread was resolved, the message was deleted, or the text is too long. Before, the new text was gone.
+- Insert, the link of a file and **Quote request** are kept as a draft like typed text, and Ctrl+Z takes them back. Before, Ctrl+Z did nothing any more after them, also to what was typed before. A link that comes while you are in another box still ends the undo steps of its own.
+- Nothing on a page is refreshed under a word that an input method (Japanese, Chinese, Korean) has not put in yet.
 
 ## 1.3.0 (2026-12-26)
 
