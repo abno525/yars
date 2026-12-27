@@ -60,6 +60,20 @@ type ruleForm struct {
 	Errs                               map[string]string
 }
 
+// Focus is where the editor of a refused save starts, "" for one that is not
+// refused: the first refused field, from top to bottom. The editor is below
+// the table of the rules, so without it nothing in view says that the save
+// failed. A refusal about no field (form) has the focus itself and not Save,
+// which would write with the next Enter.
+func (f ruleForm) Focus() string {
+	for _, k := range []string{"id", "pattern", "check", "script", "ai", "engagements", "form"} {
+		if f.Errs[k] != "" {
+			return k
+		}
+	}
+	return ""
+}
+
 // benchView is the test bench: its choices, and the result of a run on
 // one finding (Rows) or on a whole engagement (All: one row per finding).
 type benchView struct {

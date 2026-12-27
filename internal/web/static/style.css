@@ -1148,8 +1148,8 @@ a.atab:hover { color: var(--ink); background: var(--panel); }
 .rulemsg { font-size: 13px; color: var(--muted); }
 /* an on/off switch's own form (Admin › Users, Rules) */
 form.flag { margin: 0; display: flex; }
-.ruletable tr.off td, .ruletable tr.off .rulemsg { color: var(--off-fg); }
-.ruletable tr.off .tag { background: transparent; color: var(--off-fg); border-color: var(--line); }
+.ruletable tr.off td, .ruletable tr.off .rulemsg { color: var(--muted); }
+.ruletable tr.off .tag { background: transparent; color: var(--muted); border-color: var(--line); }
 .ruletable tr.editing td { background: var(--panel); }
 .ruletable tr.editing td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 /* the server settings under the rules (Require Check) */

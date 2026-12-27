@@ -153,6 +153,56 @@ func TestAdminRuleInvalidRegex(t *testing.T) {
 	}
 }
 
+// The first refused field of the editor has the focus, which brings it into
+// view: the editor is below the table, however long that is. A refusal about no
+// field has it itself: with the focus on Save the next Enter would write.
+func TestAdminRuleRefusedFieldHasTheFocus(t *testing.T) {
+	e := setupSerial(t)
+	e.rules(t, styleRules, map[string]string{"check.sh": emptyScript})
+	focus := regexp.MustCompile(`<(\w+)[^>]*? autofocus[^>]*>`)
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"id": {"a b"}, "kind": {"pattern"}, "pattern": {"(["}}, `<input class="monoin" name="id" `},
+		{url.Values{"id": {"new"}, "kind": {"pattern"}, "pattern": {"(["}, "engagements": {"nope"}}, `<input class="monoin" name="pattern" `},
+		{url.Values{"id": {"new"}, "kind": {"builtin"}}, `<input type="radio" name="check" value="table-cells-no-backticks"`},
+		{url.Values{"id": {"new"}, "kind": {"script"}}, `<input type="file" name="script" `},
+		{url.Values{"id": {"new"}, "kind": {"ai"}}, `<textarea name="ai" `},
+		{url.Values{"id": {"new"}, "kind": {"pattern"}, "pattern": {"x"}, "engagements": {"nope"}}, `<input class="monoin" name="engagements" `},
+		{url.Values{"id": {"title-word"}, "old": {"title-word"}, "base": {"another"}, "kind": {"pattern"}, "pattern": {"x"}}, `<span class="pstate error" `},
+	} {
+		c.form.Set("level", "error")
+		b := e.do(t, "dora", "POST", "/admin/rules/save", c.form, nil).Body.String()
+		if got := focus.FindAllString(b, -1); len(got) != 1 || !strings.HasPrefix(got[0], c.want) {
+			t.Errorf("%v: the focus is on %q, want %s", c.form, got, c.want)
+		}
+	}
+	// the two other forms of the page
+	b := e.do(t, "dora", "POST", "/admin/rules/max-running", url.Values{"max_running": {"0"}}, nil).Body.String()
+	if got := focus.FindAllString(b, -1); len(got) != 1 || !strings.Contains(got[0], ` name="max_running" `) {
+		t.Errorf("check runs at once: the focus is on %q", got)
+	}
+	b = e.uploadFile(t, "dora", "/admin/rules/import", "pack", "p.yaml", []byte("note: x\n")).Body.String()
+	if got := focus.FindAllString(b, -1); len(got) != 1 || !strings.Contains(got[0], ` name="pack" `) {
+		t.Errorf("the pack: the focus is on %q", got)
+	}
+	for _, path := range []string{"/admin/rules", "/admin/rules?edit=title-word"} {
+		if b := e.do(t, "dora", "GET", path, nil, nil).Body.String(); strings.Contains(b, "autofocus") {
+			t.Errorf("%s: something has the focus before anything is refused", path)
+		}
+	}
+}
+
+// The row of a rule that is off is there to be read: it has the colour of
+// muted text, not the fainter one of a button that does not apply.
+func TestAdminRuleOffIsReadable(t *testing.T) {
+	css := styleSheet(t)
+	for _, sel := range []string{".ruletable tr.off td", ".ruletable tr.off .rulemsg", ".ruletable tr.off .tag"} {
+		css.want(t, sel, "color: var(--muted)")
+	}
+}
+
 func TestAdminRuleSave(t *testing.T) {
 	e := setupSerial(t)
 	e.rules(t, styleRules, map[string]string{"check.sh": "cat >/dev/null; echo '[]'\n"})
@@ -345,7 +395,7 @@ func TestAdminRuleSaveFromAnOldPage(t *testing.T) {
 		return url.Values{"old": {"title-word"}, "base": {base}, "id": {"title-word"}, "kind": {"pattern"}, "target": {"title"}, "level": {level},
 			"mode": {"forbid"}, "pattern": {"injection"}, "message": {msg}}
 	}
-	const said = `<span class="pstate error" title="The rule changed since you read it">`
+	const said = `>The rule changed since you read it</span>`
 	was := base("title-word")
 	e.do(t, "dora", "POST", "/admin/rules/toggle", url.Values{"id": {"title-word"}, "on": {"0"}}, nil)
 	e.saveRule(t, form(was, "Write SQLi", "error"))
