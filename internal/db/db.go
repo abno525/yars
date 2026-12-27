@@ -405,26 +405,25 @@ func (d *DB) txOn(begin func() (*sql.Tx, error), eng string, fn func(*Tx) error)
 	if err != nil {
 		return 0, err
 	}
+	// after a panic in fn too: a transaction left open holds the write lock.
+	// Nothing after a commit
+	defer stx.Rollback()
 	tx := &Tx{Tx: stx, now: d.now}
 	if eng != "" {
 		tx.touch(eng)
 	}
-	fail := func(err error) (int64, error) {
-		stx.Rollback()
+	if err := fn(tx); err != nil {
 		return 0, err
 	}
-	if err := fn(tx); err != nil {
-		return fail(err)
-	}
 	if _, err := stx.Exec("UPDATE changes SET seq = seq + 1 WHERE id = 1"); err != nil {
-		return fail(err)
+		return 0, err
 	}
 	var seq int64
 	for _, e := range slices.Sorted(maps.Keys(tx.touched)) {
 		var s int64
 		if err := stx.QueryRow(`INSERT INTO changes_eng(eng, seq) VALUES (?, 1)
 			ON CONFLICT(eng) DO UPDATE SET seq = seq + 1 RETURNING seq`, e).Scan(&s); err != nil {
-			return fail(err)
+			return 0, err
 		}
 		if e == eng {
 			seq = s
