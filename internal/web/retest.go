@@ -229,7 +229,7 @@ func (s *Server) retestForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only a director can start a retest", http.StatusForbidden)
 		return
 	}
-	id, err := s.freeEngID(p.Eng.ID + "-retest")
+	id, err := s.freeRetestID(p.Eng.ID)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -242,15 +242,22 @@ func (s *Server) retestForm(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "new_retest.html", p)
 }
 
-// freeEngID is id, else id-2, id-3 …: the first no engagement folder has and
-// no deleted engagement had (CreateRetest refuses both), as freeSlug is for a
-// template's name.
-func (s *Server) freeEngID(id string) (string, error) {
+// freeRetestID is eng-retest, else eng-retest-2, eng-retest-3 …: the first no
+// engagement folder has and no deleted engagement had (CreateRetest refuses
+// both), as freeSlug is for a template's name. eng is cut where the whole is
+// too long for a new ID.
+func (s *Server) freeRetestID(eng string) (string, error) {
 	ids, err := s.Store.EngagementIDs()
 	if err != nil {
 		return "", err
 	}
-	free := id
+	with := func(end string) string {
+		if n := store.MaxNewID - len(end); len(eng) > n {
+			return strings.TrimRight(eng[:n], "-._") + end
+		}
+		return eng + end
+	}
+	free := with("-retest")
 	for i := 2; ; i++ {
 		taken := slices.Contains(ids, free)
 		if !taken {
@@ -261,7 +268,7 @@ func (s *Server) freeEngID(id string) (string, error) {
 		if !taken {
 			return free, nil
 		}
-		free = fmt.Sprintf("%s-%d", id, i)
+		free = with(fmt.Sprintf("-retest-%d", i))
 	}
 }
 

@@ -151,6 +151,12 @@ func TestNewEngagementPage(t *testing.T) {
 	if !strings.Contains(b, `<span class="ferr" id="id-err">Letters, digits, dot, dash, underscore</span>`) {
 		t.Fatalf("bad id:\n%s", b)
 	}
+	for _, n := range []int{65, 300} {
+		rec = e.do(t, "dora", "POST", "/engagements/new", url.Values{"id": {strings.Repeat("a", n)}, "name": {"Long"}}, nil)
+		if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<span class="ferr" id="id-err">At most 64 characters</span>`) || !strings.Contains(b, `value="Long"`) {
+			t.Fatalf("an ID of %d characters: %d %s", n, rec.Code, between(b, `id="id-err"`, "</span>"))
+		}
+	}
 	// the end can't be before the start; dates are YYYY-MM-DD
 	rec = e.do(t, "dora", "POST", "/engagements/new", url.Values{"id": {"late"}, "name": {"Late"}, "start": {"2026-11-07"}, "end": {"2026-11-04"}}, nil)
 	if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<span class="ferr" id="end-err">Before the start</span>`) || !strings.Contains(b, `name="end" type="date" value="2026-11-04" aria-invalid="true"`) {

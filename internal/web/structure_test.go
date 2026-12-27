@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/testgit"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // structForm is the structure form as the page fills it from cfg.
@@ -151,6 +153,33 @@ func TestStructureSave(t *testing.T) {
 	e.srv.Store.CreateFinding("acme", "XSS", e.authorOf(wAlice))
 	if b := e.do(t, "alice", "GET", "/e/acme/f/002", nil, nil).Body.String(); !strings.Contains(b, "<h2>Steps to reproduce</h2>") {
 		t.Fatal("new section not on new finding")
+	}
+}
+
+// A section added on the page is empty in a finding and in a report made
+// before: Save on it as its editor opened writes nothing, so a sign-off stays.
+func TestStructureAddedSectionSavedEmpty(t *testing.T) {
+	e := setup(t)
+	e.toVerification(t)
+	if err := e.srv.Store.Transition("acme", fdir, workflow.Clear, "", wBob); err != nil {
+		t.Fatal(err)
+	}
+	v := e.structForm()
+	v["section"] = append(v["section"], "Proof")
+	v["report"] = append(v["report"], "Tools")
+	e.structSave(t, v)
+	head := e.engHead(t)
+	for _, p := range []string{fshort + "/s/Proof", "/e/acme/report/s/Tools"} {
+		ed := e.do(t, "alice", "GET", p+"/edit", nil, hxReq)
+		if rec := e.do(t, "alice", "POST", p, editorForm(ed.Body.String()), hxReq); ed.Code != http.StatusOK || rec.Code != http.StatusOK {
+			t.Fatalf("%s: opened %d, saved %d\n%s", p, ed.Code, rec.Code, rec.Body.String())
+		}
+		if e.engHead(t) != head {
+			t.Fatalf("%s made the commit %q", p, e.lastCommit(t))
+		}
+	}
+	if ref, err := e.srv.Store.Finding("acme", fdir); err != nil || !slices.Equal(ref.F.Meta.ClearedBy, []string{"bob"}) {
+		t.Errorf("signed off by %q, %v", ref.F.Meta.ClearedBy, err)
 	}
 }
 
@@ -368,6 +397,237 @@ func TestStructureReportRemoveAndAddKeepsText(t *testing.T) {
 	}
 	if got, _ := st.ReportSection("acme", "Scope"); !strings.Contains(got, "The web portal.") {
 		t.Fatalf("Scope lost its text: %q", got)
+	}
+}
+
+// retype types name into the row of field that is called old.
+func retype(v url.Values, field, old, name string) { v[field] = replaced(v[field], old, name) }
+
+// dropRow is the form without the row of field that is called name.
+func dropRow(v url.Values, field, name string) {
+	i := slices.Index(v[field], name)
+	for _, k := range []string{field, "was_" + field} {
+		v[k] = slices.Delete(slices.Clone(v[k]), i, i+1)
+	}
+}
+
+// A name goes from one row to another over two saves, never in one: with the
+// text of the findings and the report under the names, one save could not tell
+// whose it is. That holds for every list, whether the first row is renamed or
+// removed, and the page keeps the rows as they were, so Save again is refused
+// again.
+func TestStructureNameOfAnotherRow(t *testing.T) {
+	e := setup(t)
+	v := e.structForm()
+	for _, x := range []string{"note", "hint"} {
+		v["severity"], v["was_severity"] = append(v["severity"], x), append(v["was_severity"], "")
+	}
+	e.structSave(t, v)
+	st, u := e.srv.Store, wAlice
+	if err := errors.Join(st.UpdateReportSection("acme", "Scope", "The web portal.", "", u),
+		st.UpdateReportSection("acme", "Methodology", "Two weeks, grey box.", "", u)); err != nil {
+		t.Fatal(err)
+	}
+	head := e.engHead(t)
+	main, _ := gitrepo.ReadHead(e.dir)
+	for _, l := range []struct{ field, title, a, b, fresh string }{
+		{"section", "Sections", "Impact", "Remediation", "Fix"},
+		{"detail", "Details rows", "Location", "Cause", "Reason"},
+		{"severity", "Severities", "note", "hint", "remark"},
+		{"report", "Report sections", "Scope", "Methodology", "Approach"},
+	} {
+		for what, edit := range map[string]func(url.Values){
+			"both renamed": func(v url.Values) { retype(v, l.field, l.b, l.fresh); retype(v, l.field, l.a, l.b) },
+			"one removed":  func(v url.Values) { dropRow(v, l.field, l.b); retype(v, l.field, l.a, l.b) },
+			"one emptied":  func(v url.Values) { retype(v, l.field, l.b, ""); retype(v, l.field, l.a, l.b) },
+			"swapped": func(v url.Values) {
+				retype(v, l.field, l.b, "-")
+				retype(v, l.field, l.a, l.b)
+				retype(v, l.field, "-", l.a)
+			},
+			"renamed, then added": func(v url.Values) { retype(v, l.field, l.b, l.fresh); v.Set("new_"+l.field, l.b) },
+		} {
+			v := e.structForm()
+			edit(v)
+			for _, press := range []string{"Save", "Save again"} {
+				code, b := e.structPost(t, v, "save")
+				slot := between(b, `<span class="pstate error" title="`, "</span>")
+				if code != http.StatusBadRequest || !strings.Contains(slot, l.title+": &#34;") || !strings.Contains(slot, "&#34; is still another row&#39;s name; save that change first") {
+					t.Fatalf("%s, %s, %s: %d %s", l.title, what, press, code, slot)
+				}
+				v = drawnStruct(t, b)
+			}
+		}
+	}
+	if now, _ := gitrepo.ReadHead(e.dir); now != main || e.engHead(t) != head {
+		t.Error("a refused save made a commit")
+	}
+}
+
+// The rows keep their names while the page is worked on: a name typed over and
+// the row that had it taken out with its button, or any other button pressed
+// between, are the same save.
+func TestStructureNameOfAnotherRowByButtons(t *testing.T) {
+	e := setup(t)
+	for what, c := range map[string]struct {
+		edit func(url.Values)
+		op   string
+	}{
+		"typed over, then removed": {func(v url.Values) { retype(v, "report", "Scope", "Methodology") }, "del:report:2"},
+		"both typed, then a move": {func(v url.Values) {
+			retype(v, "report", "Methodology", "Approach")
+			retype(v, "report", "Scope", "Methodology")
+		}, "up:section:1"},
+		"renamed, then added": {func(v url.Values) {
+			retype(v, "report", "Methodology", "Approach")
+			v.Set("new_report", "Methodology")
+		}, "add:report"},
+	} {
+		v := e.structForm()
+		if v["report"][2] != "Methodology" {
+			t.Fatalf("the report sections are %q", v["report"])
+		}
+		c.edit(v)
+		_, b := e.structPost(t, v, c.op)
+		if code, b := e.structPost(t, drawnStruct(t, b), "save"); code != http.StatusBadRequest || !strings.Contains(b, "is still another row&#39;s name") {
+			t.Errorf("%s: %d %s", what, code, between(b, `class="pstate error"`, "</span>"))
+		}
+	}
+	// a row taken out by mistake and typed in again is the same one
+	v := e.structForm()
+	dropRow(v, "report", "Scope")
+	v.Set("new_report", "Scope")
+	e.structSave(t, v)
+}
+
+// Over two saves the renamed row keeps its text: what the removed one left in
+// the engagements is not printed under its name again.
+func TestStructureReportNameUsedAgain(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	if err := errors.Join(st.UpdateReportSection("acme", "Scope", "The web portal.", "", wAlice),
+		st.UpdateReportSection("acme", "Methodology", "Two weeks, grey box.", "", wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	v := e.structForm()
+	dropRow(v, "report", "Methodology")
+	e.structSave(t, v)
+	v = e.structForm()
+	retype(v, "report", "Scope", "Methodology")
+	e.structSave(t, v)
+	b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String()
+	if !strings.Contains(b, "The web portal.") || strings.Contains(b, "grey box") {
+		t.Errorf("the Report tab:\n%s", between(b, `<div class="finding-main">`, "<aside"))
+	}
+}
+
+// A row that is taken out in the save that renames another leaves its text under
+// its name. The other one does not get it either with a name in between, as the
+// page's first refusal can lead to.
+func TestStructureReportNameTakenOffBesideARename(t *testing.T) {
+	e := setup(t)
+	if err := e.srv.Store.UpdateReportSection("acme", "Methodology", "Two weeks, grey box.", "", wAlice); err != nil {
+		t.Fatal(err)
+	}
+	v := e.structForm()
+	dropRow(v, "report", "Methodology")
+	retype(v, "report", "Scope", "Methodology")
+	code, b := e.structPost(t, v, "save")
+	if code != http.StatusBadRequest || !strings.Contains(b, "is still another row&#39;s name") {
+		t.Fatalf("the name of the row taken out: %d", code)
+	}
+	v = drawnStruct(t, b)
+	retype(v, "report", "Methodology", "Reach")
+	e.structSave(t, v)
+	v = e.structForm()
+	retype(v, "report", "Reach", "Methodology")
+	code, b = e.structPost(t, v, "save")
+	if got := between(b, `<span class="pstate error" title="`, "</span>"); code != http.StatusBadRequest || !strings.Contains(got, "engagements/acme: report sections: invalid value: Methodology still has text; add it as a row first") {
+		t.Errorf("with a name in between: %d %s", code, got)
+	}
+	if b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String(); strings.Contains(b, "grey box") {
+		t.Errorf("the Report tab:\n%s", between(b, `<div class="finding-main">`, "<aside"))
+	}
+}
+
+// A report section that cannot be renamed in an engagement is said on the page,
+// which does not say Saved, and an admin who does not see that engagement is
+// not told which it is.
+func TestStructureReportRenameStops(t *testing.T) {
+	e, _ := sightEnv(t, setup(t))
+	st, both := e.srv.Store, []string{"acme", "secret-client"}
+	for _, eng := range both {
+		for _, name := range []string{"Scope", "Methodology", "Limitations"} {
+			if err := st.UpdateReportSection(eng, name, "The text of "+name+".", "", wDora); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	setAdminSight(t, e, "off")
+	rename := func(user, old, name string, stuck ...string) string {
+		t.Helper()
+		for _, eng := range stuck { // as a git that was cut off leaves it
+			lock := filepath.Join(e.dir, "engagements", eng, ".git", "index.lock")
+			if err := os.WriteFile(lock, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Remove(lock)
+		}
+		v := e.structForm()
+		retype(v, "report", old, name)
+		v.Set("op", "save")
+		rec := e.do(t, user, "POST", "/admin/structure", v, nil)
+		b := rec.Body.String()
+		if rec.Code != http.StatusInternalServerError || strings.Contains(b, "<strong>Saved</strong>") {
+			t.Fatalf("%s renames %s: %d\n%s", user, old, rec.Code, between(b, `<form class="structform"`, `<div class="structgrid">`))
+		}
+		return between(b, `<span class="pstate error" title="`, "</span>")
+	}
+	const elsewhere = "in another engagement: see the server log"
+	if got := rename("ann", "Scope", "Reach", "secret-client"); !strings.Contains(got, elsewhere) || strings.Contains(got, "engagements/") || strings.Contains(got, "secret-client") {
+		t.Errorf("ann reads %s", got)
+	}
+	if got, _ := st.ReportSection("acme", "Reach"); got != "The text of Scope.\n" {
+		t.Errorf("the engagement that does not stop has %q", got)
+	}
+	if got := rename("ann", "Methodology", "Approach", both...); !strings.Contains(got, "engagements/acme: report sections: ") || !strings.Contains(got, elsewhere) || strings.Contains(got, "secret-client") {
+		t.Errorf("both stop, ann reads %s", got)
+	}
+	if got := rename("dora", "Limitations", "Limits", both...); !strings.Contains(got, "engagements/acme: report sections: ") || !strings.Contains(got, "engagements/secret-client: report sections: ") {
+		t.Errorf("both stop, dora reads %s", got)
+	}
+
+	// the names they left cannot go to another row while the text is there
+	head := e.engHead(t)
+	for user, at := range map[string]string{"ann": "in another engagement: ", "dora": "engagements/secret-client: "} {
+		v := e.structForm()
+		retype(v, "report", "Executive summary", "Scope")
+		v.Set("op", "save")
+		rec := e.do(t, user, "POST", "/admin/structure", v, nil)
+		b := rec.Body.String()
+		got := between(b, `<span class="pstate error" title="`, "</span>")
+		if rec.Code != http.StatusBadRequest || !strings.Contains(got, at+"report sections: invalid value: Scope still has text; add it as a row first") || user == "ann" && strings.Contains(b, "secret-client") {
+			t.Errorf("%s gives Scope to another row: %d %s", user, rec.Code, got)
+		}
+	}
+	if e.engHead(t) != head {
+		t.Error("the refused save made a commit")
+	}
+	// as the message says: seen on the Report tab, then taken off, the name is free
+	v := e.structForm()
+	v.Set("new_report", "Scope")
+	e.structSave(t, v)
+	if b := e.do(t, "dora", "GET", "/e/secret-client/report", nil, nil).Body.String(); !strings.Contains(b, "The text of Scope.") {
+		t.Errorf("the Report tab:\n%s", between(b, `<div class="finding-main">`, "<aside"))
+	}
+	v = e.structForm()
+	dropRow(v, "report", "Scope")
+	e.structSave(t, v)
+	v = e.structForm()
+	retype(v, "report", "Executive summary", "Scope")
+	e.structSave(t, v)
+	if got, err := st.ReportSection("secret-client", "Scope"); err != nil || got != "" {
+		t.Errorf("Scope reads %q, %v", got, err)
 	}
 }
 

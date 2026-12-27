@@ -386,12 +386,16 @@ func (f *Finding) MetaProblem() string {
 
 // OrderedMap builds a string mapping node with keys in the given order
 // (absent keys skipped), followed by remaining keys of m sorted. Multi-line
-// values use literal block style.
+// values use literal block style. One that starts with a tab or a line break
+// is quoted: YAML takes these at the start of a block for its indentation or
+// for a line of its own, and the value would not read back.
 func OrderedMap(keys []string, m map[string]string) *yaml.Node {
 	n := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	add := func(k string) {
 		v := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: m[k]}
-		if strings.Contains(m[k], "\n") {
+		if strings.IndexAny(m[k], "\t\n\u2028\u2029") == 0 {
+			v.Style = yaml.DoubleQuotedStyle
+		} else if strings.Contains(m[k], "\n") {
 			v.Style = yaml.LiteralStyle
 		}
 		n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, v)
@@ -676,7 +680,8 @@ func (f *Finding) Unclear() map[string]bool {
 
 // SetSection replaces the body of the named section (normalized to a blank
 // line, the text, and a trailing blank line unless it is last), or appends
-// the section if it does not exist.
+// the section if it does not exist: after a blank line, so its heading is
+// never part of the text before it.
 func (f *Finding) SetSection(name, body string) {
 	norm := "\n" + strings.Trim(strings.ReplaceAll(body, "\r\n", "\n"), "\n") + "\n"
 	for i := range f.Sections {
@@ -688,10 +693,20 @@ func (f *Finding) SetSection(name, body string) {
 			return
 		}
 	}
-	if n := len(f.Sections); n > 0 && !strings.HasSuffix(f.Sections[n-1].Body, "\n\n") {
-		f.Sections[n-1].Body = strings.TrimRight(f.Sections[n-1].Body, "\n") + "\n\n"
+	if n := len(f.Sections); n > 0 {
+		f.Sections[n-1].Body = blankAfter(f.Sections[n-1].Body)
+	} else if strings.Trim(f.Preamble, "\n") != "" {
+		f.Preamble = blankAfter(f.Preamble)
 	}
 	f.Sections = append(f.Sections, Section{Name: name, Body: norm})
+}
+
+// blankAfter is text with a blank line at its end.
+func blankAfter(text string) string {
+	if strings.HasSuffix(text, "\n\n") {
+		return text
+	}
+	return strings.TrimRight(text, "\n") + "\n\n"
 }
 
 // New returns an empty draft finding with the given sections.

@@ -387,7 +387,7 @@ func (s *Server) audit(ctx context.Context, u config.User, t tool, a args, answe
 			Engagement string `json:"engagement"`
 		}
 		json.Unmarshal([]byte(answer), &made)
-		// the store took this ID: it is named at any length
+		// the store took this ID: it is named as it is
 		target, eng, fid = made.Engagement, "", ""
 	}
 	if store.ValidID(eng) && len(eng) <= 64 {

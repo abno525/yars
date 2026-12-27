@@ -185,10 +185,12 @@ func standardFromForm(form url.Values, version string, cur config.CVSSConfig) ma
 // cleanWas is was with only the originals that can be one, against the
 // structure on disk. The names come from the client, so a row is a rename
 // (original differs from its name) only when the original is a name on disk
-// that no row holds any more, one row alone claims it, the new name is not
-// on disk, and it is not a locked rating severity. Any other row is itself
-// when its name is on disk, and added ("") when not. The ticks are was's, or
-// c's appendices when was has none (a page nobody edited).
+// that one row alone claims, and it is not a locked rating severity. That
+// counts also when another row has one of the two names: such a save is
+// refused (store.SaveStructure), and the page keeps what each row was until
+// then. Any other row is itself when its name is on disk and no other row
+// claims it, and added ("") when not. The ticks are was's, or c's appendices
+// when was has none (a page nobody edited).
 func cleanWas(c config.Config, was structWas, disk config.Config) structWas {
 	out := structWas{}
 	for _, l := range structLists {
@@ -207,10 +209,10 @@ func cleanWas(c config.Config, was structWas, disk config.Config) structWas {
 			}
 			locked := l.key == "severity" && slices.Contains(config.RatingSeverities, o)
 			switch {
-			case slices.Contains(on, x):
-				w[i] = x
-			case o != "" && slices.Contains(on, o) && !slices.Contains(names, o) && claims[o] == 1 && !locked:
+			case o != "" && slices.Contains(on, o) && claims[o] == 1 && !locked:
 				w[i] = o
+			case slices.Contains(on, x) && (o == x || claims[x] == 0):
+				w[i] = x
 			}
 		}
 		out[l.key] = w

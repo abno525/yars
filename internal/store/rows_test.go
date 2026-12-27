@@ -43,6 +43,52 @@ func TestDetailsRowsCheckedPerRow(t *testing.T) {
 	}
 }
 
+// A row is stored as typed, also when its first line starts with a tab or a
+// line separator: by Save, Save all, New finding and a template, and in a
+// finding made from that template.
+func TestDetailsRowKeepsItsStart(t *testing.T) {
+	s, _ := withEngagement(t)
+	for i, v := range []string{"\tGET /login HTTP/1.1\nHost: app.example", "\u2028GET /login\nHost: app.example"} {
+		row := map[string]string{"Location": v}
+		made := func(n NewFinding) string {
+			t.Helper()
+			n.Title = "SQL injection"
+			ref, err := s.CreateFindingWith(eng, n, uAlice)
+			if err != nil {
+				t.Fatalf("%q: %v", v, err)
+			}
+			return ref.Dir
+		}
+		saved, all := made(NewFinding{}), made(NewFinding{})
+		if err := s.UpdateDetails(eng, saved, row, "", alice); err != nil {
+			t.Errorf("Save of %q: %v", v, err)
+		}
+		if err := s.EditParts(eng, all, []Part{DetailsEdit{Values: row}}, alice); err != nil {
+			t.Errorf("Save all of %q: %v", v, err)
+		}
+		slug := "requests-" + string(rune('a'+i))
+		newTemplate(t, s, slug, "Requests")
+		if err := s.UpdateTemplateDetails(slug, row, nil, "", alice); err != nil {
+			t.Errorf("a template with %q: %v", v, err)
+		}
+		tp, err := s.Template(slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for what, got := range map[string]string{
+			"Save":            load(t, s, saved).F.Meta.Details["Location"],
+			"Save all":        load(t, s, all).F.Meta.Details["Location"],
+			"New finding":     load(t, s, made(NewFinding{Parts: []Part{DetailsEdit{Values: row}}})).F.Meta.Details["Location"],
+			"a template":      tp.F.Meta.Details["Location"],
+			"a finding of it": load(t, s, made(NewFinding{Template: slug})).F.Meta.Details["Location"],
+		} {
+			if got != v {
+				t.Errorf("%s stored %q, want %q", what, got, v)
+			}
+		}
+	}
+}
+
 // D14: CVSS reasons and the vector are rows of their own. A reason edit
 // after another reason or the vector changed goes through and never writes
 // back an older vector; a stale base of the same row is refused.

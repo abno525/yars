@@ -57,7 +57,7 @@ func maySet(who Actor, p string) error {
 // it or the commit fails, every file is restored and nothing is committed.
 // Files that are already as fn returns them (bytes, being there, exec bit)
 // are no commit and no error; check still runs. fn's and check's errors are
-// returned unchanged.
+// returned unchanged. The audit log gets msg's first line.
 func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) ([]byte, error)) ([]SettingsFile, error), check func() error) error {
 	a := who.GitAuthor()
 	if s.rootErr != nil {
@@ -172,7 +172,8 @@ func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) 
 		return err
 	}
 	if s.db != nil {
-		s.audit(a.Name, "settings", "", msg)
+		subject, _, _ := strings.Cut(msg, "\n")
+		s.audit(a.Name, "settings", "", subject)
 	}
 	return nil
 }

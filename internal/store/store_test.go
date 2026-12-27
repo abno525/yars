@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/testgit"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 var alice = gitrepo.Author{Name: "alice", Email: "alice@yars.local"}
@@ -506,6 +508,34 @@ func TestUpdateSectionUnchangedIsNoop(t *testing.T) {
 	}
 	if last(t, dir, "%H") != head {
 		t.Fatal("unchanged save created a commit")
+	}
+}
+
+// A section the file lacks is shown empty: Save on it as it is adds no
+// heading, makes no commit and leaves a sign-off as it was.
+func TestUpdateSectionAbsentEmptyIsNoop(t *testing.T) {
+	s, dir, fd := ready(t)
+	if err := errors.Join(s.Transition(eng, fd, workflow.Submit, "", uAlice), s.Transition(eng, fd, workflow.Clear, "", uBob)); err != nil {
+		t.Fatal(err)
+	}
+	head := last(t, dir, "%H")
+	for _, body := range []string{"", "\r\n", "\n\n"} {
+		if err := s.UpdateSection(eng, fd, "Proof", body, BodyHash(""), uAlice); err != nil {
+			t.Fatal(err)
+		}
+		if got := last(t, dir, "%H"); got != head {
+			t.Fatalf("%q made the commit %q", body, last(t, dir, "%s"))
+		}
+	}
+	if c := load(t, s, fd).F.Meta.ClearedBy; !slices.Equal(c, []string{"bob"}) {
+		t.Errorf("signed off by %q", c)
+	}
+	// somebody wrote the section since: a conflict, as for any other
+	if err := s.UpdateSection(eng, fd, "Proof", "Screenshot 1", BodyHash(""), uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateSection(eng, fd, "Proof", "", BodyHash(""), uAlice); !errors.Is(err, ErrConflict) {
+		t.Errorf("over another's text: %v", err)
 	}
 }
 

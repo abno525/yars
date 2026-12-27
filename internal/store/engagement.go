@@ -109,9 +109,26 @@ func (s *Store) noAI(id string) bool {
 	return err != nil || e.AIOff()
 }
 
+// MaxNewID is how many characters the ID of a new engagement has at most. It
+// is the name of a folder, which a disk limits, and stands in addresses and
+// tables.
+const MaxNewID = 64
+
+// checkNewID refuses an ID that a new engagement cannot have. The length is no
+// part of ValidID: an engagement from before there was a limit keeps its ID.
+func checkNewID(id string) error {
+	if !ValidID(id) {
+		return fmt.Errorf("%w: invalid engagement id %q", ErrInvalidValue, id)
+	}
+	if len(id) > MaxNewID {
+		return fmt.Errorf("%w: engagement ID: at most %d characters", ErrInvalidValue, MaxNewID)
+	}
+	return nil
+}
+
 func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
-	if !ValidID(e.ID) {
-		return fmt.Errorf("invalid engagement id %q", e.ID)
+	if err := checkNewID(e.ID); err != nil {
+		return err
 	}
 	if s.rootErr != nil {
 		return s.rootErr

@@ -27,8 +27,8 @@ func (s *Store) NewEngagement(e Engagement, team []string, u config.User) ([]str
 	}
 	e.ID, e.Name, e.Client = strings.TrimSpace(e.ID), strings.TrimSpace(e.Name), strings.TrimSpace(e.Client)
 	e.Type, e.Source, e.AI = "pentest", "", ""
-	if !ValidID(e.ID) {
-		return nil, fmt.Errorf("%w: invalid engagement id %q", ErrInvalidValue, e.ID)
+	if err := checkNewID(e.ID); err != nil {
+		return nil, err
 	}
 	if err := CheckEngagement(nil, e); err != nil {
 		return nil, err

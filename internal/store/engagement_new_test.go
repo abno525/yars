@@ -115,6 +115,63 @@ func TestNewEngagementRefusesValues(t *testing.T) {
 	}
 }
 
+// The ID of a new engagement or retest has at most MaxNewID characters, whoever
+// makes it. An engagement that has a longer one from before opens, is changed
+// and is retested.
+func TestNewEngagementIDLength(t *testing.T) {
+	s, dir := withEngagement(t)
+	f, err := s.CreateFinding(eng, "SQLi", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fits, over, far := strings.Repeat("a", 64), strings.Repeat("a", 65), strings.Repeat("a", 300)
+	retest := func(e Engagement, source string) (err error) {
+		whileComplete(t, s, source, "F-001", func() { err = s.CreateRetest(e, source, []string{f.Dir}, "", uDora) })
+		return err
+	}
+	makes := map[string]func(Engagement) error{
+		"New engagement": func(e Engagement) error { _, err := s.NewEngagement(e, nil, uDora); return err },
+		"the store":      func(e Engagement) error { return s.CreateEngagement(e, alice) },
+		"New retest":     func(e Engagement) error { return retest(e, eng) },
+	}
+	for who, create := range makes {
+		for _, id := range []string{over, far} {
+			if err := create(Engagement{ID: id, Name: "X"}); !errors.Is(err, ErrInvalidValue) || !strings.Contains(err.Error(), "ID: at most 64 characters") {
+				t.Errorf("%s, %d characters: %v", who, len(id), err)
+			}
+		}
+		noFolder(t, dir, over)
+		id := fits[:60] + strings.ReplaceAll(who, " ", "")[:4]
+		if err := create(Engagement{ID: id, Name: "X"}); err != nil {
+			t.Errorf("%s, 64 characters: %v", who, err)
+		}
+	}
+
+	old := strings.Repeat("old-", 25)
+	if err := s.CreateEngagement(Engagement{ID: "old", Name: "Old"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateFinding("old", "SQLi", alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "engagements", "old"), filepath.Join(dir, "engagements", old)); err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.Engagement(old)
+	if err != nil || e.Name != "Old" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	if err := s.UpdateSection(old, f.Dir, "Impact", "DB read", "", alice); err != nil {
+		t.Errorf("an edit: %v", err)
+	}
+	if err := retest(Engagement{ID: "old-retest", Name: "Again"}, old); err != nil {
+		t.Errorf("a retest: %v", err)
+	}
+	if e, err := s.Engagement("old-retest"); err != nil || e.Source != old {
+		t.Errorf("the retest is of %q, %v", e.Source, err)
+	}
+}
+
 // A folder that is no engagement is not a taken ID: the caller gets an error
 // of the server, and the folder stays as it was.
 func TestNewEngagementFolderInTheWay(t *testing.T) {

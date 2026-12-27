@@ -115,7 +115,14 @@ func TestTemplateUpdated(t *testing.T) {
 			}
 			setTplSection(t, s, "hsts", "Summary", "second")
 		}, true},
-		"a blank section": {func(t *testing.T, s *Store) { setTplSection(t, s, "hsts", "Vendor note", "") }, false},
+		"a blank section": {func(t *testing.T, s *Store) { // a section's own Save writes no blank one
+			if err := s.SaveTemplate("hsts", alice, func(cur *finding.Finding) (*finding.Finding, error) {
+				cur.SetSection("Vendor note", "")
+				return cur, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
 		"taken back": {func(t *testing.T, s *Store) {
 			setTplSection(t, s, "hsts", "Description", "second")
 			setTplSection(t, s, "hsts", "Description", "The server does not send HSTS.")
