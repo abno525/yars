@@ -10,7 +10,6 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/text"
@@ -32,8 +31,8 @@ type Markdown struct {
 }
 
 // MaxCached is the largest source, in bytes, whose result is kept. A larger
-// one is rendered each time: any account can post a body of megabytes to
-// the preview, and a section that long is rare.
+// one is rendered each time: a section that long is rare, and its HTML would
+// take the place of many.
 const MaxCached = 64 << 10
 
 // Budget is the most cached HTML kept, in bytes. The HTML of a list or a
@@ -65,7 +64,7 @@ func (f guideLinks) Transform(doc *ast.Document, _ text.Reader, _ parser.Context
 }
 
 func newBudget(size int, budget int64, more ...goldmark.Option) *Markdown {
-	md := goldmark.New(append([]goldmark.Option{goldmark.WithExtensions(extension.GFM),
+	md := goldmark.New(append([]goldmark.Option{goldmark.WithExtensions(GFM),
 		goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(codeRenderer{}, 100)))}, more...)...)
 	return &Markdown{md: md, cache: lru.NewSized[[sha256.Size]byte](size, budget,
 		func(h template.HTML) int64 { return int64(len(h)) })}

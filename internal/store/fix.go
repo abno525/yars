@@ -373,6 +373,10 @@ func (s *Store) fixOne(ctx context.Context, engID, dir string, r db.CheckResult,
 	if !ok {
 		return not(part.words() + " " + part.name + " is gone")
 	}
+	// its new text could not be saved: not asked for
+	if part.kind == "section" && finding.TooLong(old) {
+		return not(finding.ErrTooLong.Error())
+	}
 	v := rules.Violation{Rule: r.Rule, Level: r.Level, Message: r.Message, Target: r.Target, Quote: r.Quote}
 	at, why := quotePara(old, r.Quote)
 	if why != "" {

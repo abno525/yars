@@ -197,22 +197,22 @@ func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (strin
 			return nil, "", err
 		}
 		dad := attachDir(engID, ref.Dir)
+		have, err := s.namesIn(dad)
+		if err != nil {
+			return nil, "", err
+		}
+		taken := func(n string) bool { return have[strings.ToLower(n)] }
 		for _, at := range atts {
 			b, err := s.readAttachment(engID, sr.Dir, "attachments/"+at.Name, 0)
 			if err != nil {
 				return nil, "", fmt.Errorf("%w: attachment %s of %s can't be read", ErrInvalidValue, at.Name, srcID)
 			}
-			n := freeName(at.Name, func(n string) bool {
-				_, err := s.root.Lstat(path.Join(dad, n))
-				return err == nil || files[path.Join(dad, n)] != nil
-			})
-			if n != at.Name {
-				n = freeName(srcID+"-"+at.Name, func(n string) bool {
-					_, err := s.root.Lstat(path.Join(dad, n))
-					return err == nil || files[path.Join(dad, n)] != nil
-				})
+			n := at.Name
+			if taken(n) {
+				n = FreeName(srcID+"-"+n, taken)
 				renames[at.Name] = n
 			}
+			have[strings.ToLower(n)] = true
 			files[path.Join(dad, n)] = b
 		}
 		for _, sec := range sr.F.Sections {

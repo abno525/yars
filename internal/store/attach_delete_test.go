@@ -88,8 +88,8 @@ func TestDeleteAttachment(t *testing.T) {
 // gap. A name that only begins the same does not count.
 func TestDeleteAttachmentInText(t *testing.T) {
 	s, _, fd := newFinding(t)
-	for _, n := range []string{"shot.png", "my_shot.png", "log.txt", "a.png"} {
-		if _, err := s.AddAttachment(eng, fd, n, pngBytes(t, color.White), uAlice); err != nil {
+	for n, data := range map[string][]byte{"shot.png": pngBytes(t, color.White), "my_shot.png": pngBytes(t, color.White), "log.txt": []byte("a log\n"), "a.png": pngBytes(t, color.White)} {
+		if _, err := s.AddAttachment(eng, fd, n, data, uAlice); err != nil {
 			t.Fatal(err)
 		}
 	}

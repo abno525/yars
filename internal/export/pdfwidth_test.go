@@ -275,6 +275,131 @@ func TestPDFBoxes(t *testing.T) {
 	}
 }
 
+// madePDF is the text of the pages of the PDF report made of in.
+func madePDF(t *testing.T, in Input) []string {
+	t.Helper()
+	p := needTools(t, "pandoc", "xelatex", "pdftotext")
+	r, _ := runner(t, p)
+	r.Timeout, r.PDFTimeout = 2*time.Minute, 2*time.Minute
+	res, err := r.Run(context.Background(), Exporter{ID: "pdf", Type: "pandoc", Format: "pdf"}, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "r.pdf")
+	if err := os.WriteFile(file, res.Data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := exec.Command("pdftotext", "-layout", file, "-").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimRight(string(b), "\f\n"), "\f")
+}
+
+// A quote, a backtick, two hyphens, commas or angle brackets are printed as
+// they were typed: LaTeX's fonts make other characters of such pairs, and
+// pandoc writes a typed curly quote or a dash as one of them.
+func TestPDFCharactersAsTyped(t *testing.T) {
+	const name, client, class = `Portal "A" – it's --b`, `O'Neil “B” & <<Co`, `"Internal" – it’s`
+	in := oneFinding(t)
+	in.Engagement.Name, in.Engagement.Client = name, client
+	in.Engagement.Start, in.Engagement.End = "2026-11-04", "2026-11-07"
+	in.Brand = Brand{ID: "acme", Name: `"ACME" – it's`, Cover: "#13233F", Accent: "#F26B1D", Classification: class}
+	in.Issue = &Issue{Version: "0.2", Status: store.IssueDraft, Rows: []IssueRow{{Version: "0.2", Status: store.IssueDraft, Date: "2026-11-10", Author: "dana", Change: `The "new" part – it's`}}}
+	in.Report = []ReportText{{Name: "Executive summary", Body: `A "summary" – it's --short.`}}
+	in.Findings[0].SetMeta("title", "XSS in \"q\" – it’s “bad” --x ,,y `z`")
+	in.Findings[0].SetSection("Impact", "Send ' OR \"1\"=\"1 or a>>b or a,,b or it's or --data or a---b or ?\\` or !\\` or <<EOF.\n\n"+
+		"Typed “double” and ‘single’ and it’s and one–two and one—two and „low“ and «guille».\n\n"+
+		"Inline `code \"x\" -- 'y' “z” –`.\n\n### A \"heading\" – it's\n\n| A |\n|---|\n| \"cell\" – “cell” ,,cell |\n\n```\ncurl --data 'a=\"1\"' <<EOF\n```\n")
+	pages := madePDF(t, in)
+	cover, contents, rest := pages[0], pages[1], strings.Join(pages[2:], "\n")
+	const title = "XSS in \"q\" – it’s “bad” --x ,,y `z`"
+	for where, c := range map[string]struct {
+		text string
+		want []string
+	}{
+		"the cover":          {cover, []string{in.Brand.Name, name, client, class, "2026-11-04 – 2026-11-07"}},
+		"the contents' page": {contents, []string{title + " . .", `The "new" part – it's`, `A "summary" – it's --short.`}},
+		"the finding's pages": {rest, []string{title, "' OR \"1\"=\"1", "a>>b", "a,,b", "it's", "--data", "a---b", "?`", "!`", "<<EOF.",
+			"“double”", "‘single’", "it’s and", "one–two", "one—two", "„low“", "«guille»",
+			"code \"x\" -- 'y' “z” –", `A "heading" – it's`, `"cell" – “cell” ,,cell`, `curl --data 'a="1"' <<EOF`}},
+	} {
+		text := strings.Join(strings.Fields(c.text), " ")
+		for _, want := range c.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: no %s", where, want)
+			}
+		}
+	}
+	for i, page := range pages[1:] {
+		lines := strings.Split(strings.TrimSpace(page), "\n")
+		if head := lines[0]; !strings.Contains(head, name) || !strings.Contains(head, class) {
+			t.Errorf("the head of page %d: %s", i+2, head)
+		}
+		if foot := lines[len(lines)-1]; !strings.Contains(foot, client+" · "+name) {
+			t.Errorf("the foot of page %d: %s", i+2, foot)
+		}
+	}
+	if t.Failed() {
+		t.Logf("the pages:\n%s", strings.Join(pages, "\n-----\n"))
+	}
+}
+
+// Lists and quotes in each other are printed, nine of a kind and nineteen in
+// all, and so is a code block in the last of them: LaTeX alone has four levels
+// of one kind and six in all, and stops at the next, which a code block is too.
+func TestPDFDeepLists(t *testing.T) {
+	nest := func(marker string, step, from int) string {
+		var b strings.Builder
+		for i := range 9 {
+			b.WriteString(strings.Repeat(" ", step*i+from) + marker + " level" + strconv.Itoa(i+1) + "\n")
+		}
+		return b.String()
+	}
+	code := func(before string) string { // words that a narrow column holds
+		return before + "```\n" + before + "ping\n" + before + "```\n" + before + "behind\n"
+	}
+	quoted := func(text string) string {
+		return "> " + strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n> ") + "\n"
+	}
+	both, quotes := nest("-", 2, 0)+nest("1.", 3, 18), strings.Repeat("> ", 19)
+	for name, c := range map[string]struct {
+		text   string
+		levels int
+	}{
+		"bullets":                 {nest("-", 2, 0), 9},
+		"numbers":                 {nest("1.", 3, 0), 9},
+		"quotes":                  {quotes + "level1\n", 1},
+		"numbers in bullets":      {both, 18},
+		"both in a quote":         {quoted(both), 18},
+		"code in bullets":         {nest("-", 2, 0) + code(strings.Repeat(" ", 18)), 9},
+		"code in numbers":         {nest("1.", 3, 0) + code(strings.Repeat(" ", 27)), 9},
+		"code in quotes":          {quotes + "level1\n" + code(quotes), 1},
+		"code in both in a quote": {quoted(both + code(strings.Repeat(" ", 45))), 18},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := oneFinding(t)
+			in.Findings[0].SetSection("Impact", c.text+"\nBetween.\n\n- after\n  1. inner\n  2. second\n\nThe end.")
+			text := strings.Join(madePDF(t, in), "\n")
+			if strings.HasPrefix(name, "code") && !regexp.MustCompile(`(?s)\bping\b.*\bbehind\b`).MatchString(text) {
+				t.Errorf("no code block with the text behind it in\n%s", text)
+			}
+			if n := strings.Count(text, "level"); n != c.levels {
+				t.Errorf("%d levels, want %d:\n%s", n, c.levels, text)
+			}
+			// the numbers of a list, and the lists after a deep one, are as before
+			for _, want := range []string{`• +after`, `1\. +inner`, `2\. +second`, `The end\.`} {
+				if !regexp.MustCompile(want).MatchString(text) {
+					t.Errorf("no %s in\n%s", want, text)
+				}
+			}
+			if name == "numbers" && len(regexp.MustCompile(`(?m)^ *(1|a|i|A)\. +level|\(a\) +level`).FindAllString(text, -1)) != c.levels {
+				t.Errorf("a level has no number:\n%s", text)
+			}
+		})
+	}
+}
+
 // A section's name and a severity are in capitals, whatever their letters.
 func TestReportCapitals(t *testing.T) {
 	const html = `<div class="rp-fhead" data-bg="112233" data-fg="FFFFFF" data-sev="Höchst"><span class="rp-ftitle">Login</span></div>` +

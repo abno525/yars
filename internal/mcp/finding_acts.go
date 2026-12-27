@@ -63,7 +63,7 @@ var findingActs = []tool{
 				return "", err
 			}
 			if err := s.Store.DismissWhy(ref.EngID, ref.Dir, a.str("rule"), a.str("target"), a.str("quote"), a.str("reason"), u); err != nil {
-				return "", err
+				return "", s.placesRefused(err)
 			}
 			return okMsg("dismissed")
 		}},
@@ -79,7 +79,7 @@ var findingActs = []tool{
 				return "", err
 			}
 			if err := s.Store.Undismiss(ref.EngID, ref.Dir, a.str("rule"), a.str("target"), a.str("quote"), u); err != nil {
-				return "", err
+				return "", s.placesRefused(err)
 			}
 			return okMsg("the result counts") // restored now, or never dismissed
 		}},
@@ -105,7 +105,7 @@ var findingActs = []tool{
 // and lint_finding give it.
 var (
 	pRule   = param{"rule", "the result's rule"}
-	pTarget = param{"target", "the result's target, exactly as given, e.g. section:Impact; without it the rule's one place with that quote (or with no quote) is taken, and several places are refused"}
+	pTarget = param{"target", "the result's target, exactly as given, also when it is under untrusted, e.g. section:Impact; without it the rule's one place with that quote (or with no quote) is taken, and several places are refused"}
 	pQuote  = param{"quote", "the result's quote, exactly as given; leave it out only when the result has none"}
 )
 
@@ -115,6 +115,28 @@ const (
 	restoreWhat  = "Make a dismissed check result count again. A result that is not dismissed stays as it is; one that does not exist is refused."
 	dismissPlace = " Name the result by rule, target and quote, as get_check_results gives them."
 )
+
+// placesRefused words the refusal of a result that is in several places and was
+// named without one: the places the server has a name for are in the message,
+// the others under "untrusted", a line each. Any other error is as it was.
+func (s *Server) placesRefused(err error) error {
+	var e *store.PlacesError
+	if !errors.As(err, &e) {
+		return err
+	}
+	var own, theirs []string
+	for _, p := range e.Places {
+		if mine, other := s.targetOf(p); other != "" {
+			theirs = append(theirs, other)
+		} else {
+			own = append(own, mine)
+		}
+	}
+	if len(theirs) > 0 {
+		own = append(own, "the places untrusted.detail names")
+	}
+	return refusal{"invalid", e.Text(own), strings.Join(theirs, "\n")}
+}
 
 // mergeWhat is what merge_finding does, as both workflows word it.
 const mergeWhat = "Merge a finding into another one of the engagement, a duplicate for example. Each section of the finding is added to the same section of the target under the heading Merged from <ID>, its assets, its CWE, OWASP and CVE IDs and its attachments (evidence too) are added to the target's, its authors become co-authors of the target, and the finding is withdrawn with the reason \"merged into <ID>\". The target keeps its title, its severity with the reason for it, its CVSS and its details. It is refused while a section of the finding has a placeholder of its template, such as {{host}}."

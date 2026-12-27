@@ -3,9 +3,7 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -17,21 +15,21 @@ import (
 // status and content gate, worded as Transition words it ("cannot sign
 // off: …"), with the fast rules only (Submit runs no others; Approve and
 // Complete without the check gate run script and AI rules at the transition
-// itself); "" when nothing does, or when act runs no rules or there are none
+// itself); nil when nothing does, or when act runs no rules or there are none
 // (MCP's allowed actions).
-func (s *Store) BlockingNow(engID, dir string, act workflow.Action, u config.User) (string, error) {
+func (s *Store) BlockingNow(engID, dir string, act workflow.Action, u config.User) (*workflow.Denied, error) {
 	if s.Linter == nil || !(workflow.Gated(act) || SignsOff(act)) {
-		return "", nil
+		return nil, nil
 	}
 	ref, raw, err := s.read(engID, dir, nil)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	errs, _, err := s.blocking(act, ref, ApprovalHash(raw), u, rules.Fast)
-	if err != nil || len(errs) == 0 {
-		return "", err
+	held, _, err := s.blocking(act, ref, ApprovalHash(raw), u, rules.Fast)
+	if err != nil || len(held) == 0 {
+		return nil, err
 	}
-	return "cannot " + strings.ToLower(workflow.Label(act)) + ": " + strings.Join(errs, "; "), nil
+	return deniedBy(act, held), nil
 }
 
 // blocking lists what blocks act on the finding (hash: its ApprovalHash, the
@@ -55,7 +53,7 @@ func (s *Store) BlockingNow(engID, dir string, act workflow.Action, u config.Use
 // this is so now while a provider is set up: the rules run here left an AI
 // notice, or the latest run on this content has a failed AI step. The
 // caller that lets the action through says so in the log.
-func (s *Store) blocking(act workflow.Action, ref FindingRef, hash string, u config.User, kinds rules.Kind) (out []string, aiOpen bool, err error) {
+func (s *Store) blocking(act workflow.Action, ref FindingRef, hash string, u config.User, kinds rules.Kind) (out []hold, aiOpen bool, err error) {
 	gate := SignsOff(act) && s.gating()
 	if gate {
 		// Require Check: the stored run is the source, nothing runs inline
@@ -64,7 +62,7 @@ func (s *Store) blocking(act workflow.Action, ref FindingRef, hash string, u con
 			return nil, false, err
 		}
 		if g != "" {
-			out = append(out, g)
+			out = append(out, hold{text: g})
 		}
 	}
 	if act == workflow.Submit || ((act == workflow.Approve || act == workflow.Complete) && !gate) {
@@ -80,10 +78,8 @@ func (s *Store) blocking(act workflow.Action, ref FindingRef, hash string, u con
 		if err != nil {
 			return nil, false, err
 		}
-		for _, msg := range rules.Errors(vs) {
-			if !slices.Contains(out, msg) { // a rule may find a quote twice
-				out = append(out, msg)
-			}
+		for _, v := range rules.Errors(vs) {
+			out = append(out, hold{v.Message, &v})
 		}
 	}
 	if SignsOff(act) {
@@ -96,9 +92,7 @@ func (s *Store) blocking(act workflow.Action, ref FindingRef, hash string, u con
 			if v.Level == "warning" {
 				msg += " (warning)"
 			}
-			if !slices.Contains(out, msg) {
-				out = append(out, msg)
-			}
+			out = append(out, hold{msg, &v})
 		}
 		if !aiOpen && kinds == rules.All {
 			// asked only where the action is taken, not where it is looked at
@@ -422,9 +416,5 @@ func (s *Store) placeOf(ref FindingRef, rule, quote string) (string, error) {
 	case 1:
 		return places[0], nil
 	}
-	what := "that quote"
-	if quote == "" {
-		what = "a violation without a quote"
-	}
-	return "", fmt.Errorf("%w: %s finds %s in %s; name the place", ErrInvalidValue, rule, what, strings.Join(places, ", "))
+	return "", &PlacesError{Rule: rule, Quote: quote, Places: places}
 }

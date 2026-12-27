@@ -187,6 +187,31 @@ func TestTokenHelpMakesNoDatabase(t *testing.T) {
 	}
 }
 
+// yars serve and yars migrate take flags only. A word among them ends the
+// flags, so what follows it would be left out unsaid: it is refused, and the
+// data folder is not touched.
+func TestServeAndMigrateRefuseWords(t *testing.T) {
+	dir := checkData(t)
+	before := tree(t, dir)
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		// a certificate that is not there would stop a start that gets this far
+		{[]string{"serve", "--data", dir, "--tls-cert", "no.pem", "--tls-key", "no.pem", "extra"}, `yars: usage: yars serve [flags]: "extra" is not a flag` + "\n"},
+		{[]string{"serve", "--data", dir, "--tls-cert", "no.pem", "--tls-key", "no.pem", "--https", "true", "--addr", ":80"}, `yars: usage: yars serve [flags]: "true" is not a flag` + "\n"},
+		{[]string{"migrate", "--data", dir, "extra"}, `yars: usage: yars migrate --data <dir>: "extra" is not a flag` + "\n"},
+		{[]string{"migrate", dir}, `yars: usage: yars migrate --data <dir>: "` + dir + `" is not a flag` + "\n"},
+	} {
+		if code, out, errOut := yars(t, "", c.args...); code != 1 || out != "" || errOut != c.want {
+			t.Errorf("%v: exit %d %q %q", c.args, code, out, errOut)
+		}
+	}
+	if after := tree(t, dir); after != before {
+		t.Errorf("the folder changed:\n%s", treeDiff(before, after))
+	}
+}
+
 // No command of the dispatch is answered as an unknown one. Each is run
 // with a flag it does not have, so it stops at its own flags.
 func TestEveryNamedCommandIsDispatched(t *testing.T) {

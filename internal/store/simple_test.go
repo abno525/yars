@@ -151,8 +151,8 @@ func TestSimpleCompleteRunsRules(t *testing.T) {
 	if !denied(err) || err.Error() != "cannot complete: no SQL in titles" {
 		t.Fatalf("err %v", err)
 	}
-	if why, err := s.BlockingNow(eng, fd, workflow.Complete, sBen); err != nil || why != "cannot complete: no SQL in titles" {
-		t.Fatalf("BlockingNow %q %v", why, err)
+	if why := blockedNow(t, s, fd, workflow.Complete, sBen); why != "cannot complete: no SQL in titles" {
+		t.Fatalf("BlockingNow %q", why)
 	}
 	if load(t, s, fd).F.Meta.Status != "draft" {
 		t.Fatal("status changed")

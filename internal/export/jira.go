@@ -26,6 +26,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/refs"
+	"github.com/abno525/yars/internal/render"
 )
 
 func validJira(j *JiraConf) error {
@@ -662,8 +663,8 @@ func fence(line string) (c byte, n int, info string, ok bool) {
 	return c, n, strings.TrimSpace(t[n:]), true
 }
 
-// jiraTableMD reads tables as the pages' renderer does (GFM tables).
-var jiraTableMD = goldmark.New(goldmark.WithExtensions(extension.Table))
+// jiraTableMD reads tables as the pages' renderer does.
+var jiraTableMD = goldmark.New(goldmark.WithExtensions(render.Tables))
 
 // jiraTable is a Markdown table in Jira's markup: its rows, and where the
 // table's last line ends in the source.
@@ -697,7 +698,8 @@ func jiraTables(md string, att jiraFiles) map[int]jiraTable {
 			if row.Kind() == east.KindTableHeader {
 				sep = "||"
 			}
-			line := sep
+			var line strings.Builder
+			line.WriteString(sep)
 			for c := row.FirstChild(); c != nil; c = c.NextSibling() {
 				cell := " " // an empty cell: "||" would start a header cell
 				if c.Lines().Len() > 0 {
@@ -710,7 +712,7 @@ func jiraTables(md string, att jiraFiles) map[int]jiraTable {
 						cell = jiraInline(strings.ReplaceAll(s, `\|`, "|"), att)
 					}
 				}
-				line += cell + sep
+				line.WriteString(cell + sep)
 			}
 			if at < 0 {
 				return ast.WalkSkipChildren, nil // a row without a place: the table stays as written
@@ -720,7 +722,7 @@ func jiraTables(md string, att jiraFiles) map[int]jiraTable {
 				tb.end = lineEnd(lineEnd(start) + 1) // the line of dashes
 			}
 			tb.end = max(tb.end, lineEnd(at))
-			tb.rows = append(tb.rows, line)
+			tb.rows = append(tb.rows, line.String())
 		}
 		if start >= 0 {
 			out[start] = tb

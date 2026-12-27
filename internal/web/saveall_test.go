@@ -750,18 +750,21 @@ func TestSaveAllUnreadableForm(t *testing.T) {
 // and which keeps the drafts, and nothing is written.
 func TestSaveAllOwnBodyLimit(t *testing.T) {
 	e := setup(t)
+	if err := e.srv.Store.UpdateSection("acme", fdir, "Proof", "One more.", "", e.authorOf(wBob)); err != nil {
+		t.Fatal(err)
+	}
 	ref, err := e.srv.Store.Finding("acme", fdir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	names := e.srv.sectionNames(ref.F)
-	if len(names) < 3 {
+	if len(names) < 6 {
 		t.Fatalf("sections %q", names)
 	}
-	// about 880 KB each once URL-encoded (a line break is %0A)
-	dump := strings.Repeat("GET /search?q=1 HTTP/1.1\n", 35000)
+	// 125 KB each, and three times that once URL-encoded (ä is %C3%A4)
+	dump := strings.Repeat("ä", 64000)
 	var eds []sent
-	for _, name := range names[:3] {
+	for _, name := range names[:6] {
 		key := "s/" + url.PathEscape(name)
 		f := e.opened(t, "alice", "/"+key+"/edit")
 		f.Set("body", dump+name+".")
@@ -775,7 +778,7 @@ func TestSaveAllOwnBodyLimit(t *testing.T) {
 		t.Fatalf("Save all of %d bytes: %d, %d commits\n%.300s", len(allForm(eds...).Encode()), rec.Code, e.commits(t)-before, rec.Body.String())
 	}
 	ref, _ = e.srv.Store.Finding("acme", fdir)
-	for _, name := range names[:3] {
+	for _, name := range names[:6] {
 		if body, _ := ref.F.Section(name); !strings.HasSuffix(strings.TrimSpace(body), name+".") {
 			t.Errorf("%s was not saved", name)
 		}

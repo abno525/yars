@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
+	"image/color"
 	"io"
 	"net"
 	"net/http"
@@ -1120,12 +1122,13 @@ func TestExportEmbedsOnlyAttachments(t *testing.T) {
 	e.exporters(t, fakePandoc)
 	att := filepath.Join(e.dir, "engagements", "acme", "findings", fdir, "attachments")
 	os.MkdirAll(att, 0o755)
-	os.WriteFile(filepath.Join(att, "shot.png"), []byte("PNGDATA"), 0o644)
+	shot := testPNG(t, color.White)
+	os.WriteFile(filepath.Join(att, "shot.png"), shot, 0o644)
 	e.srv.Store.UpdateSection("acme", fdir, "Impact", "![s](attachments/shot.png) ![x](/etc/hostname)", "", e.authorOf(wAlice))
 	e.toComplete(t)
 	page := e.follow(t, "alice", e.do(t, "alice", "POST", "/e/acme/export", url.Values{"dest": {"confluence"}, "finding": {fdir}}, nil))
 	rec := e.do(t, "alice", "GET", jobDownload(t, page), nil, nil)
-	if b := rec.Body.String(); rec.Code != 200 || !strings.Contains(b, "data:image/png;base64,UE5HREFUQQ==") || strings.Contains(b, "/etc/hostname\"") {
+	if b := rec.Body.String(); rec.Code != 200 || !strings.Contains(b, "data:image/png;base64,"+base64.StdEncoding.EncodeToString(shot)) || strings.Contains(b, "/etc/hostname\"") {
 		t.Fatalf("report %d:\n%s", rec.Code, b)
 	}
 }

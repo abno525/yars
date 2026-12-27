@@ -761,12 +761,12 @@ func (s *Set) RunSection(d Doc, cfg config.Config, section, body string) []Viola
 	return out
 }
 
-// Errors returns the messages of error-level violations.
-func Errors(vs []Violation) []string {
-	var out []string
+// Errors returns the error-level violations of vs.
+func Errors(vs []Violation) []Violation {
+	var out []Violation
 	for _, v := range vs {
 		if v.Level == "error" {
-			out = append(out, v.Message)
+			out = append(out, v)
 		}
 	}
 	return out

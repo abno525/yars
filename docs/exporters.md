@@ -28,7 +28,7 @@ mark_reported: false
 | `assets` | in a finding: `[{host, url, port, note, result}]`, each key only when it has a value · `result` only in a retest · `[]` without assets |
 | `cvss_score` | in a finding: a number such as `7.4` · `null` without a CVSS vector |
 | `references` | in a finding: `[{kind, id, name, url}]`, its CWE, OWASP and CVE IDs ([rules.md](rules.md#stdin-the-finding-rulesdoc)) · no key without one, and other text under the key in `finding.md` is left out |
-| `html_sections` | section name → rendered HTML · a link to an attached file is as written: `attachments/<name>` |
+| `html_sections` | section name → rendered HTML · raw HTML in the section is escaped text, without its comments · a link to an attached file is as written: `attachments/<name>` |
 | `report` | `{name, body, html}` for each report section, in the order of `report_sections`, `html` empty when nobody wrote it · an appendix has `appendix: true` too, and no letter · without their pictures: `html` has `[image removed: …]` in the place of one, `body` its link |
 | `scope` | `{targets, out_of_scope}`, each a list of `{target, note}`, `[]` when it is empty ([git.md](git.md#targets)) |
 | `coverage` | `{wstg, tests}`: the release of the guide, and `{test, state, note, findings}` for each test with a state, in the guide's order ([git.md](git.md#test-coverage)) · `findings` has the IDs of those in this document, a merged one as the finding it was merged into, `[]` without any · `null` when no test has a state |
@@ -95,7 +95,7 @@ In the CSV:
 | `locations` | one for each asset: its URL, and its `host:port` as a logical location · a URL that is no valid address, such as `https://<tenant>.example.com`, is a logical location too · in a retest an asset with the result Fixed is left out, unless the finding is fixed |
 | `partialFingerprints` | `yars/v1`: `<engagement id>/<finding ID>`, the same in every export |
 | the rule's `help` | the sections as Markdown |
-| the rule's `security-severity` | the CVSS score · left out when the team set another severity |
+| the rule's `security-severity` | the CVSS score · left out when the finding has another severity than the score's: one the team set, or one from before YARS read CVSS 4.0 |
 | the rule's `severity`, `severity_reason`, `cvss` | the severity's name, the reason and the CVSS vector |
 | the rule's `tags` | `security`, and the CWE, OWASP and CVE IDs · a CWE as `external/cwe/cwe-089` |
 | `taxonomies` | the CWE and OWASP IDs in use, with name and page · the rules point at them in `relationships` |
@@ -158,7 +158,8 @@ jira:
 | a code block that holds `{code` | `{noformat}` |
 | a table | a Jira table · the line of dashes is left out |
 | a code block's text | as written |
-| raw HTML, a comment too | its text, as written · the reports leave it out |
+| raw HTML, such as `<tenant>` or `<br>` | its text, as written, as in the reports |
+| an HTML comment | its text, as written · the reports leave it out, also one inside `<script>…</script>` or in an attribute of an element that starts a line: write it as code to keep it. One without its `-->` is text there too, and so is one with a blank line in it that stands behind text on its line or inside an element such as `<div>` |
 | a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text · [with attachments on](#jira-attachments) a link to the file |
 | a picture | `[image: <text>]` · [with attachments on](#jira-attachments) the picture |
 
@@ -308,7 +309,7 @@ Activity says how many were listed: `pdf, 5 findings, 2 withdrawn`. They are not
 
 ## Attached files
 
-A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document. A Jira destination can send files to the issue ([Jira attachments](#jira-attachments)).
+A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document, whatever their names: the content says what is a picture. A text called `x.png` is none and shows as `[image removed: …]`. A Jira destination can send files to the issue ([Jira attachments](#jira-attachments)).
 
 Of the downloads, only **Full export** has the files. Its ZIP has two folders:
 

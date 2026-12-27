@@ -51,6 +51,44 @@ func TestMCPSetAssets(t *testing.T) {
 	}
 }
 
+// The value is the whole list: what is no asset is refused with the format, and
+// the list stays. Only [] clears it.
+func TestMCPSetAssetsRefused(t *testing.T) {
+	f := newFx(t)
+	set := func(value string) (string, bool) {
+		return f.call(alice, "set_field", acme("finding", "F-001", "field", "assets", "value", value))
+	}
+	if text, isErr := set(`[{"host":"a.example","port":"443"}]`); isErr {
+		t.Fatal(text)
+	}
+	head := f.commitCount()
+	const format = "assets must be a JSON list of {host, url, port, note, result}"
+	for value, says := range map[string]string{
+		``:                           format,
+		`null`:                       format + ", [] to clear",
+		`{"host":"b.example"}`:       format,
+		`[null]`:                     "asset 1: a host or URL is required",
+		`[{}]`:                       "asset 1: a host or URL is required",
+		`[{"result":"fixed"}]`:       "asset 1: a host or URL is required",
+		`[{"hostname":"b.example"}]`: format + `: json: unknown field "hostname"`,
+		`[{"host":"a.example"},{"hostname":"b.example"}]`: format + `: json: unknown field "hostname"`,
+		`[{"host":"a.example"},{"host":" ","url":""}]`:    "asset 2: a host or URL is required",
+		`[{"host":"b.example"}] x`:                        format,
+	} {
+		text, isErr := set(value)
+		refused(t, value, text, isErr, "invalid", says)
+	}
+	if rows, _ := assetsOf(t, f, alice, "acme"); len(rows) != 1 || rows[0]["host"] != "a.example" || f.commitCount() != head {
+		t.Errorf("after the refusals: %v, %d commits, were %d", rows, f.commitCount(), head)
+	}
+	if text, isErr := set(`[]`); isErr {
+		t.Fatal(text)
+	}
+	if rows, _ := assetsOf(t, f, alice, "acme"); len(rows) != 0 {
+		t.Errorf("cleared: %v", rows)
+	}
+}
+
 // assetsOf are the affected assets that read_finding gives of F-001 in the
 // engagement eng, and their base.
 func assetsOf(t *testing.T, f *fx, u config.User, eng string) (rows []map[string]string, base string) {

@@ -51,7 +51,7 @@ func (in Input) issueBytes(f *finding.Finding, rel string, image bool) (name, ct
 	}
 	ct = store.AttachmentType(data)
 	if image {
-		if data, ct, rel, ok = readable(data, ct, rel); !ok || !strings.HasPrefix(ct, "image/") {
+		if data, ct, rel, ok = readable(data, rel); !ok {
 			return "", "", nil, false
 		}
 	}
@@ -89,8 +89,8 @@ func (in Input) issueFiles(want *[]issueFile) func(*finding.Finding, string, boo
 }
 
 // shownFiles is att for the files alone that a report shows of the section
-// body: one in a comment, in other raw HTML or in code is seen in no preview, so
-// its author would not know that it is sent.
+// body: one in a comment, in other raw HTML or in code is a picture or a link in
+// no preview, so its author would not know that it is sent.
 func shownFiles(body string, att jiraFiles) jiraFiles {
 	if att == nil || !strings.Contains(body, "attachments/") {
 		return att

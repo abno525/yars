@@ -88,6 +88,35 @@ func TestMCPTitleAndSeverityBase(t *testing.T) {
 	}
 }
 
+// A base of which a part was lost on the way can't be read: it is a stale one
+// for every field, never none, which would write over what somebody else set.
+func TestMCPBaseThatCannotBeRead(t *testing.T) {
+	f := stateFx(t, "complete")
+	if err := f.s.Store.CreateRetest(store.Engagement{ID: "rt", Name: "RT"}, "acme", []string{"F-001-sql-injection"}, "", dora); err != nil {
+		t.Fatal(err)
+	}
+	bases, set := fieldFx(t, f, "rt")
+	if m, isErr := set(dora, "title", "Dora's title", ""); isErr {
+		t.Fatal(m)
+	}
+	_, group := bases(alice)
+	head := testgit.Run(t, filepath.Join(f.dir, "engagements", "rt"), "rev-parse", "HEAD")
+	for field, value := range map[string]string{
+		"title": "Alice's title", "severity": "low", "reviewers": "bob", "co_authors": "pen2", "found_by": "pen2", "retest_result": "fixed",
+		"details.Location": "/login", "cvss": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+		"assets": `[{"host":"a.example"}]`, "references": `["CWE-89"]`,
+	} {
+		for _, base := range []string{group[:len(group)-7], rowsPrefix, rowsPrefix + "?"} {
+			if m, isErr := set(alice, field, value, base); !isErr || m["code"] != "conflict" {
+				t.Errorf("%s with the base %q: %v", field, base, m)
+			}
+		}
+	}
+	if now := testgit.Run(t, filepath.Join(f.dir, "engagements", "rt"), "rev-parse", "HEAD"); now != head {
+		t.Errorf("a commit was made: %s, was %s", now, head)
+	}
+}
+
 // The severity has one base, under the name set_field takes it by: the CVSS
 // rows hold it too, but it explains no metric.
 func TestMCPSeverityHasOneBase(t *testing.T) {

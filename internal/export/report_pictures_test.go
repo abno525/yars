@@ -58,7 +58,7 @@ func TestReportSectionPictures(t *testing.T) {
 func TestReportSectionPictureGone(t *testing.T) {
 	in := input(t)
 	pointer := store.Pointer{SHA256: strings.Repeat("a", 64), Size: 5}.Bytes()
-	in.ReportAttachment = reportPictures(map[string][]byte{"dump.png": pointer, "notes.txt": pngBytes(), "../x.png": pngBytes()})
+	in.ReportAttachment = reportPictures(map[string][]byte{"dump.png": pointer, "notes.txt": []byte("a note\n"), "../x.png": pngBytes()})
 	// a finding's file is no picture of the report sections
 	in.Attachment = func(*finding.Finding, string) ([]byte, bool) {
 		t.Error("a finding's file is read for a report section")

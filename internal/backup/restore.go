@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -50,6 +51,9 @@ var (
 	// ErrNoKey: none of the keys given opens it. Damage in the file's header
 	// can read as this too.
 	ErrNoKey = errors.New("no key opens this backup")
+	// ErrNotRestorable: Write made no backup, since a restore would refuse it
+	// for a name in it.
+	ErrNotRestorable = errors.New("not restorable")
 )
 
 const dbEntry = ".yars/yars.db"
@@ -82,7 +86,6 @@ func RestoreSealed(path, destDir string, keys []seal.Identity) (Report, error) {
 // its clear text goes nowhere else.
 func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error) {
 	var rep Report
-	existed := false
 	if fi, err := os.Stat(destDir); err == nil {
 		if !fi.IsDir() {
 			return rep, fmt.Errorf("%s is a file; restore into a new folder", destDir)
@@ -94,21 +97,10 @@ func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error
 		if len(ents) > 0 {
 			return rep, fmt.Errorf("%s is not empty; restore into a new folder", destDir)
 		}
-		existed = true
 	} else if !os.IsNotExist(err) {
 		return rep, err
 	}
-
-	undo := func() {
-		if !existed {
-			os.RemoveAll(destDir)
-			return
-		}
-		ents, _ := os.ReadDir(destDir)
-		for _, e := range ents {
-			os.RemoveAll(filepath.Join(destDir, e.Name()))
-		}
-	}
+	dest := &target{dir: filepath.Clean(destDir)}
 
 	f, err := os.Open(path)
 	if err != nil {
@@ -125,7 +117,11 @@ func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error
 		if err != nil {
 			return rep, err
 		}
-		return restoreZip(f, fi.Size(), path, destDir, tempDir, undo)
+		rep, err := restoreZip(f, fi.Size(), path, dest, tempDir)
+		if err != nil {
+			dest.undo()
+		}
+		return rep, err
 	}
 
 	if len(keys) == 0 {
@@ -138,12 +134,12 @@ func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error
 	if err != nil {
 		return rep, err
 	}
-	if err := os.MkdirAll(destDir, 0o700); err != nil {
+	if err := dest.take(); err != nil { // the clear text is written into it
 		return rep, err
 	}
-	c, err := decrypt(r, destDir)
+	c, err := decrypt(r, dest.dir)
 	if err == nil {
-		rep, err = restoreZip(c.f, c.size, path, destDir, destDir, undo)
+		rep, err = restoreZip(c.f, c.size, path, dest, dest.dir)
 		// closed before the undo below: some file systems keep a name for a
 		// removed file that is open
 		if cerr := c.close(); err == nil {
@@ -151,9 +147,71 @@ func restore(path, destDir, tempDir string, keys []seal.Identity) (Report, error
 		}
 	}
 	if err != nil {
-		undo()
+		dest.undo()
 	}
 	return rep, err
+}
+
+// target is the folder a restore writes into. Two restores can be given the
+// same one, and both find it missing or empty: it is of the one that makes
+// .yars in it (take), and only that one clears it after a failure (undo).
+type target struct {
+	dir   string
+	taken bool
+	made  bool // the folder too is this restore's
+}
+
+// take makes the folder this restore's, before anything is written into it.
+func (t *target) take() error {
+	if t.taken {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(t.dir), 0o700); err != nil {
+		return err
+	}
+	err := os.Mkdir(t.dir, 0o700)
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	made := err == nil
+	err = os.Mkdir(filepath.Join(t.dir, ".yars"), 0o700)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("%s: another restore writes into it; restore into a new folder", t.dir)
+		}
+		if made {
+			os.Remove(t.dir)
+		}
+		return err
+	}
+	ents, err := os.ReadDir(t.dir)
+	if err == nil && len(ents) > 1 {
+		err = fmt.Errorf("%s is not empty; restore into a new folder", t.dir)
+	}
+	if err != nil {
+		os.Remove(filepath.Join(t.dir, ".yars"))
+		return err
+	}
+	t.taken, t.made = true, made
+	return nil
+}
+
+// undo puts the folder back as it was before take. .yars goes last: until
+// then no other restore has the folder.
+func (t *target) undo() {
+	if !t.taken {
+		return
+	}
+	ents, _ := os.ReadDir(t.dir)
+	for _, e := range ents {
+		if e.Name() != ".yars" {
+			os.RemoveAll(filepath.Join(t.dir, e.Name()))
+		}
+	}
+	os.RemoveAll(filepath.Join(t.dir, ".yars"))
+	if t.made {
+		os.Remove(t.dir)
+	}
 }
 
 // clearFile is the decrypted ZIP of an encrypted backup, while it is
@@ -194,43 +252,24 @@ func (c *clearFile) close() error {
 }
 
 // restoreZip restores the plain ZIP in r; path is the backup's name for the
-// errors. undo puts destDir back after a failure.
-func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo func()) (Report, error) {
+// errors. It takes dest once the backup is known to be one, and leaves it to
+// the caller to undo after a failure.
+func restoreZip(r io.ReaderAt, size int64, path string, dest *target, tempDir string) (Report, error) {
 	var rep Report
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return rep, err
 	}
 	var dbFile, metaFile *zip.File
-	var lay gitLayout
+	var names nameCheck
 	for _, f := range zr.File {
-		if !plain(f) {
-			return rep, fmt.Errorf("%s: not a plain file inside the data folder", f.Name)
+		if err := names.add(f.Name, f.Mode()); err != nil {
+			return rep, err
 		}
-		name := strings.TrimSuffix(f.Name, "/")
-		// an older YARS put in what lay there: left out, whatever it is
-		if leftOut(name) {
-			continue
-		}
-		lay.note(f.Name, f.Mode().IsDir())
-		// macOS and Windows open .GIT or GIT~1 as the .git beside it: hooks
-		// and a config under such a name would be git's own there, out of
-		// reach of the clean-up of .git
-		if slices.ContainsFunc(strings.Split(name, "/"), gitAlias) {
-			return rep, fmt.Errorf("%s: a name macOS or Windows reads as .git", f.Name)
-		}
-		// a .git file names another folder as the repository
-		if part, ok := gitPart(name); ok && len(part) == 0 && !f.Mode().IsDir() {
-			return rep, fmt.Errorf("%s: .git must be a folder", f.Name)
-		}
-		isMeta := name == metaEntry && !f.Mode().IsDir()
-		if name != dbEntry && !isMeta && Skip(name, true) {
-			return rep, fmt.Errorf("%s: not part of a backup", f.Name)
-		}
-		switch {
+		switch name := strings.TrimSuffix(f.Name, "/"); {
 		case name == dbEntry && !f.Mode().IsDir():
 			dbFile = f
-		case isMeta && metaFile == nil:
+		case name == metaEntry && !f.Mode().IsDir() && metaFile == nil:
 			metaFile = f
 		case name == ".yars/secret.key":
 			rep.HasKey = true
@@ -239,7 +278,7 @@ func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo f
 	if dbFile == nil {
 		return rep, fmt.Errorf("%s holds no %s; it is not a YARS backup", path, dbEntry)
 	}
-	if err := lay.refuse(); err != nil {
+	if err := names.lay.refuse(); err != nil {
 		return rep, err
 	}
 	if rep.Schema, err = schemaIn(dbFile, tempDir); err != nil {
@@ -249,28 +288,25 @@ func restoreZip(r io.ReaderAt, size int64, path, destDir, tempDir string, undo f
 		return rep, fmt.Errorf("%w (schema %d, this yars writes %d); upgrade yars first", ErrNewer, rep.Schema, db.SchemaVersion)
 	}
 
-	if err := os.MkdirAll(destDir, 0o700); err != nil {
+	if err := dest.take(); err != nil {
 		return rep, err
 	}
-	if err := unpack(zr.File, destDir); err != nil {
-		undo()
+	if err := unpack(zr.File, dest.dir); err != nil {
 		return rep, err
 	}
 	// after unpack, which dropped the hooks and wrote the git configs again:
 	// git runs nothing of the ZIP's
 	if m, ok := readMeta(metaFile); ok {
-		left, err := rewind(destDir, m)
+		left, err := rewind(dest.dir, m)
 		if err != nil {
-			undo()
 			return rep, err
 		}
 		rep.PointInTime, rep.NotReset = len(left) == 0, strings.Join(left, ", ")
 	}
-	if err := check(destDir, &rep); err != nil {
-		undo()
+	if err := check(dest.dir, &rep); err != nil {
 		return rep, err
 	}
-	rep.Findings = countFindings(destDir)
+	rep.Findings = countFindings(dest.dir)
 	return rep, nil
 }
 
@@ -416,14 +452,44 @@ func VerifyIn(zipPath, dir string) (Report, error) {
 	return restore(zipPath, filepath.Join(tmp, "data"), tmp, nil)
 }
 
+// nameCheck is what a restore asks of the names in a ZIP. Write asks the same
+// of each entry it puts in, so it makes no backup that a restore refuses for
+// its names. What only several names show together, lay.refuse says at the end.
+type nameCheck struct{ lay gitLayout }
+
+// add checks the next entry.
+func (c *nameCheck) add(entry string, mode fs.FileMode) error {
+	if !plain(entry, mode) {
+		return fmt.Errorf("%s: not a plain file inside the data folder", entry)
+	}
+	name := strings.TrimSuffix(entry, "/")
+	// an older YARS put in what lay there: left out, whatever it is
+	if leftOut(name) {
+		return nil
+	}
+	c.lay.note(entry, mode.IsDir())
+	// macOS and Windows open .GIT or GIT~1 as the .git beside it: hooks
+	// and a config under such a name would be git's own there, out of
+	// reach of the clean-up of .git
+	if slices.ContainsFunc(strings.Split(name, "/"), gitAlias) {
+		return fmt.Errorf("%s: a name macOS or Windows reads as .git", entry)
+	}
+	// a .git file names another folder as the repository
+	if part, ok := gitPart(name); ok && len(part) == 0 && !mode.IsDir() {
+		return fmt.Errorf("%s: .git must be a folder", entry)
+	}
+	if isMeta := name == metaEntry && !mode.IsDir(); name != dbEntry && !isMeta && Skip(name, true) {
+		return fmt.Errorf("%s: not part of a backup", entry)
+	}
+	return nil
+}
+
 // plain reports whether a ZIP entry is a regular file or a folder whose
 // name stays inside the folder it is unpacked into.
-func plain(f *zip.File) bool {
-	m := f.Mode()
+func plain(name string, m fs.FileMode) bool {
 	if !m.IsRegular() && !m.IsDir() {
 		return false
 	}
-	name := f.Name
 	if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, `\`) || filepath.IsAbs(name) {
 		return false
 	}

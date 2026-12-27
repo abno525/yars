@@ -98,6 +98,8 @@ func TestReportAttachmentAdd(t *testing.T) {
 		{"photo.JPEG", jpegBytes(t), "photo.JPEG"},
 		{"photo.png", jpegBytes(t), "photo.jpg"},
 		{"loop.png", gifBytes(t), "loop.gif"},
+		{"Shot.png", white, "Shot-3.png"}, // but for its capitals the name is there
+		{"nul.png", white, "file-nul.png"},
 	} {
 		name, err := s.AddReportAttachment(eng, tc.upload, tc.data, m17Pen)
 		if err != nil || name != tc.want {

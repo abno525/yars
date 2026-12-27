@@ -130,9 +130,8 @@ func TestSubmitStillHeldByPatternError(t *testing.T) {
 	if !denied(err) || !strings.HasSuffix(err.Error(), ": no SQL in titles") {
 		t.Fatalf("submit over a pattern error: %v", err)
 	}
-	now, nerr := s.BlockingNow(eng, fd, workflow.Submit, uAlice)
-	if nerr != nil || now != err.Error() {
-		t.Fatalf("the allowed actions say %q (%v), the transition %q", now, nerr, err)
+	if now := blockedNow(t, s, fd, workflow.Submit, uAlice); now != err.Error() {
+		t.Fatalf("the allowed actions say %q, the transition %q", now, err)
 	}
 	if b, _ := os.ReadFile(marker); len(b) != 0 {
 		t.Fatalf("the script ran: %q", b)

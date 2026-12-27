@@ -1737,8 +1737,8 @@ function yarsDraftTrim(prefix) {
 // yarsDraftWrite keeps the form's unsaved fields. A form that left the page
 // (saved or cancelled meanwhile) writes nothing. any: of any size (the
 // session expired or the account is held: the text cannot be saved now, and
-// the server takes a section larger than the cap); the browser's own limit
-// still holds.
+// a draft of a section the server takes can be larger than the cap, as a line
+// break counts twice in it); the browser's own limit still holds.
 function yarsDraftWrite(form, any) {
   var k = yarsDraftKey(form);
   if (!yarsUser() || !k || !form.isConnected || !yarsDirty(form)) return;

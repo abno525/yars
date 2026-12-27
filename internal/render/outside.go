@@ -8,7 +8,6 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
 	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/renderer"
@@ -17,7 +16,7 @@ import (
 )
 
 // checkMD parses and renders as New does, for SameOutside.
-var checkMD = goldmark.New(goldmark.WithExtensions(extension.GFM),
+var checkMD = goldmark.New(goldmark.WithExtensions(GFM),
 	goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(codeRenderer{}, 100))))
 
 // SameOutside reports whether nw renders like old everywhere outside one

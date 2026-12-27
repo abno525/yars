@@ -217,9 +217,20 @@ func storedAs(vector string) string {
 
 // jsonAssets reads value as a list of assets.
 func jsonAssets(value string) ([]finding.Asset, error) {
-	var list []finding.Asset
-	if err := json.Unmarshal([]byte(value), &list); err != nil {
-		return nil, invalid("assets must be a JSON list of {host, url, port, note, result}: %v", err)
+	const members = "host, url, port, note, result"
+	list, err := jsonList[finding.Asset]("assets", members, value)
+	if err != nil {
+		return nil, err
+	}
+	if list == nil { // null clears nothing
+		return nil, invalid("assets must be a JSON list of {%s}, [] to clear", members)
+	}
+	for i, a := range list {
+		// the store passes over an empty row, as the website's form has them:
+		// here [{}] would clear the list
+		if strings.TrimSpace(a.Host) == "" && strings.TrimSpace(a.URL) == "" {
+			return nil, invalid("asset %d: a host or URL is required", i+1)
+		}
 	}
 	return list, nil
 }

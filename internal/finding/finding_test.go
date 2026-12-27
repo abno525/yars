@@ -1,6 +1,7 @@
 package finding
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -290,6 +291,38 @@ func TestValidateBody(t *testing.T) {
 	}
 	if err := ValidateBody("```\n## fine in fence\n```\n### sub ok\n```a``` inline"); err != nil {
 		t.Errorf("valid body rejected: %v", err)
+	}
+}
+
+// A body has at most MaxBody bytes. How it is laid out does not count: a form
+// sends its lines with CRLF, and the blank lines around it are not the text's.
+func TestValidateBodyLength(t *testing.T) {
+	line := strings.Repeat("x", 63) + "\n"
+	most := strings.Repeat(line, MaxBody/len(line)-1) + strings.Repeat("y", len(line))
+	if len(most) != MaxBody {
+		t.Fatalf("the text has %d bytes", len(most))
+	}
+	for what, body := range map[string]string{
+		"the most":              most,
+		"sent by a form":        strings.ReplaceAll(most, "\n", "\r\n"),
+		"blank lines around it": "\n\n" + most + "\n\n",
+	} {
+		if err := ValidateBody(body); err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	for what, body := range map[string]string{
+		"a byte more":                 most + "z",
+		"a byte more, sent by a form": strings.ReplaceAll(most+"z", "\n", "\r\n"),
+		"letters of two bytes":        strings.Repeat("ä", MaxBody/2+1),
+	} {
+		if err := ValidateBody(body); !errors.Is(err, ErrTooLong) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	// a text that is wrong in both ways is told of what would break the file
+	if err := ValidateBody("## A\n" + most); err == nil || errors.Is(err, ErrTooLong) {
+		t.Errorf("a heading in a long text: %v", err)
 	}
 }
 

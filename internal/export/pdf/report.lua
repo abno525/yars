@@ -3,8 +3,11 @@
 -- LaTeX writer; colours are checked to be six hex digits. theme.lua stands
 -- before it.
 
+-- without smart, as pandoc writes the rest of a PDF: a curly quote or a dash
+-- stays the character it is. With it they are `` or --, of which the fonts
+-- make nothing (report.latex)
 local function tex(inlines)
-  local s = pandoc.write(pandoc.Pandoc({ pandoc.Plain(inlines) }), 'latex')
+  local s = pandoc.write(pandoc.Pandoc({ pandoc.Plain(inlines) }), 'latex-smart')
   return (s:gsub('%s+$', ''))
 end
 

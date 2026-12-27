@@ -57,8 +57,8 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	// both go to pandoc as arguments too
 	in.Engagement.Name, in.Engagement.Client = xmlChars(in.Engagement.Name), xmlChars(in.Engagement.Client)
 	// pandoc reads the same sanitised XHTML as the Confluence export: raw
-	// HTML from findings is already stripped, and <br/> in table cells
-	// becomes a real line break in every output format.
+	// HTML from findings is already escaped, and YARS's own <br/> in table
+	// cells becomes a real line break in every output format.
 	// --sandbox: pandoc may not read or fetch anything but its arguments. The
 	// finding's attachments are in the text as data URIs; the themes' filters
 	// read them from tmp, which is the folder pandoc runs in.
@@ -140,7 +140,7 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	stderr, err := run(args)
 	if err != nil && strings.Contains(stderr, "Could not find data file") {
 		// Some pandoc builds can't load their own data files under
-		// --sandbox. Raw HTML is stripped and every picture is inlined, a
+		// --sandbox. Raw HTML is escaped and every picture is inlined, a
 		// file in tmp or removed, so retry unsandboxed with tmp alone to read.
 		args = append(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--sandbox" }), "--resource-path="+tmp)
 		stderr, err = run(args)

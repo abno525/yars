@@ -314,7 +314,7 @@ The calls start again when the cost of the last 30 days is under the limit: rais
 
 ### Unchanged text is not sent again
 
-The server keeps a result, in memory and in its database, for the same text, instruction (`ai:`), provider and model, where it keeps script results. A check after a restart uses it too. A text that changed is sent again, and so is every text after an update of YARS that changes the prompt. A call the provider answers with status 429, 500, 502, 503, 504 or 529 is made again, twice at most, within the question's time. Once a question has failed so in a check, the questions after it in that check are asked once. A failed call (`AI check failed: …`, always a warning) is not kept. A call without an answer reads `AI check failed: timeout` or `AI check failed: no answer`: the message never names the provider's address. Test on **Admin › AI** shows the whole error. `yars lint --all` sends the text each time. Stored results are deleted as script results are.
+The server keeps a result, in memory and in its database, for the same text, instruction (`ai:`), provider and model, where it keeps script results. A check after a restart uses it too. A text that changed is sent again, and so is every text after an update of YARS that changes the prompt. A call the provider answers with status 429, 500, 502, 503, 504 or 529 is made again, twice at most, within the question's time. Once a question has failed so in a check, the questions after it in that check are asked once. A failed call (`AI check failed: …`, always a warning) is not kept. A call without an answer reads `AI check failed: timeout` or `AI check failed: no answer`. One that met a redirect YARS does not follow reads `AI check failed: redirect refused`, or `AI check failed: redirect refused: it turns the POST into a GET`. The message never names the provider's address. Test on **Admin › AI** shows the whole error. `yars lint --all` sends the text each time. Stored results are deleted as script results are.
 
 ### The text is data
 
@@ -328,7 +328,7 @@ A model can still be talked into passing a text, and a text can make its call fa
 |---|---|
 | Time per question | 60 s, its tries included · 90 s for all questions of one rule in a Check · 90 s for all scripts and AI questions of a check that answers at once |
 | Tries per question | 3 · the wait is 1 s, then 2 s, or what the provider's `Retry-After` asks, up to 10 s · 1 for the questions of a check after one that failed with all its tries |
-| Redirects | followed on the provider's own address only |
+| Redirects | followed on the provider's own address only, and only with status 307 or 308: the others drop the question |
 | Reply | 4,096 tokens (Anthropic) · a reply cut at the model's limit is a failed check |
 | Fix with AI | 180 s per question · a reply of 8,192 tokens (Anthropic) |
 | OpenAI-compatible request | `temperature: 0` and a JSON `response_format` · a model that answers 400 is asked once more without both, and from then on without them until a restart |

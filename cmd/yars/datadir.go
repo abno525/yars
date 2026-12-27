@@ -97,9 +97,9 @@ func openData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 // refuseClone refuses a clone of a data folder: a repository with a git
 // remote and no .yars/yars.db. yars init makes the database and git ignores
 // it, so a clone has none. The start's reset would
-// discard what its owner has not committed, and an account command would make
-// a database there. A server's folder with a remote has the database; one
-// that lost it and has no remote still gets a new one.
+// discard what its owner has not committed. A server's folder with a remote
+// has the database; one that lost it and has no remote still gets a new one
+// at the start.
 func refuseClone(dir string) error {
 	if exists(db.Path(dir)) {
 		return nil
@@ -112,14 +112,31 @@ func refuseClone(dir string) error {
 	return fmt.Errorf("%s is a clone, not the server's data folder (it has a git remote and no .yars/yars.db)", dir)
 }
 
-// openServerData is openData for a command that writes the server's
-// database: it refuses a clone.
+// The words of yars check for a folder that lost its database, and for one
+// from before there was any.
+const (
+	noDatabase = ".yars/yars.db is missing: the next start makes an empty one, without accounts"
+	runMigrate = "run yars migrate: "
+)
+
+// openServerData is openData for a command that works on the server's
+// database: it refuses a clone, and a folder without the database. An empty
+// one made here would look like the server's, with its accounts gone.
 func openServerData(f *flag.FlagSet, v string) (*gitrepo.Repo, error) {
 	r, err := openData(f, v)
 	if err != nil {
 		return nil, err
 	}
-	return r, refuseClone(r.Dir)
+	if err := refuseClone(r.Dir); err != nil {
+		return nil, err
+	}
+	if !exists(db.Path(r.Dir)) {
+		if items := legacyItems(r.Dir); len(items) > 0 {
+			return nil, fmt.Errorf("%s: %s%s", r.Dir, runMigrate, strings.Join(items, ", "))
+		}
+		return nil, fmt.Errorf("%s: %s", r.Dir, noDatabase)
+	}
+	return r, nil
 }
 
 // checkDataFolder refuses a git repository that is no YARS data folder: one
@@ -309,6 +326,51 @@ func dataDB(dir string) (*db.DB, error) {
 	return d, nil
 }
 
+// openReadOnly opens a database to look at its schema (a test replaces it).
+var openReadOnly = db.OpenReadOnly
+
+// pendingSchema reads the schema of dir's database and how many migrations
+// this yars has for it, and changes nothing. A database that this yars cannot
+// use is an error, as one that does not read is.
+func pendingSchema(dir string) (version, pending int, err error) {
+	d, err := openReadOnly(db.Path(dir))
+	if err != nil {
+		return 0, 0, err
+	}
+	defer d.Close()
+	if version, pending, err = d.SchemaCheck(); err != nil {
+		return 0, 0, fmt.Errorf("%s: %w", db.Path(dir), err)
+	}
+	return version, pending, nil
+}
+
+// commandDB is dataDB for a command, which works beside a running server. It
+// never brings an older database up to date while a server holds the folder:
+// that server is an older yars, and would go on in a schema it does not know.
+// The lock is shared meanwhile, so none starts either. A schema that does not
+// read counts as older.
+func commandDB(dir string) (*db.DB, error) {
+	version, pending, readErr := pendingSchema(dir)
+	if errors.Is(readErr, fs.ErrNotExist) || readErr == nil && pending == 0 {
+		return dataDB(dir)
+	}
+	release, err := shareData(dir)
+	if err == nil {
+		defer release()
+		if !otherServer(dir) { // one from before the lock answers on its socket
+			return dataDB(dir)
+		}
+		err = errDataLocked(dir)
+	}
+	switch {
+	case !errors.Is(err, errLocked):
+		return nil, err
+	case readErr != nil:
+		return nil, readErr
+	}
+	return nil, fmt.Errorf("a server runs on %s with an older database (schema %d, this yars writes %d): restart the server with this yars first, or run the command with the server's own; if the server is just starting, try again once it runs", dir, version, db.SchemaVersion)
+}
+
 // fileWorkflow is the workflow config.yaml in dir names, read through its
 // workflow key alone (the rest of the file may be broken): standard when
 // the file or the key does not read.
@@ -328,5 +390,5 @@ func existingDB(dir string) (*db.DB, error) {
 	if _, err := os.Stat(db.Path(dir)); err != nil {
 		return nil, nil
 	}
-	return dataDB(dir)
+	return commandDB(dir)
 }

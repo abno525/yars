@@ -101,7 +101,8 @@ func TestVector40FitsTheHead(t *testing.T) {
 }
 
 // The severity somebody chose beside a 4.0 vector, before YARS read one, is
-// the report's and the one a ticket is sent with.
+// the report's and the one a ticket is sent with. SARIF has no score beside it:
+// who reads the score first would show the rating.
 func TestKeptSeverityExported(t *testing.T) {
 	in := oneFinding(t)
 	sev := "low"
@@ -116,6 +117,15 @@ func TestKeptSeverityExported(t *testing.T) {
 	}
 	if x := Report(in); !strings.Contains(x, `data-sev="`+sev+`"`) {
 		t.Errorf("the report:\n%s", x)
+	}
+	if _, rules, _ := sarifOf(t, in); rules[0].Properties["severity"] != sev || rules[0].Properties["cvss"] != vec40a || rules[0].Properties["security-severity"] != nil {
+		t.Errorf("SARIF: %v", rules[0].Properties)
+	}
+	rated := oneFinding(t)
+	rated.Findings[0].SetMeta("cvss", vec40a)
+	rated.Findings[0].SetMeta("severity", cvss.Derive(vec40a, ""))
+	if _, rules, _ := sarifOf(t, rated); rules[0].Properties["security-severity"] != scoreText(t, vec40a) {
+		t.Errorf("SARIF of the rating: %v", rules[0].Properties)
 	}
 	r, e, j, _ := jiraSetup(t)
 	e.Jira.Priorities = map[string]string{sev: "P7"}

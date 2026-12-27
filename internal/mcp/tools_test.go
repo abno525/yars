@@ -469,6 +469,37 @@ func TestMCPArgumentTypes(t *testing.T) {
 	}
 }
 
+// A section over finding.MaxBody is refused as on the website, of a finding,
+// a new one, a merge and the report, and nothing is written.
+func TestMCPLongSection(t *testing.T) {
+	f := newFx(t)
+	long := strings.Repeat("x", finding.MaxBody+1)
+	f.ok(alice, "create_finding", map[string]any{"engagement": "acme", "title": "Second"})
+	for _, id := range []string{"F-001", "F-002"} { // each fits, and the two together do not
+		f.ok(alice, "update_section", map[string]any{"engagement": "acme", "finding": id, "section": "Impact", "body": long[:finding.MaxBody*3/4]})
+	}
+	head := f.lastCommit()
+	for _, c := range []struct {
+		u          config.User
+		tool, says string
+		args       map[string]any
+	}{
+		{alice, "update_section", "", map[string]any{"finding": "F-001", "section": "Impact", "body": long}},
+		{alice, "update_report_section", "", map[string]any{"section": "Scope", "body": long}},
+		{alice, "create_finding", "Impact: ", map[string]any{"title": "Open bucket", "sections": `{"Impact": "` + long + `"}`}},
+		{dora, "merge_finding", "Impact: ", map[string]any{"finding": "F-002", "into": "F-001"}},
+	} {
+		c.args["engagement"] = "acme"
+		text, isErr := f.call(c.u, c.tool, c.args)
+		if m := object(t, c.tool, text); !isErr || m["code"] != "invalid" || message(t, text) != "invalid section body: "+c.says+"a section can have at most 128 KB of text" {
+			t.Errorf("%s: %.300s", c.tool, text)
+		}
+	}
+	if got := f.lastCommit(); got != head {
+		t.Errorf("a refused call committed: %s", got)
+	}
+}
+
 // Bidi controls are dropped from a title on save: "Upload <RLO>gnp.exe"
 // would read "Upload exe.png".
 func TestMCPTitleBidiStripped(t *testing.T) {

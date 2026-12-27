@@ -178,7 +178,8 @@ func unreadable(err error) (msg, detail string, bad bool) {
 // fail renders a refusal and its code from an error; the message is what
 // wording says. For a finding file that does not parse the message names
 // the folder, and the parser's complaint, which can quote the file's own
-// text, is under "untrusted" as detail (untrusted.go), as a refusal's is.
+// text, is under "untrusted" as detail (untrusted.go), as a refusal's is. So
+// are the messages of the check results a transition is refused for.
 func fail(err error) string {
 	out := struct {
 		OK      bool         `json:"ok"`
@@ -188,6 +189,10 @@ func fail(err error) string {
 	}{false, codeOf(err), wording(err), nil}
 	if msg, detail, bad := unreadable(err); bad {
 		out.Message, out.Theirs = msg, &theirDetail{detail}
+	}
+	var d *workflow.Denied
+	if errors.As(err, &d) {
+		out.Theirs = messagesOf(d)
 	}
 	var r refusal
 	if errors.As(err, &r) && r.detail != "" {

@@ -139,8 +139,8 @@ func (in Input) testersLine() string {
 // coverage and each appendix. When the brand has no page per finding, another
 // mark (rp-gap) stands before the later ones. The PDF and the Word report are
 // made from it (their Lua filters turn the marked parts into LaTeX and OpenXML),
-// and Preview shows its parts as pages. Every value is escaped and finding
-// Markdown has no raw HTML.
+// and Preview shows its parts as pages. Every value is escaped, and so is raw
+// HTML in a finding's Markdown.
 func Report(in Input) string {
 	const newPage, gap = `<div class="rp-newpage"></div>` + "\n", `<div class="rp-gap"></div>` + "\n"
 	var b strings.Builder
@@ -427,14 +427,14 @@ func HTMLZip(in Input) (Result, error) {
 		data []byte
 	}
 	var imgs []img
-	used := map[string]bool{}
+	names := pictureNames{}
 	in.imageSrc = func(f *finding.Finding, rel, ct string, data []byte) string {
 		name := pictureName(f, rel)
 		if f != nil { // the ID as it is
 			name = f.Meta.ID + "-" + path.Base(rel)
 		}
-		if !used[name] {
-			used[name] = true
+		name, fresh := names.give(name, data)
+		if fresh {
 			imgs = append(imgs, img{name, data})
 		}
 		return "images/" + name

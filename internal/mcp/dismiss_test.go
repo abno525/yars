@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -136,6 +137,41 @@ func TestDismissCheckTool(t *testing.T) {
 	} {
 		text, isErr := f.call(bob, tool, a)
 		refused(t, tool+" on an archived engagement", text, isErr, "archived", "archived")
+	}
+}
+
+// read_finding marks a dismissed result as lint_finding does: both lists say
+// the same of each. When the dismissals cannot be read, the finding is read all
+// the same, and the list is not given as if every result still counted.
+func TestReadFindingMarksDismissed(t *testing.T) {
+	f := checkedFx(t, newFx(t), alice)
+	f.ok(alice, "dismiss_check", f001("rule", "no-foo", "quote", "foo", "reason", "the product's name"))
+	read := func() map[string]any {
+		t.Helper()
+		return object(t, "read_finding", f.ok(alice, "read_finding", f001()))
+	}
+	listed, _ := read()["violations"].([]any)
+	linted, _ := object(t, "lint_finding", f.ok(alice, "lint_finding", f001()))["items"].([]any)
+	if len(listed) != 2 || !reflect.DeepEqual(listed, linted) {
+		t.Fatalf("read_finding lists %v\nlint_finding %v", listed, linted)
+	}
+	for _, x := range listed {
+		v := x.(map[string]any)
+		if mine := v["rule"] == "no-foo"; mine != (v["dismissed"] == true) || mine != (v["dismissed_by"] == "alice") {
+			t.Errorf("read_finding: %v", v)
+		}
+	}
+
+	logged := serverLog(f.s)
+	if _, err := f.s.Store.DB().Exec("ALTER TABLE dismissals RENAME TO dismissals_away"); err != nil {
+		t.Fatal(err)
+	}
+	if v, there := read()["violations"]; !there || v != nil {
+		t.Errorf("without the dismissals: violations %v, want null", v)
+	}
+	recs := logged.With("mcp: the finding's dismissed results are not read")
+	if len(recs) != 1 || recs[0].Str("tool") != "read_finding" || recs[0].Str("user") != "alice" || recs[0].Str("eng") != "acme" || recs[0].Str("finding") != "F-001" {
+		t.Errorf("the log lacks the failure: %q", logged.Text())
 	}
 }
 

@@ -3,9 +3,11 @@ package store
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -106,7 +108,7 @@ func (s *Store) listAttachments(ad, engID, fid string, fill func(*Attachment)) (
 		if err != nil {
 			continue
 		}
-		a := Attachment{Name: e.Name(), Size: info.Size(), Image: imageName(e.Name()), ModTime: info.ModTime(), HasOriginal: marked[e.Name()]}
+		a := Attachment{Name: e.Name(), Size: info.Size(), Image: s.isPicture(path.Join(ad, e.Name())), ModTime: info.ModTime(), HasOriginal: marked[e.Name()]}
 		if fill != nil {
 			fill(&a)
 		}
@@ -116,12 +118,18 @@ func (s *Store) listAttachments(ad, engID, fid string, fill func(*Attachment)) (
 	return out, nil
 }
 
-func imageName(n string) bool {
-	switch strings.ToLower(path.Ext(n)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
-		return true
+// isPicture reports whether the file p is a picture. Its first bytes say so, as
+// they do at an upload and in the exports: a text can be called x.png, and an
+// earlier version stored a picture under any name.
+func (s *Store) isPicture(p string) bool {
+	f, err := s.root.Open(p)
+	if err != nil {
+		return false
 	}
-	return false
+	defer f.Close()
+	head := make([]byte, 512) // what http.DetectContentType looks at
+	n, _ := io.ReadFull(f, head)
+	return strings.HasPrefix(AttachmentType(head[:n]), "image/")
 }
 
 // AttachmentType is the media type an attachment is accepted and served
@@ -137,9 +145,14 @@ func AttachmentType(data []byte) string {
 	return ""
 }
 
+// deviceName is a name that Windows keeps for a device, whatever ending it has:
+// a clone with such a file cannot be checked out there.
+var deviceName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)`)
+
 // SafeName turns an uploaded file name into an attachment name: its base
 // name with only letters, digits, dot, dash and underscore, starting with a
-// letter or digit, with no two dots in a row.
+// letter or digit, with no two dots in a row and none at the end, which
+// Windows drops. The name of a device gets file- before it.
 func SafeName(name string) string {
 	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
 		name = name[i+1:]
@@ -160,13 +173,16 @@ func SafeName(name string) string {
 			dash = true
 		}
 	}
-	out := strings.TrimLeft(b.String(), "-._")
+	out := strings.TrimRight(strings.TrimLeft(b.String(), "-._"), ".")
+	if deviceName.MatchString(out) {
+		out = "file-" + out
+	}
 	if len(out) > 80 {
 		ext := path.Ext(out)
 		if len(ext) > 10 {
 			ext = ""
 		}
-		out = out[:80-len(ext)] + ext
+		out = strings.TrimRight(out[:80-len(ext)], ".") + ext
 	}
 	if out == "" {
 		out = "file"
@@ -174,9 +190,9 @@ func SafeName(name string) string {
 	return out
 }
 
-// freeName is name, or name with -2, -3… before the extension, whichever
+// FreeName is name, or name with -2, -3… before the extension, whichever
 // taken does not hold.
-func freeName(name string, taken func(string) bool) string {
+func FreeName(name string, taken func(string) bool) string {
 	if !taken(name) {
 		return name
 	}

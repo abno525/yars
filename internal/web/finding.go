@@ -57,8 +57,23 @@ func anchor(name string) string {
 }
 
 // renderMD renders Markdown through the shared cache (sections, chat and
-// preview).
-func (s *Server) renderMD(src string) template.HTML { return s.md.HTML(src) }
+// preview). A section over finding.MaxBody, from before that limit, is shown
+// as it was typed; the exports render it.
+func (s *Server) renderMD(src string) template.HTML {
+	if finding.TooLong(src) {
+		return template.HTML("<pre><code>" + template.HTMLEscapeString(strings.Trim(src, "\n")) + "</code></pre>")
+	}
+	return s.md.HTML(src)
+}
+
+// previewMD is renderMD for a text that is being written: one that no Save
+// takes is not rendered, and the preview says why (ok is false).
+func (s *Server) previewMD(src string) (h template.HTML, ok bool) {
+	if finding.TooLong(src) {
+		return template.HTML(`<p class="error">` + template.HTMLEscapeString(finding.ErrTooLong.Error()) + `</p>`), false
+	}
+	return s.renderMD(src), true
+}
 
 // sectionNames lists the sections of f, a finding or a template, in file order,
 // followed by configured sections the file lacks.

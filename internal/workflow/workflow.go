@@ -82,9 +82,15 @@ func NeedsReason(a Action) bool { return a == Return || a == Withdraw || a == Re
 // Denied explains why an action is not allowed. Err, when set, says what
 // kind of refusal it also is (a change that raced it is store.ErrConflict:
 // the caller may retry).
+//
+// A Reason that has the messages of check results in it is given in two parts
+// as well, for a reader that keeps other people's words apart (MCP): Own is the
+// refusal in YARS's own words, which name the rules, and Theirs the messages, a
+// line each. Both are empty when all of Reason is YARS's own.
 type Denied struct {
-	Reason string
-	Err    error
+	Reason      string
+	Err         error
+	Own, Theirs string
 }
 
 func (d *Denied) Error() string { return d.Reason }

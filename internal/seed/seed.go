@@ -39,6 +39,18 @@ type Options struct {
 	Password                        string
 }
 
+// Check refuses numbers that make no data set. Fill asks it; yars seed asks it
+// before it makes the folder.
+func (o Options) Check() error {
+	switch {
+	case o.Engagements < 1:
+		return errors.New("seed: need at least one engagement")
+	case o.Findings < 0 || o.Messages < 0:
+		return errors.New("seed: findings and messages: 0 or more")
+	}
+	return nil
+}
+
 // newPassword makes the accounts' password from the system's random source:
 // three groups of four letters and digits (no look-alikes). dir1 is an admin,
 // so a password anyone can know (a fixed one, or one drawn from the data's
@@ -118,8 +130,8 @@ func Fill(dir string, o Options) (string, error) {
 }
 
 func fill(dir string, o Options, pw string) error {
-	if o.Engagements < 1 || o.Findings < 0 || o.Messages < 0 {
-		return errors.New("seed: need at least one engagement")
+	if err := o.Check(); err != nil {
+		return err
 	}
 	main, err := gitrepo.Open(dir)
 	if err != nil {

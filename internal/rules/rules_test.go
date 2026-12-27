@@ -178,10 +178,13 @@ func TestTargets(t *testing.T) {
 }
 
 // The table check reads tables as the page renders them: lines in an
-// indented code block are code, a table in a block quote is a table, and a
-// last row written without pipes is a row (backlog, M5).
+// indented code block are code, a table in a block quote is a table, a last row
+// written without pipes is a row, and a table of more than 50,000 cells is text.
 func TestTableCellsCheckAsRendered(t *testing.T) {
+	wide := strings.Repeat("|", 251) + "\n" + strings.Repeat("-|", 250) + "\n" // 250 columns, the head only
 	for body, want := range map[string]string{
+		wide + strings.Repeat("x\n", 198) + "`y`\n":                          "`y`",
+		wide + strings.Repeat("x\n", 199) + "`y`\n":                          "",
 		"Code:\n\n    | a | `b` |\n    |---|---|\n    | c | d |\n":           "",
 		"> | a | b |\n> |---|---|\n> | `c` | d |\n":                          "> | `c` | d |",
 		"| a | b |\n|---|---|\n| c | d |\n`e` and f\n":                       "`e` and f",
@@ -305,7 +308,7 @@ func TestRunSectionSeesSavedBody(t *testing.T) {
 
 func TestErrors(t *testing.T) {
 	vs := []Violation{{Level: "error", Message: "a"}, {Level: "warning", Message: "b"}}
-	if e := Errors(vs); len(e) != 1 || e[0] != "a" {
+	if e := Errors(vs); len(e) != 1 || e[0].Message != "a" {
 		t.Fatalf("got %v", e)
 	}
 }

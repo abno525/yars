@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/seal"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -235,6 +237,95 @@ func TestRestoreRefusesNonEmpty(t *testing.T) {
 	ents, _ := os.ReadDir(dest)
 	if len(ents) != 1 || ents[0].Name() != "keep.txt" {
 		t.Fatalf("the folder changed: %v", ents)
+	}
+}
+
+// Two restores into one new folder at the same moment: one has it, and the
+// other fails and leaves it alone. The one that reports success has the whole
+// folder. An encrypted backup writes there earlier than a plain one.
+func TestRestoreTwiceAtOnce(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	k := newKey(t)
+	zipPath := backupFile(t, dir, d, st)
+	for name, p := range map[string]string{"plain": zipPath, "encrypted": sealFile(t, zipPath, k)} {
+		t.Run(name, func(t *testing.T) {
+			for range 15 {
+				dest := filepath.Join(t.TempDir(), "new", "restored")
+				var wg sync.WaitGroup
+				errs := make([]error, 2)
+				for i := range errs {
+					wg.Go(func() { _, errs[i] = RestoreSealed(p, dest, []seal.Identity{k}) })
+				}
+				wg.Wait()
+				if (errs[0] == nil) == (errs[1] == nil) {
+					t.Fatalf("one of the two has to restore: %v; %v", errs[0], errs[1])
+				}
+				lost := errors.Join(errs...).Error()
+				if !strings.Contains(lost, "another restore writes into it; restore into a new folder") && !strings.Contains(lost, "is not empty; restore into a new folder") {
+					t.Fatalf("the second one: %v", lost)
+				}
+				var rep Report
+				if err := check(dest, &rep); err != nil || countFindings(dest) != 1 || rep.Engagements != 1 {
+					t.Fatalf("the folder of the first: %+v, %d findings, %v", rep, countFindings(dest), err)
+				}
+			}
+		})
+	}
+}
+
+// The folder is of the restore that made .yars in it. What is there of
+// another one, or of a person, stays, and a folder that was there stays too.
+func TestRestoreTarget(t *testing.T) {
+	names := func(dir string) string {
+		ents, _ := os.ReadDir(dir)
+		var l []string
+		for _, e := range ents {
+			l = append(l, e.Name())
+		}
+		return strings.Join(l, " ")
+	}
+	dir := filepath.Join(t.TempDir(), "a", "restored")
+	first, second := &target{dir: dir}, &target{dir: dir}
+	if err := first.take(); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.take(); err != nil {
+		t.Errorf("it is the first one's already: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.take(); err == nil || !strings.Contains(err.Error(), "another restore writes into it") {
+		t.Errorf("the second one: %v", err)
+	}
+	if second.undo(); names(dir) != ".yars x" {
+		t.Errorf("the second one left %q", names(dir))
+	}
+	first.undo()
+	gone(t, dir)
+
+	there := t.TempDir()
+	third := &target{dir: there}
+	if err := third.take(); err != nil {
+		t.Fatal(err)
+	}
+	if third.undo(); names(there) != "" {
+		t.Errorf("left in the folder: %q", names(there))
+	}
+	if _, err := os.Stat(there); err != nil {
+		t.Errorf("a folder that was there: %v", err)
+	}
+
+	// a file that came after the first look at the folder
+	if err := os.WriteFile(filepath.Join(there, "keep.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fourth := &target{dir: there}
+	if err := fourth.take(); err == nil || !strings.Contains(err.Error(), "is not empty") {
+		t.Errorf("a folder with a file: %v", err)
+	}
+	if fourth.undo(); names(there) != "keep.txt" {
+		t.Errorf("left in the folder: %q", names(there))
 	}
 }
 
