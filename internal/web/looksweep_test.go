@@ -78,6 +78,15 @@ func TestOneMarkForARefusedField(t *testing.T) {
 	css.after(t, "", form, ".regex input.monoin")
 }
 
+// The colour of a button that is off is too faint for a word that is read: the
+// severity and score of a withdrawn finding, "optional" in the MCP guide.
+func TestReadWordsAreNotAsFaintAsButtonsThatAreOff(t *testing.T) {
+	css := styleSheet(t)
+	for _, sel := range []string{".titlecol:has(.withdrawn-title) .sevpill .tag", ".prow .op"} {
+		css.want(t, sel, "color: var(--muted)")
+	}
+}
+
 // A bulk reason looks as every other field does: the focus alone is orange.
 func TestBulkReasonHasAPlainBorder(t *testing.T) {
 	css := styleSheet(t)

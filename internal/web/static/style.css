@@ -482,7 +482,7 @@ table.kv { width: 100%; border-collapse: collapse; }
 /* title row */
 .titlerow h1.withdrawn-title { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 2px; }
 .sevpill { display: inline-flex; gap: 8px; flex: none; }
-.titlecol:has(.withdrawn-title) .sevpill .tag { background: transparent; color: var(--off-fg); border-color: var(--line); text-decoration: line-through; }
+.titlecol:has(.withdrawn-title) .sevpill .tag { background: transparent; color: var(--muted); border-color: var(--line); text-decoration: line-through; }
 /* a severity set over the CVSS rating: the wider border comes out of the padding, so the tag keeps its box */
 .sevpill .tag.over { padding: 0 5px; border: 2px dashed var(--ink); background-clip: padding-box; }
 .meta .by { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2304,7 +2304,7 @@ code.plain { font: 500 13px var(--mono); color: var(--text); background: transpa
 .prow .pn { font: 500 13px var(--mono); color: var(--pname); overflow-wrap: anywhere; }
 .prow .pt { font: 500 12px var(--mono); color: var(--muted); }
 .prow .rq { font: 700 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
-.prow .op { font: 700 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--off-fg); }
+.prow .op { font: 700 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .prow .pd { color: var(--muted); overflow-wrap: anywhere; }
 .tag.act-read { background: var(--off-bg); color: var(--text); }
 .tag.act-edit { background: var(--navy-600); color: var(--on-fill); }
