@@ -64,6 +64,7 @@ func TestCreateEngagementTool(t *testing.T) {
 		{"a reviewer", bob, map[string]any{"id": "gamma", "name": "Gamma"}, "not_allowed", "only a director or an admin can create an engagement"},
 		{"a taken ID", dora, map[string]any{"id": "acme", "name": "Again"}, "invalid", "ID already used"},
 		{"a bad ID", dora, map[string]any{"id": "../x", "name": "X"}, "invalid", `invalid engagement id "../x"`},
+		{"a long ID", dora, map[string]any{"id": strings.Repeat("a", 300), "name": "X"}, "invalid", "engagement ID: at most 64 characters"},
 		{"no name", dora, map[string]any{"id": "gamma"}, "invalid", `missing argument "name"`},
 		{"a blank name", dora, map[string]any{"id": "gamma", "name": " "}, "invalid", `missing argument "name"`},
 		{"a bad date", dora, map[string]any{"id": "gamma", "name": "Gamma", "start": "7 Nov"}, "invalid", "dates are YYYY-MM-DD"},
@@ -212,15 +213,15 @@ func TestCreateRetestTool(t *testing.T) {
 	}
 }
 
-// The audit row names the new engagement however long its ID is: the store
-// limits none, and a retest has no other row that names it.
+// The audit row names the new engagement also when its ID is as long as the
+// store takes: a retest has no other row that names it.
 func TestCreateEngagementsAuditLongID(t *testing.T) {
 	f := stateFx(t, "complete")
-	long := strings.Repeat("acme-web-", 7) + "-retest" // 70 characters
+	long := func(end string) string { return strings.Repeat("a", store.MaxNewID-len(end)) + end }
 	tok := db.TokenInfo{ID: 7, Kind: db.TokenMCP, Scopes: []string{"engagements"}}
 	for tool, a := range map[string]map[string]any{
-		"create_engagement": {"id": long + "-1", "name": "Beta"},
-		"create_retest":     {"engagement": "acme", "id": long, "name": "ACME retest", "findings": "F-001"},
+		"create_engagement": {"id": long("-1"), "name": "Beta"},
+		"create_retest":     {"engagement": "acme", "id": long("-retest"), "name": "ACME retest", "findings": "F-001"},
 	} {
 		if text, isErr := f.callTok(dora, tok, tool, a); isErr {
 			t.Fatalf("%s: %s", tool, text)

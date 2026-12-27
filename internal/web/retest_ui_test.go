@@ -93,6 +93,41 @@ func TestNewRetestFreeID(t *testing.T) {
 	}
 }
 
+// The ID that New retest opens with goes through for a long ID too: the source's
+// is cut to make room. One typed too long is refused in the form's place for
+// it, with what was typed.
+func TestNewRetestLongID(t *testing.T) {
+	e := setup(t)
+	st := e.srv.Store
+	long := strings.Repeat("a", 56) + "-b" // 58 characters: with -retest one too many
+	e.newEng(t, long, "alice")
+	f, err := st.CreateFinding(long, "SQLi", e.authorOf(wAlice))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := "/e/" + long + "/retest/new"
+	for _, want := range []string{strings.Repeat("a", 56) + "-retest", strings.Repeat("a", 55) + "-retest-2"} {
+		id := drawnID(e.do(t, "dora", "GET", form, nil, nil).Body.String())
+		if id != want {
+			t.Fatalf("the form opens with %q, want %q", id, want)
+		}
+		if err := st.CreateEngagement(store.Engagement{ID: id, Name: "Taken"}, wDora.GitAuthor()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	typed := strings.Repeat("a", 65)
+	rec := e.do(t, "dora", "POST", form, url.Values{"id": {typed}, "name": {"RT"}, "finding": {f.Dir}}, nil)
+	b := rec.Body.String()
+	if slot := between(b, `<div class="errslot">`, "</div>"); rec.Code != http.StatusBadRequest || !strings.Contains(slot, ">engagement ID: at most 64 characters<") || drawnID(b) != typed {
+		t.Fatalf("typed too long: %d %s", rec.Code, slot)
+	}
+}
+
+// drawnID is the ID in the form of New retest.
+func drawnID(b string) string {
+	return editorForm(between(b, `<form class="newretest"`, "</form>")).Get("id")
+}
+
 // D4: on a retest the Original starts collapsed; its head keeps Open.
 func TestRetestOriginalCollapsed(t *testing.T) {
 	e := setup(t)

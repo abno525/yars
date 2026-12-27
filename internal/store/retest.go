@@ -41,8 +41,8 @@ func (s *Store) CreateRetestWith(e Engagement, source string, dirs []string, ass
 	if !workflow.AtLeast(u, "director") {
 		return &workflow.Denied{Reason: "only a director can start a retest"}
 	}
-	if !ValidID(e.ID) {
-		return fmt.Errorf("%w: invalid engagement id %q", ErrInvalidValue, e.ID)
+	if err := checkNewID(e.ID); err != nil {
+		return err
 	}
 	if strings.TrimSpace(e.Name) == "" {
 		return fmt.Errorf("%w: name is required", ErrInvalidValue)

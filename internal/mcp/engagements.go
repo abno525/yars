@@ -13,7 +13,7 @@ import (
 const takenID = " An ID that is taken is refused: after a lost answer look at list_engagements before you call again."
 
 var (
-	pNewID = param{"id", "the new engagement's ID: letters, digits, dot, dash, underscore"}
+	pNewID = param{"id", "the new engagement's ID: letters, digits, dot, dash, underscore; at most 64 characters"}
 	pStart = param{"start", "first day, YYYY-MM-DD"}
 	pEnd   = param{"end", "last day, YYYY-MM-DD"}
 )

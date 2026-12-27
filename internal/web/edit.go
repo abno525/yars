@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -230,6 +231,8 @@ func (s *Server) newEngagement(w http.ResponseWriter, r *http.Request) {
 		p.FieldErrs["id"] = "Required"
 	} else if !store.ValidID(e.ID) {
 		p.FieldErrs["id"] = "Letters, digits, dot, dash, underscore"
+	} else if len(e.ID) > store.MaxNewID {
+		p.FieldErrs["id"] = fmt.Sprintf("At most %d characters", store.MaxNewID)
 	} else if _, err := s.Store.Engagement(e.ID); err == nil {
 		p.FieldErrs["id"] = "ID already used"
 	} else if gone, err := s.Store.IDDeleted(e.ID); err != nil {
