@@ -69,7 +69,7 @@ const AILimitSkipped = "AI rules skipped: the AI spend limit is reached"
 
 // ProviderOff, saved on the admin page, turns AI rules off whatever
 // config.yaml says.
-const ProviderOff = "off"
+const ProviderOff = config.AIOff
 
 // AIOver lays the settings saved on the admin page over config.yaml's, field by
 // field: an empty one leaves config.yaml's. ProviderOff stays as it is.

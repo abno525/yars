@@ -132,6 +132,9 @@ func (s SMTPConfig) Configured() bool { return s.Host != "" && s.From != "" }
 // column. The mailer, the settings and the start line all ask here.
 func (c Config) MailOn() bool { return c.SMTP.Configured() && c.BaseURL != "" }
 
+// AIOff is the provider that Admin › AI saves for Off.
+const AIOff = "off"
+
 // AIConfig selects the LLM used by AI rules. The key itself is read from the
 // environment variable named by APIKeyEnv and never stored in the repo.
 type AIConfig struct {

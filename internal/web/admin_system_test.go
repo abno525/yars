@@ -353,11 +353,11 @@ func TestAdminAISavedWhole(t *testing.T) {
 	if rec := e.do(t, "dora", "POST", "/admin/ai", form, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save %d %s", rec.Code, rec.Body)
 	}
-	if l, _ := d.AuditLog(1); len(l) != 1 || l[0].Actor != "dora" || l[0].Action != "settings.ai" || l[0].Detail != "openai m1 key …3f2a price 3/15 limit 20" {
+	if l, _ := d.AuditLog(1); len(l) != 1 || l[0].Actor != "dora" || l[0].Action != "settings.ai" || l[0].Detail != "openai https://api.example.com/v1 m1 key …3f2a price 3/15 limit 20" {
 		t.Fatalf("audit %+v", l)
 	}
 	was, err := d.Settings("ai.")
-	if err != nil || len(was) != 7 {
+	if err != nil || len(was) != 8 { // the form's seven and what the key is for
 		t.Fatalf("%d settings, %v", len(was), err)
 	}
 	if _, err := d.Exec("CREATE TRIGGER boom BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {

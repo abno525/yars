@@ -3,6 +3,9 @@ package db
 import (
 	"testing"
 	"time"
+
+	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/secret"
 )
 
 // D24: AI usage sums by everyone first, then per user by calls; only calls
@@ -36,6 +39,47 @@ func TestAITotals(t *testing.T) {
 	// nothing since: one row, the total, all zero
 	if got, _ := d.AITotals(now.Add(time.Hour)); len(got) != 1 || got[0] != (AITotal{}) {
 		t.Fatalf("empty totals %+v", got)
+	}
+}
+
+// The stored key is read only for the provider and address it was entered for,
+// also when these are config.yaml's and the file changes. One stored without a
+// note of what it is for goes with the settings it stands with.
+func TestAIStoredKeyIsForItsAddress(t *testing.T) {
+	const a, b = "https://a.example/v1", "https://b.example/v1"
+	box, err := secret.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, err := box.Encrypt("the-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name           string
+		conf           config.AIConfig
+		provider, base string // saved on the page
+		entered        string
+		want           string
+	}{
+		{"the saved address", config.AIConfig{}, "openai", a, "openai " + a, "the-key"},
+		{"another", config.AIConfig{}, "openai", b, "openai " + a, ""},
+		{"another provider", config.AIConfig{}, "anthropic", a, "openai " + a, ""},
+		{"off", config.AIConfig{}, "off", a, "openai " + a, "the-key"},
+		{"off with another address", config.AIConfig{}, "off", b, "openai " + a, ""},
+		{"config.yaml's", config.AIConfig{Provider: "openai", BaseURL: a + "/"}, "", "", "openai " + a, "the-key"},
+		{"config.yaml changed", config.AIConfig{Provider: "openai", BaseURL: b}, "", "", "openai " + a, ""},
+		{"no note", config.AIConfig{Provider: "openai", BaseURL: b}, "openai", a, "", "the-key"},
+	} {
+		d, _ := open(t)
+		for k, v := range map[string]string{AIProviderKey: c.provider, AIBaseKey: c.base, AIKeyKey: enc, AIKeyForKey: c.entered} {
+			if err := d.SetSetting(k, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, key := d.AIStored(c.conf, func() (*secret.Box, error) { return box, nil }); key != c.want {
+			t.Errorf("%s: key %q, want %q", c.name, key, c.want)
+		}
 	}
 }
 

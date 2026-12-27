@@ -1,6 +1,8 @@
 package db
 
 import (
+	"cmp"
+	"strings"
 	"time"
 
 	"github.com/abno525/yars/internal/config"
@@ -79,20 +81,41 @@ const (
 	AIBaseKey     = "ai.base_url"
 	AIModelKey    = "ai.model"
 	AIKeyKey      = "ai.key"
+	AIKeyForKey   = "ai.key_for" // what the key was entered for (AIKeyFor)
 )
 
+// AIKeyFor names, for AIKeyForKey, the provider and the address in use with
+// these saved on Admin › AI: an empty one is conf's, config.yaml's.
+func AIKeyFor(conf config.AIConfig, provider, base string) string {
+	return cmp.Or(provider, conf.Provider) + " " + strings.TrimRight(cmp.Or(base, conf.BaseURL), "/")
+}
+
+// AIKeyFits reports whether a key entered for one provider and address is the
+// key for those in use now (both AIKeyFor): they are the same. While AI is off
+// the address alone counts. A key that was entered while it was off has no
+// provider: it counts for its address, when that is written out.
+func AIKeyFits(entered, now string) bool {
+	off := func(provider string) bool { return provider == "" || provider == config.AIOff }
+	ep, eb, _ := strings.Cut(entered, " ")
+	np, nb, _ := strings.Cut(now, " ")
+	return eb == nb && (ep == np || off(np) || off(ep) && eb != "")
+}
+
 // AIStored reads the AI settings saved on Admin › AI and decrypts the key
-// ("" values: not set there, or not readable). open gives the box of the
-// data folder's secret key; it is asked only when a key is stored. The
-// server and yars lint read the settings through this.
-func (d *DB) AIStored(open func() (*secret.Box, error)) (config.AIConfig, string) {
+// ("" values: not set there, not readable, or a key for another provider or
+// address than the settings over conf give). A key without AIKeyForKey, as
+// older versions stored it, is for the settings it stands with. open gives the
+// box of the data folder's secret key; it is asked only when a key is stored.
+// The server and yars lint read the settings through this.
+func (d *DB) AIStored(conf config.AIConfig, open func() (*secret.Box, error)) (config.AIConfig, string) {
 	all, err := d.Settings("ai.")
 	if err != nil {
 		return config.AIConfig{}, ""
 	}
 	c := config.AIConfig{Provider: all[AIProviderKey], BaseURL: all[AIBaseKey], Model: all[AIModelKey]}
 	key := ""
-	if enc := all[AIKeyKey]; enc != "" {
+	now := AIKeyFor(conf, c.Provider, c.BaseURL)
+	if enc := all[AIKeyKey]; enc != "" && AIKeyFits(cmp.Or(all[AIKeyForKey], now), now) {
 		if box, err := open(); err == nil {
 			key, _ = box.Decrypt(enc)
 		}

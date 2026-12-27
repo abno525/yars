@@ -57,7 +57,7 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 		// is read with the folder's key file only when there is one: this
 		// command makes none.
 		rn.Stored = func() (config.AIConfig, string) {
-			return d.AIStored(func() (*secret.Box, error) {
+			return d.AIStored(cfg.AI, func() (*secret.Box, error) {
 				if _, err := os.Stat(secret.KeyPath(r.Dir)); err != nil {
 					return nil, err
 				}
