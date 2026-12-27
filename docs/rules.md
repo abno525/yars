@@ -83,7 +83,7 @@ A pattern is matched against one part at a time: the title, a section's body or 
 - `^` and `$` are the start and the end of the whole part, not of a line. Write `(?m)` at the start of the pattern to make them match at each line; in the editor that is the Multiline box, as Aa is `(?i)`.
 - A pattern the text must match skips an empty part. With `require_nonempty: true` (the editor's Check empty parts box) an empty part is a hit.
 - The part is the Markdown as written. Code blocks and tables are matched too.
-- `exclude: code` (the editor's Skip code box) makes a pattern rule leave out the code of a section: fenced blocks, indented blocks and code spans. The title and the details rows are still matched as written. A match that starts and ends in text is a hit, also when code lies between.
+- `exclude: code` (the editor's Skip code box) makes a pattern rule leave out the code of a section: fenced blocks, indented blocks and code spans. The title and the details rows are still matched as written. A match that starts and ends in text is a hit, also when code lies between. A match of nothing but code and its backticks is none.
 - The key is off unless a rule has it. Leave it off for a rule that must hold everywhere, such as a client's name, a secret or an internal host: with it, the same word in backticks passes.
 - Code is what the page shows as code: a fence that is never closed makes the rest of the section code.
 - With `exclude: code`, a part that is only code is an empty part for a pattern the text must match.

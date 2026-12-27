@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,6 +52,33 @@ func TestStarterRules(t *testing.T) {
 	for id, want := range map[string]int{"title-no-trailing-dot": 1, "no-placeholder": 1, "no-first-person": 1, "no-double-space": 1, "sections-not-empty": 1, "title-not-too-long": 0} {
 		if got[id] != want {
 			t.Errorf("%s: %d hits, want %d (all: %v)", id, got[id], want, got)
+		}
+	}
+}
+
+// The starter rule for two spaces in a row reads the prose: a code span with
+// its backticks, code in a block and the padding of an aligned table are none.
+func TestStarterDoubleSpace(t *testing.T) {
+	rs := Starter()
+	i := slices.IndexFunc(rs, func(r Rule) bool { return r.ID == "no-double-space" })
+	rs[i].Enabled = nil
+	s := &Set{Rules: rs[i : i+1]}
+	for body, want := range map[string]string{
+		"Send `password` again.":              "",
+		"`one` `two`, and `id`, are the same": "",
+		"Text.\n\n```\na  b\n```\n\nText.":    "",
+		"| Name   | Value |\n|--------|-------|\n| Cookie | none  |\n|  Token | left  |": "",
+		"First line.  \nSecond line.":  "",
+		"One  two.":                    "e  t",
+		"Send  `password` again.":      "d  `",
+		"| Name |\n|---|\n| a  word |": "a  w",
+	} {
+		var got []string
+		for _, v := range s.Run(t.Context(), codeDoc(body), config.Default(), Fast, nil) {
+			got = append(got, v.Quote)
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
 		}
 	}
 }
