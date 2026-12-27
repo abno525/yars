@@ -1,7 +1,6 @@
 package web
 
 import (
-	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -183,18 +182,6 @@ func (s *Server) templatesPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "templates.html", p)
 }
 
-// freeSlug is a template name from title that no template has yet.
-func (s *Server) freeSlug(title string) string {
-	base := store.Slug(title)
-	slug := base
-	for i := 2; ; i++ {
-		if _, err := s.Store.Template(slug); errors.Is(err, store.ErrNotFound) && slug != "new" {
-			return slug
-		}
-		slug = fmt.Sprintf("%s-%d", base, i)
-	}
-}
-
 func (s *Server) templateCreate(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	if s.denyTemplates(w, u) {
@@ -205,10 +192,7 @@ func (s *Server) templateCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "a template needs a one-line title", http.StatusBadRequest)
 		return
 	}
-	slug := s.freeSlug(title)
-	err := s.Store.SaveTemplate(slug, u, func(*finding.Finding) (*finding.Finding, error) {
-		return s.Store.NewTemplate(title), nil
-	})
+	slug, err := s.Store.CreateTemplate(s.Store.NewTemplate(title), u)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -535,52 +519,51 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	slug := s.freeSlug(title)
-	raw := ref.F.Bytes()
-	errExists := errors.New("exists")
-	err = s.Store.SaveTemplate(slug, u, func(cur *finding.Finding) (*finding.Finding, error) {
-		if cur != nil {
-			return nil, errExists
-		}
-		f, err := finding.Parse(raw)
-		if err != nil {
-			return nil, err
-		}
-		drop := []string{"id", "author", "co_authors", "found_by", store.TemplateKey, store.TemplateCommitKey, store.TemplateFieldsKey, "assets", "severity_reason", "retest_result"}
-		if on["details"] {
-			drop = append(drop, "details")
-		}
-		if on["refs"] {
-			drop = append(drop, "references")
-		}
-		// a template takes no override: its vector sets its severity, and
-		// without one it keeps the severity the finding shows
-		sev := cvss.Derive(f.Meta.CVSS, f.Meta.Severity)
-		if on["cvss"] {
-			drop = append(drop, "cvss", "cvss_reasons")
-			sev = store.SeverityOf(f.Meta)
-		}
-		if sev != f.Meta.Severity {
-			if err := f.SetMeta("severity", sev); err != nil {
-				return nil, err
-			}
-		}
-		for _, k := range drop {
-			if err := f.SetMeta(k, nil); err != nil {
-				return nil, err
-			}
-		}
-		return f, f.SetMeta("title", title)
-	})
-	if errors.Is(err, errExists) {
-		s.saveAsTemplatePage(w, r, http.StatusBadRequest, ref, title, on, "Template "+slug+" exists")
+	f, err := templateOf(ref, title, on)
+	if err != nil {
+		s.fail(w, err)
 		return
 	}
+	slug, err := s.Store.CreateTemplate(f, u)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 	http.Redirect(w, r, "/templates/"+slug, http.StatusSeeOther)
+}
+
+// templateOf is the finding ref as a new template called title, without what
+// strip names (stripOf).
+func templateOf(ref store.FindingRef, title string, strip map[string]bool) (*finding.Finding, error) {
+	f, err := finding.Parse(ref.F.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	drop := []string{"id", "author", "co_authors", "found_by", store.TemplateKey, store.TemplateCommitKey, store.TemplateFieldsKey, "assets", "severity_reason", "retest_result"}
+	if strip["details"] {
+		drop = append(drop, "details")
+	}
+	if strip["refs"] {
+		drop = append(drop, "references")
+	}
+	// a template takes no override: its vector sets its severity, and
+	// without one it keeps the severity the finding shows
+	sev := cvss.Derive(f.Meta.CVSS, f.Meta.Severity)
+	if strip["cvss"] {
+		drop = append(drop, "cvss", "cvss_reasons")
+		sev = store.SeverityOf(f.Meta)
+	}
+	if sev != f.Meta.Severity {
+		if err := f.SetMeta("severity", sev); err != nil {
+			return nil, err
+		}
+	}
+	for _, k := range drop {
+		if err := f.SetMeta(k, nil); err != nil {
+			return nil, err
+		}
+	}
+	return f, f.SetMeta("title", title)
 }
 
 // pickerView is the template picker of the new finding page: the rows
