@@ -737,10 +737,11 @@ func (s *Store) fixWrite(engID, dir string, part fixPart, body, base string, u c
 	// a fix started over MCP names the token in its commits, as the call's own
 	author := gitrepo.Author{Name: history.AIFor + u.Username, Email: u.GitAuthor().Email, Token: u.Token}
 	return s.mutateContent(engID, dir, author, func(f *finding.Finding) (string, error) {
-		if err := s.onTeam(u, engID); err != nil {
+		u, err := s.teamNow(u, engID)
+		if err != nil {
 			return "", err
 		}
-		if !workflow.CanEdit(s.In(u, engID), f.Meta) {
+		if !workflow.CanEdit(u, f.Meta) {
 			return "", &workflow.Denied{Reason: "this finding is " + f.Meta.Status + " now; " + u.Username + " cannot edit it"}
 		}
 		if !FixOpen(f.Meta.Status) {

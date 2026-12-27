@@ -14,7 +14,6 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
-	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -126,7 +125,10 @@ func checkNewID(id string) error {
 	return nil
 }
 
-func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
+// CreateEngagement creates engagement e, without a team, as who: an account that
+// may (MayCreate), or a git author.
+func (s *Store) CreateEngagement(e Engagement, who Actor) error {
+	a := who.GitAuthor()
 	if err := checkNewID(e.ID); err != nil {
 		return err
 	}
@@ -145,6 +147,13 @@ func (s *Store) CreateEngagement(e Engagement, a gitrepo.Author) error {
 	}()
 	unlock := s.lockNew(e.ID)
 	defer unlock()
+	if u, ok := who.(config.User); ok {
+		if u, err := s.inNow(u, ""); err != nil {
+			return err
+		} else if !MayCreate(u) {
+			return errCreate
+		}
+	}
 	dir := engDir(e.ID)
 	if there, err := s.hasFolder(e.ID); err != nil {
 		return err
@@ -239,6 +248,8 @@ func validDate(d string) bool {
 // cannot rewrite.
 var errUnspliced = fmt.Errorf("%w: engagement.yaml is not written one key per line, each at the first column; change it on the server", ErrInvalidValue)
 
+var errChangeEng = &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
+
 // UpdateEngagement saves an engagement's name, client, dates, brand, overall
 // risk and testers (directors) in its engagement.yaml, with one commit. Id,
 // type and source stay. Only the lines of a value that changed are rewritten
@@ -274,9 +285,12 @@ func (e Engagement) changedFrom(was, cur Engagement) Engagement {
 // updateEngagement is ChangeEngagement; without was, e is written as it is.
 func (s *Store) updateEngagement(was *Engagement, e Engagement, u config.User) error {
 	if !workflow.AtLeast(s.In(u, e.ID), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
+		return errChangeEng
 	}
-	return s.editEngagement(e.ID, "engagement "+e.ID+": settings", u.GitAuthor(), func(prev string, cur Engagement) (string, error) {
+	return s.editEngagement(e.ID, "engagement "+e.ID+": settings", u, func(prev string, cur Engagement) (string, error) {
+		if err := s.leadsNow(u, e.ID, errChangeEng); err != nil {
+			return "", err
+		}
 		if was != nil {
 			e = e.changedFrom(*was, cur)
 		}
@@ -328,7 +342,7 @@ func (s *Store) updateEngagement(was *Engagement, e Engagement, u config.User) e
 // takes the key away. A switch that is there already is no commit.
 func (s *Store) SetEngagementAI(id string, on bool, u config.User) error {
 	if !workflow.AtLeast(s.In(u, id), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can change the engagement"}
+		return errChangeEng
 	}
 	var v any // on: no key
 	word := "on"
@@ -336,7 +350,10 @@ func (s *Store) SetEngagementAI(id string, on bool, u config.User) error {
 		v, word = "off", "off"
 	}
 	changed := false
-	err := s.editEngagement(id, "engagement "+id+": AI "+word, u.GitAuthor(), func(prev string, cur Engagement) (string, error) {
+	err := s.editEngagement(id, "engagement "+id+": AI "+word, u, func(prev string, cur Engagement) (string, error) {
+		if err := s.leadsNow(u, id, errChangeEng); err != nil {
+			return "", err
+		}
 		if cur.AIOff() == !on && (cur.AI == "" || cur.AI == "on" || cur.AI == "off") {
 			return prev, nil
 		}

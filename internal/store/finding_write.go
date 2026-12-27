@@ -106,13 +106,14 @@ func (s *Store) CreateFinding(engID, title string, a gitrepo.Author) (FindingRef
 }
 
 // createFinding adds a finding with the next free number; build makes its
-// file from that id.
-func (s *Store) createFinding(engID, title string, a gitrepo.Author, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
-	ref, err := s.createLocked(engID, title, a, build)
+// file from that id. An account has to be on the team (actorNow).
+func (s *Store) createFinding(engID, title string, who Actor, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
+	ref, err := s.createLocked(engID, title, who, build)
 	if err != nil {
 		return ref, err
 	}
 	// told once the engagement lock is released: subscribers may read it
+	a := who.GitAuthor()
 	ev := createdEvent(a.Name, ref)
 	ev.Token = a.Token
 	s.Emit(ev)
@@ -120,7 +121,7 @@ func (s *Store) createFinding(engID, title string, a gitrepo.Author, build func(
 }
 
 // createLocked writes and commits the new finding under the engagement lock.
-func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
+func (s *Store) createLocked(engID, title string, who Actor, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
 	if err := CheckTitle(title); err != nil {
 		return FindingRef{}, err
 	}
@@ -130,6 +131,9 @@ func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(i
 	l := s.engLock(engID)
 	l.Lock()
 	defer l.Unlock()
+	if _, _, err := s.actorNow(who, engID); err != nil {
+		return FindingRef{}, err
+	}
 	if err := s.writable(engID); err != nil { // under the lock, as Archive
 		return FindingRef{}, err
 	}
@@ -152,7 +156,7 @@ func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(i
 		s.root.RemoveAll(path.Join(fdir, dir)) // an empty folder would hold its number
 		return FindingRef{}, err
 	}
-	if err := s.commit(map[string][]byte{rel: nil}, id+": create", a, path.Join(fdir, dir)); err != nil {
+	if err := s.commit(map[string][]byte{rel: nil}, id+": create", who.GitAuthor(), path.Join(fdir, dir)); err != nil {
 		return FindingRef{}, err
 	}
 	return FindingRef{EngID: engID, Dir: dir, F: f}, nil
@@ -381,16 +385,13 @@ func voidedBy(d *db.DB, eng, fid, oldHash string) []string {
 }
 
 // mayEdit refuses who an edit of the finding m of eng: ErrNotFound for an
-// account that is not on the team (onTeam), a *workflow.Denied once the finding
-// is locked to it, or was closed since its editor was opened (ClosedSince). A
-// git author is asked nothing (Actor).
+// account that is not on the team, a *workflow.Denied for one that is disabled
+// (actorNow), once the finding is locked to it, or was closed since its editor
+// was opened (ClosedSince). A git author is asked nothing (Actor).
 func (s *Store) mayEdit(who Actor, eng string, m finding.Meta) error {
-	if err := s.onTeam(who, eng); err != nil {
+	u, ok, err := s.actorNow(who, eng)
+	if err != nil || !ok {
 		return err
-	}
-	u, ok := s.actorIn(who, eng)
-	if !ok {
-		return nil
 	}
 	if err := ClosedSince(u.Opened, m); err != nil {
 		return err

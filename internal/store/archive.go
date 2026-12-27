@@ -6,6 +6,11 @@ import (
 	"github.com/abno525/yars/internal/workflow"
 )
 
+var (
+	errArchive = &workflow.Denied{Reason: "only a director, a lead or an admin can archive an engagement"}
+	errReopen  = &workflow.Denied{Reason: "only a director or a lead can reopen an archived engagement"}
+)
+
 // Archive makes eng read only (canManageTeam) and commits its workflow
 // state (StateFile). When that fails, the engagement stays open. One that is
 // archived already keeps its row: its file has the same name and time.
@@ -14,7 +19,7 @@ func (s *Store) Archive(eng string, u config.User) error {
 		return ErrNoDB
 	}
 	if !s.canManageTeam(u, eng) {
-		return &workflow.Denied{Reason: "only a director, a lead or an admin can archive an engagement"}
+		return errArchive
 	}
 	if _, err := s.Engagement(eng); err != nil {
 		return err
@@ -42,6 +47,12 @@ func (s *Store) archive(eng string, u config.User) (was bool, err error) {
 	defer l.Unlock()
 	if err := s.notDeleted(eng); err != nil {
 		return false, err
+	}
+	if u, err = s.inNow(u, eng); err != nil {
+		return false, err
+	}
+	if !s.canManageTeam(u, eng) {
+		return false, errArchive
 	}
 	line := db.Line{Actor: u.Username, Action: "eng.archive", Target: eng}
 	// not Archived, which says no when the database fails
@@ -76,7 +87,7 @@ func (s *Store) Unarchive(eng string, u config.User) error {
 		return ErrNoDB
 	}
 	if !workflow.AtLeast(s.In(u, eng), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can reopen an archived engagement"}
+		return errReopen
 	}
 	if _, err := s.Engagement(eng); err != nil {
 		return err
@@ -111,6 +122,9 @@ func (s *Store) reopen(eng string, u config.User) (was bool, err error) {
 	l.Lock()
 	defer l.Unlock()
 	if err := s.notDeleted(eng); err != nil {
+		return false, err
+	}
+	if err := s.leadsNow(u, eng, errReopen); err != nil {
 		return false, err
 	}
 	line := db.Line{Actor: u.Username, Action: "eng.unarchive", Target: eng}

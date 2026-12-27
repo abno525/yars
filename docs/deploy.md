@@ -69,7 +69,7 @@ sudo -u yars yars admin --data /srv/yars bob on     # or off
 sudo -u yars yars userdel --data /srv/yars bob
 ```
 
-`yars disable` is the usual way to take access away. The account cannot log in, its sessions end at once and its tokens are refused. Its name and its work stay, and `yars enable` brings it back. `yars userdel` deletes the account for good: its name stays taken and no new account gets it. What the account did stays under its name: sign-offs, chat, dismissals and check runs. It is taken off the drafts and the findings in verification it had not signed off yet. The command prints how many, and the IDs of the findings in verification that now have no reviewer. Their author or a director assigns another. It also prints the findings in verification that only deleted accounts signed off: such a sign-off stays, but an edit voids it, and then nobody can sign off again. Assign another reviewer there too.
+`yars disable` is the usual way to take access away. The account cannot log in, its sessions end at once and its tokens are refused. A change of its that waits for another one to end is refused too. Its name and its work stay, and `yars enable` brings it back. `yars userdel` deletes the account for good: its name stays taken and no new account gets it. What the account did stays under its name: sign-offs, chat, dismissals and check runs. It is taken off the drafts and the findings in verification it had not signed off yet. The command prints how many, and the IDs of the findings in verification that now have no reviewer. Their author or a director assigns another. It also prints the findings in verification that only deleted accounts signed off: such a sign-off stays, but an edit voids it, and then nobody can sign off again. Assign another reviewer there too.
 
 One admin who can sign in always remains. `yars admin <user> off`, `yars disable` and `yars userdel` refuse the last one: `bob is the last admin: the admin flag stays`. Give another account the flag first. Admin › Users follows the same rule.
 
@@ -323,7 +323,7 @@ An account has one role for everything: pentester, reviewer or director. On an e
 - **Moving a finding** touches two engagements: a lead moves it only when they lead both.
 - A lead does not sign off or approve alone. An approval needs the sign-off of an assigned reviewer other than the approver, as with a director.
 - The role holds on the website and over MCP. It gives a token no action the token does not have.
-- A role that is taken away ends at once, also for a page that is open and a report that waits. Sign-offs and assignments as a reviewer stay: take the reviewer off the finding too.
+- A role that is taken away ends at once, also for a page that is open, a report that waits and a change that waits for another one to end. Sign-offs and assignments as a reviewer stay: take the reviewer off the finding too.
 - Who is removed from the team and added again is there as account. A retest takes the team with its roles.
 - The Inbox shows a lead what waits for approval in their engagements. Its bulk bar is for directors by account; a lead uses the one in the engagement's findings list.
 - What a lead can approve or mark reported leaves the Inbox of the directors who do not lead there, and its number in the top bar. **Led by others** at the top of a director's Inbox shows it, with the same bulk bar; **Check stale** then takes the findings shown. A director may still do all they could before.

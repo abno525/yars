@@ -418,7 +418,7 @@ func (s *Store) findingOfNote(n Note, writer string, u config.User) (FindingRef,
 		return FindingRef{}, err
 	}
 	title := CleanTitle(n.Title)
-	return s.createFinding(n.Eng, title, AuthorOf(u), func(id string) (*finding.Finding, error) {
+	return s.createFinding(n.Eng, title, u, func(id string) (*finding.Finding, error) {
 		f := finding.New(id, title, writer, sections)
 		if n.Author != writer && finding.ValidName(n.Author) {
 			if err := setNames(f, "found_by", []string{n.Author}); err != nil {

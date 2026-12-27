@@ -84,7 +84,7 @@ func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor)
 		return "", fmt.Errorf("%w: %v", ErrInvalidBody, err)
 	}
 	next := []byte(ReportText(body))
-	err := s.editEngFile(eng, reportPath(eng, name), "report: edit "+name, who.GitAuthor(), func(prev []byte) ([]byte, error) {
+	err := s.editEngFile(eng, reportPath(eng, name), "report: edit "+name, who, func(prev []byte) ([]byte, error) {
 		if base != "" && BodyHash(string(prev)) != base {
 			return nil, ErrConflict
 		}

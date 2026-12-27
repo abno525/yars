@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -80,6 +81,20 @@ type act struct {
 	// then is what a lead gets instead of nil: the role was enough, something
 	// else is not there
 	then error
+	// ready (may be nil) is what a director does there first
+	ready func(s *Store, e string) error
+	// waits: it takes the engagement's lock
+	waits bool
+}
+
+// after does a by u in e, once it is ready.
+func (a act) after(s *Store, e string, u config.User) error {
+	if a.ready != nil {
+		if err := a.ready(s, e); err != nil {
+			return err
+		}
+	}
+	return a.do(s, e, u)
 }
 
 // refusedUnless is a *workflow.Denied unless ok.
@@ -109,14 +124,14 @@ var leadActs = []act{
 	{name: "withdraw a complete one", do: func(s *Store, e string, u config.User) error {
 		return s.Withdraw(e, actComplete, WithdrawAs{Type: "other"}, "why", u, nil)
 	}},
-	{name: "edit a complete one", do: func(s *Store, e string, u config.User) error {
+	{name: "edit a complete one", waits: true, do: func(s *Store, e string, u config.User) error {
 		return s.UpdateSection(e, actComplete, "Impact", "More.", "", u)
 	}},
-	{name: "add a file to a complete one", do: func(s *Store, e string, u config.User) error {
+	{name: "add a file to a complete one", waits: true, do: func(s *Store, e string, u config.User) error {
 		_, err := s.AddAttachment(e, actComplete, "req.txt", []byte("GET / HTTP/1.1\r\n"), u)
 		return err
 	}},
-	{name: "set the result of a complete one", then: ErrInvalidValue, do: func(s *Store, e string, u config.User) error {
+	{name: "set the result of a complete one", waits: true, then: ErrInvalidValue, do: func(s *Store, e string, u config.User) error {
 		return s.SetRetestResult(e, actComplete, "fixed", u)
 	}},
 	{name: "mark exported", do: func(s *Store, e string, u config.User) error {
@@ -128,8 +143,8 @@ var leadActs = []act{
 	{name: "add a reviewer", do: func(s *Store, e string, u config.User) error {
 		return s.AddReviewers(e, actDraft, []string{"carol"}, u)
 	}},
-	{name: "set co-authors", do: func(s *Store, e string, u config.User) error {
-		return s.SetCoAuthors(e, actDraft, "", []string{"lena"}, u)
+	{name: "set co-authors", waits: true, do: func(s *Store, e string, u config.User) error {
+		return s.SetCoAuthors(e, actDraft, "", []string{"carol"}, u)
 	}},
 	{name: "review", do: func(s *Store, e string, u config.User) error {
 		ref, err := s.Finding(e, actDraft)
@@ -157,24 +172,24 @@ var leadActs = []act{
 		}
 		return nil
 	}},
-	{name: "write a fix", do: func(s *Store, e string, u config.User) error {
+	{name: "write a fix", waits: true, do: func(s *Store, e string, u config.User) error {
 		err := s.fixWrite(e, actComplete, fixPart{"section", "Impact"}, "x", "", u)
 		if err == nil || strings.HasSuffix(err.Error(), "is complete now") { // asked after the role
 			return nil
 		}
 		return err
 	}},
-	{name: "merge", do: func(s *Store, e string, u config.User) error { return s.Merge(e, actDraft, actVerified, u) }},
-	{name: "purge from the history", do: func(s *Store, e string, u config.User) error {
+	{name: "merge", waits: true, do: func(s *Store, e string, u config.User) error { return s.Merge(e, actDraft, actVerified, u) }},
+	{name: "purge from the history", waits: true, do: func(s *Store, e string, u config.User) error {
 		return s.PurgeFromHistory(e, actComplete, "shot.png", u)
 	}},
-	{name: "purge a report picture", then: ErrNotFound, do: func(s *Store, e string, u config.User) error {
+	{name: "purge a report picture", waits: true, then: ErrNotFound, do: func(s *Store, e string, u config.User) error {
 		return s.PurgeReportAttachment(e, "shot.png", u)
 	}},
-	{name: "purge evidence", then: ErrNotFound, do: func(s *Store, e string, u config.User) error {
+	{name: "purge evidence", waits: true, then: ErrNotFound, do: func(s *Store, e string, u config.User) error {
 		return s.PurgeEvidence(e, actComplete, "cap.pcap", u)
 	}},
-	{name: "change the settings", do: func(s *Store, e string, u config.User) error {
+	{name: "change the settings", waits: true, do: func(s *Store, e string, u config.User) error {
 		g, err := s.Engagement(e)
 		if err != nil {
 			return err
@@ -182,21 +197,21 @@ var leadActs = []act{
 		g.Client = "New"
 		return s.UpdateEngagement(g, u)
 	}},
-	{name: "switch AI off", do: func(s *Store, e string, u config.User) error { return s.SetEngagementAI(e, false, u) }},
-	{name: "issue a report", do: func(s *Store, e string, u config.User) error {
+	{name: "switch AI off", waits: true, do: func(s *Store, e string, u config.User) error { return s.SetEngagementAI(e, false, u) }},
+	{name: "issue a report", waits: true, do: func(s *Store, e string, u config.User) error {
 		n := draftIssue("0.1", 0)
 		n.Eng = e
 		_, err := s.AddIssue(context.Background(), n, u)
 		return err
 	}},
-	{name: "remove an issued report", do: func(s *Store, e string, u config.User) error {
+	{name: "remove an issued report", waits: true, ready: func(s *Store, e string) error {
 		n := draftIssue("0.1", 0)
 		n.Eng = e
 		if _, err := s.AddIssue(context.Background(), n, uDora); err != nil && !errors.Is(err, ErrIssueTaken) {
 			return err
 		}
-		return s.RemoveIssue(e, "0.1", u)
-	}},
+		return nil
+	}, do: func(s *Store, e string, u config.User) error { return s.RemoveIssue(e, "0.1", u) }},
 	{name: "dismiss a template version", then: ErrNotFound, do: func(s *Store, e string, u config.User) error {
 		return s.DismissTemplate(e, actDraft, "c0ffee", u)
 	}},
@@ -205,13 +220,9 @@ var leadActs = []act{
 	{name: "make a reviewer", do: func(s *Store, e string, u config.User) error {
 		return s.SetMemberRole(e, "alice", MemberReviewer, u)
 	}},
-	{name: "archive", do: func(s *Store, e string, u config.User) error { return s.Archive(e, u) }},
-	{name: "reopen", do: func(s *Store, e string, u config.User) error {
-		if err := s.Archive(e, uDora); err != nil {
-			return err
-		}
-		return s.Unarchive(e, u)
-	}},
+	{name: "archive", waits: true, do: func(s *Store, e string, u config.User) error { return s.Archive(e, u) }},
+	{name: "reopen", waits: true, ready: func(s *Store, e string) error { return s.Archive(e, uDora) },
+		do: func(s *Store, e string, u config.User) error { return s.Unarchive(e, u) }},
 }
 
 // A lead does in their engagement what a director does there.
@@ -219,7 +230,7 @@ func TestLeadMayThere(t *testing.T) {
 	for _, a := range leadActs {
 		t.Run(a.name, func(t *testing.T) {
 			s := rolesStore(t, MemberLead)
-			if err := a.do(s, eng, uLena); !errors.Is(err, a.then) {
+			if err := a.after(s, eng, uLena); !errors.Is(err, a.then) {
 				t.Errorf("%v, want %v", err, a.then)
 			}
 		})
@@ -233,7 +244,7 @@ func TestLeadMayNotElsewhere(t *testing.T) {
 		t.Run(a.name, func(t *testing.T) {
 			s := rolesStore(t, MemberLead)
 			for what, u := range map[string]config.User{"the account": uLena, "with the role of another engagement": s.In(uLena, eng)} {
-				if err := a.do(s, "beta", u); !denied(err) {
+				if err := a.after(s, "beta", u); !denied(err) {
 					t.Errorf("%s: %v", what, err)
 				}
 				if a.name == "reopen" { // archived by now
@@ -628,6 +639,323 @@ func TestRoleTakenWhileChecksRun(t *testing.T) {
 	}
 }
 
+// change is what an admin or a director does to an account in the middle of
+// something it began.
+type change struct {
+	what string
+	do   func(s *Store) error
+}
+
+// Nor does an account that is changed while they run.
+func TestAccountChangedWhileChecksRun(t *testing.T) {
+	for _, c := range []change{
+		{"no director any more", func(s *Store) error { return s.SetAccountRole("dora", "reviewer", uAdmin) }},
+		{"disabled", func(s *Store) error { return s.SetAccountDisabled("dora", true, uAdmin) }},
+		{"deleted", func(s *Store) error { return s.db.DeleteUser("dora") }},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			s := rolesStore(t, MemberLead)
+			roleOn(t, s, eng, "dora", "") // on the team, so the role alone decides
+			ran := false
+			s.Linter = &lateLinter{during: func() {
+				ran = true
+				if err := c.do(s); err != nil {
+					t.Error(err)
+				}
+			}}
+			if err := s.Transition(eng, actVerified, workflow.Approve, "", uDora); !denied(err) {
+				t.Errorf("approved: %v", err)
+			}
+			if st := load(t, s, actVerified).F.Meta.Status; !ran || st != "verification" {
+				t.Errorf("the rules ran: %v; the finding is %s", ran, st)
+			}
+		})
+	}
+}
+
+// changedMeanwhile does each act of acts by u while eng's lock is held, makes
+// each of changes once the act waits for it, and gives the lock back: the act is
+// refused and commits nothing. back makes u what it was, for the next one; the
+// last change needs none.
+func changedMeanwhile(t *testing.T, acts []act, u config.User, changes []change, back func(t *testing.T, s *Store)) {
+	for _, a := range acts {
+		if !a.waits {
+			continue
+		}
+		t.Run(a.name, func(t *testing.T) {
+			s := rolesStore(t, MemberLead)
+			if a.ready != nil {
+				if err := a.ready(s, eng); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, c := range changes {
+				if i > 0 {
+					back(t, s)
+				}
+				head, err := s.freshHead(eng)
+				if err != nil {
+					t.Fatal(err)
+				}
+				unlock := s.LockEngagement(eng)
+				done := make(chan error, 1)
+				go func() { done <- a.do(s, eng, u) }()
+				untilWaiting(t, s, unlock, done)
+				cerr := c.do(s)
+				unlock()
+				err = <-done
+				if cerr != nil {
+					t.Fatal(cerr)
+				}
+				// for who is off the team there is no such engagement
+				if !denied(err) && !(errors.Is(err, ErrNotFound) && !errors.Is(a.then, ErrNotFound)) {
+					t.Errorf("%s: %v", c.what, err)
+				}
+				if now, err := s.freshHead(eng); err != nil || now != head {
+					t.Errorf("%s: it was committed (%v)", c.what, err)
+				}
+			}
+		})
+	}
+}
+
+// What waits for the engagement's lock is asked of the account and its role as
+// they are once it has it.
+func TestRightsWhenTheLockIsFree(t *testing.T) {
+	// in the database: an archived engagement, which is reopened, keeps its team
+	changedMeanwhile(t, leadActs, uLena, []change{
+		{"the role taken away", func(s *Store) error {
+			return s.db.TxFor(eng, func(tx *db.Tx) error {
+				_, err := tx.SetMemberRole(eng, "lena", "")
+				return err
+			})
+		}},
+		{"off the team", func(s *Store) error { return s.db.RemoveMember(eng, "lena") }},
+		{"disabled", func(s *Store) error { return s.SetAccountDisabled("lena", true, uAdmin) }},
+		{"deleted", func(s *Store) error { return s.db.DeleteUser("lena") }},
+	}, func(t *testing.T, s *Store) {
+		if err := s.SetAccountDisabled("lena", false, uAdmin); err != nil {
+			t.Fatal(err)
+		}
+		roleOn(t, s, eng, "lena", MemberLead)
+	})
+}
+
+// The same for a right that is the account's own.
+func TestDirectorWhenTheLockIsFree(t *testing.T) {
+	changedMeanwhile(t, leadActs, uDora, []change{
+		{"no director any more", func(s *Store) error { return s.SetAccountRole("dora", "pentester", uAdmin) }},
+		{"disabled", func(s *Store) error { return s.SetAccountDisabled("dora", true, uAdmin) }},
+	}, func(t *testing.T, s *Store) {
+		if err := s.SetAccountRole("dora", "director", uAdmin); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// memberActs are what everybody on the team does and what waits for the
+// engagement's lock; u is alice, who wrote its findings.
+var memberActs = []act{
+	{name: "save a section", waits: true, do: func(s *Store, e string, u config.User) error {
+		return s.UpdateSection(e, actDraft, "Impact", "More.", "", u)
+	}},
+	{name: "hand a finding over", waits: true, do: func(s *Store, e string, u config.User) error {
+		return s.HandOver(e, actDraft, "carol", "", false, u)
+	}},
+	{name: "make a finding", waits: true, do: func(s *Store, e string, u config.User) error {
+		_, err := s.CreateFindingWith(e, NewFinding{Title: "Another"}, u)
+		return err
+	}},
+	{name: "make a finding of a lead", waits: true, ready: func(s *Store, e string) error {
+		_, err := s.CreateNote(e, "Open port", "", "info", "Seen.", uDora)
+		return err
+	}, do: func(s *Store, e string, u config.User) error {
+		_, err := s.MakeFinding(e, 1, u)
+		return err
+	}},
+	{name: "write a report section", waits: true, do: func(s *Store, e string, u config.User) error {
+		return s.UpdateReportSection(e, "Scope", "The portal.", "", u)
+	}},
+	{name: "add a report picture", waits: true, do: func(s *Store, e string, u config.User) error {
+		_, err := s.AddReportAttachment(e, "a.png", []byte("\x89PNG\r\n\x1a\n"), u)
+		return err
+	}},
+	{name: "change the targets", waits: true, do: func(s *Store, e string, u config.User) error {
+		return s.UpdateTargets(e, TargetsIn, rowsOf("app.example"), "", u)
+	}},
+	{name: "change the coverage", waits: true, do: func(s *Store, e string, u config.User) error {
+		return s.UpdateCoverage(e, "INFO", []CoverageRow{tested("WSTG-INFO-01")}, "", u)
+	}},
+	{name: "order the report", waits: true, do: func(s *Store, e string, u config.User) error {
+		return s.SetReportOrder(e, []string{"F-002", "F-001"}, BodyHash(""), u)
+	}},
+}
+
+// The same for what needs no role but a place on the team.
+func TestTeamWhenTheLockIsFree(t *testing.T) {
+	changedMeanwhile(t, memberActs, uAlice, []change{
+		{"off the team", func(s *Store) error { return s.RemoveMember(eng, "alice", uDora) }},
+		{"disabled", func(s *Store) error { return s.SetAccountDisabled("alice", true, uAdmin) }},
+		{"deleted", func(s *Store) error { return s.db.DeleteUser("alice") }},
+	}, func(t *testing.T, s *Store) {
+		if err := s.SetAccountDisabled("alice", false, uAdmin); err != nil {
+			t.Fatal(err)
+		}
+		roleOn(t, s, eng, "alice", "")
+	})
+}
+
+// A move waits for two locks, and asks for the right in both engagements then.
+func TestMoveWhenTheLocksAreFree(t *testing.T) {
+	for _, c := range []change{
+		{"the role there taken away", func(s *Store) error { return s.SetMemberRole("beta", "lena", "", uDora) }},
+		{"disabled", func(s *Store) error { return s.SetAccountDisabled("lena", true, uAdmin) }},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			s := rolesStore(t, MemberLead)
+			roleOn(t, s, "beta", "lena", MemberLead)
+			// new, and one that waits for its end
+			open := db.Move{FromEng: eng, FromFid: "F-002", FromDir: actVerified, ToEng: "beta", ToFid: "F-004", ToDir: "F-004-verified", By: "dora", At: "2026-12-24T10:00:00Z"}
+			if err := s.db.TxFor(eng, func(tx *db.Tx) error { return tx.PutMove(open) }); err != nil {
+				t.Fatal(err)
+			}
+			unlock := s.LockEngagement(eng)
+			done := make(chan error, 2)
+			for _, dir := range []string{actDraft, actVerified} {
+				go func() {
+					_, err := s.MoveFinding(eng, dir, "beta", true, uLena)
+					done <- err
+				}()
+			}
+			untilWait(t, s, unlock, 2)
+			cerr := c.do(s)
+			unlock()
+			for range 2 {
+				if err := <-done; !denied(err) || errors.Is(err, ErrConflict) {
+					t.Errorf("moved: %v", err)
+				}
+			}
+			if cerr != nil {
+				t.Fatal(cerr)
+			}
+			if _, waits, err := s.OpenMove(eng, "F-002"); err != nil || !waits {
+				t.Errorf("the move that waited for its end waits: %v (%v)", waits, err)
+			}
+		})
+	}
+}
+
+// untilWait returns once n calls wait for the lock that the test holds
+// (unlock): an engagement's, or the main repository's.
+func untilWait(t *testing.T, s *Store, unlock func(), n int) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); s.LockStates()[0].Waiting < n; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			unlock()
+			t.Fatalf("the calls do not wait for the lock: %+v", s.LockStates())
+		}
+	}
+}
+
+// A purge of evidence that was moved waits for the lock of each engagement it
+// was in, and asks each time.
+func TestPurgeOfMovedWhenTheLockIsFree(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	accounts(t, s, []config.User{uDora})
+	_, p := withEvidence(t, s, fd, "cap.pcap")
+	ref := moveTo(t, s, eng, fd, "beta")
+	unlock := s.LockEngagement(eng)
+	done := make(chan error, 1)
+	go func() { done <- s.PurgeEvidence("beta", ref.Dir, "cap.pcap", uDora) }()
+	untilWaiting(t, s, unlock, done)
+	cerr := s.SetAccountDisabled("dora", true, uAdmin)
+	unlock()
+	if err := <-done; !denied(err) || cerr != nil {
+		t.Errorf("purged: %v (%v)", err, cerr)
+	}
+	if !EvidenceHeld(dir, eng, p) || !EvidenceHeld(dir, "beta", p) || len(purges(t, s)) != 0 {
+		t.Errorf("the bytes: %v there, %v here; the audit log %v", EvidenceHeld(dir, eng, p), EvidenceHeld(dir, "beta", p), purges(t, s))
+	}
+}
+
+// The same for what waits for the main repository's lock: the settings files
+// and new engagements.
+func TestAccountWhenTheMainLockIsFree(t *testing.T) {
+	root := config.User{Username: "root", Role: "director", IsAdmin: true}
+	save := func(p string) func(*Store, string, config.User) error {
+		return func(s *Store, _ string, u config.User) error {
+			return s.EditSettings("save", u, func(func(string) ([]byte, error)) ([]SettingsFile, error) {
+				return []SettingsFile{{Path: p, Data: []byte("# a file\n")}}, nil
+			}, nil)
+		}
+	}
+	for _, a := range []act{
+		{name: "save a rule", do: save(".yars/rules/r.yaml")},
+		{name: "save a brand", do: save(".yars/brands/b.yaml")},
+		{name: "start a retest", do: func(s *Store, e string, u config.User) error {
+			return s.CreateRetest(Engagement{ID: "rt", Name: "RT"}, e, []string{actComplete}, "", u)
+		}},
+		{name: "create an engagement", do: func(s *Store, _ string, u config.User) error {
+			_, err := s.NewEngagement(Engagement{ID: "gamma", Name: "Gamma"}, nil, u)
+			return err
+		}},
+	} {
+		t.Run(a.name, func(t *testing.T) {
+			s := rolesStore(t, MemberLead)
+			accounts(t, s, []config.User{uAdmin, root})
+			head, err := s.freshHead("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range []change{
+				{"disabled", func(s *Store) error { return s.SetAccountDisabled("root", true, uAdmin) }},
+				{"no director and no admin any more", func(s *Store) error {
+					return errors.Join(s.SetAccountDisabled("root", false, uAdmin), s.SetAccountRole("root", "pentester", uAdmin), s.db.SetAdmin("root", false))
+				}},
+			} {
+				unlock := s.LockMain()
+				done := make(chan error, 1)
+				go func() { done <- a.do(s, eng, root) }()
+				untilWait(t, s, unlock, 1)
+				cerr := c.do(s)
+				unlock()
+				if err := <-done; !denied(err) || cerr != nil {
+					t.Errorf("%s: %v (%v)", c.what, err, cerr)
+				}
+				if now, err := s.freshHead(""); err != nil || now != head {
+					t.Errorf("%s: it was committed (%v)", c.what, err)
+				}
+			}
+		})
+	}
+}
+
+// Who comes with rights the account no longer has gets none of them, and a
+// lead's place is the director's to change until then only.
+func TestRightsAreTheAccountsNow(t *testing.T) {
+	s := rolesStore(t, MemberLead)
+	roleOn(t, s, eng, "dora", MemberLead)
+	if err := s.SetAccountRole("dora", "pentester", uAdmin); err != nil {
+		t.Fatal(err)
+	}
+	for what, err := range map[string]error{
+		"makes a lead":   s.SetMemberRole(eng, "alice", MemberLead, uDora),
+		"removes a lead": s.RemoveMember(eng, "lena", uDora),
+	} {
+		if !denied(err) || err.Error() != errLead.Reason {
+			t.Errorf("a lead who was a director %s: %v", what, err)
+		}
+	}
+	if err := s.SetMemberRole(eng, "alice", MemberReviewer, uDora); err != nil {
+		t.Errorf("a lead makes a reviewer: %v", err)
+	}
+	// a name that never was an account is a command's on the server
+	if err := s.Transition(eng, actVerified, workflow.Approve, "", config.User{Username: "cli", Role: "director"}); err != nil {
+		t.Errorf("a command: %v", err)
+	}
+}
+
 // The team of a retest is the source's, with its roles.
 func TestRetestKeepsRoles(t *testing.T) {
 	s := rolesStore(t, MemberLead)
@@ -667,10 +995,12 @@ var noRoleAsked = map[string]string{
 	"MoveTargets":      "InEach gives it the role of each engagement",
 }
 
-// Every function here that asks what a role may names In (or actorIn, inTx, teamTx),
+// Every function here that asks what a role may names In, or what reads it again
+// inside a transaction (inTx, teamTx) or under a lock (inNow, teamNow, actorNow),
 // or is in the list with its reason: a new one that forgets it would refuse a
 // lead, and one that takes a role along from a page would let one in.
 func TestNoDirectorCheckWithoutIn(t *testing.T) {
+	reads := []string{"In", "inTx", "teamTx", "inNow", "teamNow", "actorNow"}
 	asks := []string{"AtLeast", "CanEdit", "CanAssign", "CanAddReviewers", "CanAddReviewer", "CanReport", "CanSetCoAuthors", "ReviewerCandidate", "CheckWithGate"}
 	// this folder only: code that moves to a package beside it has to be read
 	// here too, or nobody asks it
@@ -704,7 +1034,7 @@ func TestNoDirectorCheckWithoutIn(t *testing.T) {
 				continue
 			}
 			found++
-			if names["In"] || names["actorIn"] || names["inTx"] || names["teamTx"] || noRoleAsked[fn.Name.Name] != "" {
+			if slices.ContainsFunc(reads, func(r string) bool { return names[r] }) || noRoleAsked[fn.Name.Name] != "" {
 				continue
 			}
 			t.Errorf("%s: %s asks for a role without In", name, fn.Name.Name)

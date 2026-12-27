@@ -17,6 +17,8 @@ import (
 // main repository's pointer. Purging again finishes what can be finished.
 var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 
+var errPurge = &workflow.Denied{Reason: "only a director or a lead can purge a file"}
+
 // PurgeFromHistory removes every earlier version of an attachment from the
 // engagement's git history (the original of a redacted file).
 // Directors only; not on an archived engagement. It runs under the
@@ -27,7 +29,7 @@ var ErrPurgeIncomplete = errors.New("purged from history, but not finished")
 // them back (notPurgedIn), and a purge that was cut off can be finished.
 func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(s.In(u, engID), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can purge a file"}
+		return errPurge
 	}
 	if s.db == nil {
 		return ErrNoDB
@@ -47,7 +49,7 @@ func (s *Store) PurgeFromHistory(engID, dir, name string, u config.User) error {
 // PurgeReportAttachment is PurgeFromHistory of a report picture.
 func (s *Store) PurgeReportAttachment(engID, name string, u config.User) error {
 	if !workflow.AtLeast(s.In(u, engID), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can purge a file"}
+		return errPurge
 	}
 	if s.db == nil {
 		return ErrNoDB
@@ -68,6 +70,9 @@ func (s *Store) PurgeReportAttachment(engID, name string, u config.User) error {
 func (s *Store) purgeFile(engID, p, fid, name string, versions func(string) bool, u config.User) error {
 	unlock := s.LockEngagement(engID)
 	defer unlock()
+	if err := s.leadsNow(u, engID, errPurge); err != nil {
+		return err
+	}
 	if err := s.writable(engID); err != nil {
 		return err
 	}

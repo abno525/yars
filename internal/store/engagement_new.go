@@ -14,13 +14,15 @@ import (
 // ErrInvalidValue too.
 var ErrEngagementTaken = fmt.Errorf("%w: ID already used", ErrInvalidValue)
 
+var errCreate = &workflow.Denied{Reason: "only a director or an admin can create an engagement"}
+
 // NewEngagement creates engagement e, a pentest, as u, and puts u and team on
 // its team, as the website's New engagement does: directors and admins (in
 // the simple workflow every account). It returns the team as written: u
 // first, then team in its order, each name once.
 func (s *Store) NewEngagement(e Engagement, team []string, u config.User) ([]string, error) {
 	if !MayCreate(u) {
-		return nil, &workflow.Denied{Reason: "only a director or an admin can create an engagement"}
+		return nil, errCreate
 	}
 	if s.db == nil { // the team lives there
 		return nil, ErrNoDB
@@ -52,7 +54,7 @@ func (s *Store) NewEngagement(e Engagement, team []string, u config.User) ([]str
 		}
 		written = append(written, name)
 	}
-	if err := s.CreateEngagement(e, u.GitAuthor()); err != nil {
+	if err := s.CreateEngagement(e, u); err != nil {
 		return nil, err
 	}
 	// the engagement stays when this fails: a director adds the team in its

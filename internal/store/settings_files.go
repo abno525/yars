@@ -51,7 +51,7 @@ func maySet(who Actor, p string) error {
 }
 
 // EditSettings changes settings in the main repo with one commit as who
-// (maySet), under the main repo's lock. fn reads the current files (read returns an
+// (maySet, of the account as it is under the main repo's lock). fn reads the current files (read returns an
 // fs.ErrNotExist error for a missing one) and returns the files to write.
 // check, when not nil, runs once they are written and before the commit; if
 // it or the commit fails, every file is restored and nothing is committed.
@@ -65,6 +65,13 @@ func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) 
 	}
 	s.locks.main.Lock()
 	defer s.locks.main.Unlock()
+	if u, ok := who.(config.User); ok {
+		u, err := s.inNow(u, "")
+		if err != nil {
+			return err
+		}
+		who = u
+	}
 	read := func(p string) ([]byte, error) {
 		if !settingsPath(p) {
 			return nil, fmt.Errorf("%w: %s is not a settings file", ErrInvalidValue, p)

@@ -38,8 +38,9 @@ type RetestCopy struct {
 func (s *Store) CreateRetestWith(e Engagement, source string, dirs []string, assignee string, with RetestCopy, u config.User) error {
 	dirs = slices.Compact(slices.Sorted(slices.Values(dirs)))
 	u.EngRole = "" // it makes an engagement: a lead of the source may not
+	refusal := &workflow.Denied{Reason: "only a director can start a retest"}
 	if !workflow.AtLeast(u, "director") {
-		return &workflow.Denied{Reason: "only a director can start a retest"}
+		return refusal
 	}
 	if err := checkNewID(e.ID); err != nil {
 		return err
@@ -105,6 +106,9 @@ func (s *Store) CreateRetestWith(e Engagement, source string, dirs []string, ass
 	}()
 	unlock := s.lockNew(e.ID)
 	defer unlock()
+	if err := s.leadsNow(u, "", refusal); err != nil { // "": the account's own role
+		return err
+	}
 	dir := engDir(e.ID)
 	if there, err := s.hasFolder(e.ID); err != nil {
 		return err

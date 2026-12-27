@@ -21,6 +21,8 @@ import (
 // (its text is the merged finding's ID).
 const EventMerge = "merge"
 
+var errMerge = &workflow.Denied{Reason: "only a director or a lead can merge findings"}
+
 // Merge moves finding src into dst as u (a director): src's sections are
 // appended to dst's under a "### Merged from <ID>" heading, its assets
 // and its references are added to dst's, its attachments are copied (renamed when dst has one of
@@ -47,7 +49,7 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 		return fmt.Errorf("%w: a finding can't be merged into itself", ErrInvalidValue)
 	}
 	if u = s.In(u, engID); !workflow.AtLeast(u, "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can merge findings"}
+		return errMerge
 	}
 	if err := s.Flow().Check(u, src.F.Meta, workflow.Withdraw); err != nil {
 		return err
@@ -180,6 +182,9 @@ func relink(body string, renames map[string]string) string {
 func (s *Store) mergeContent(engID, srcDir, dstDir string, u config.User) (string, error) {
 	var srcID string
 	_, err := s.changeFiles(engID, dstDir, u, func(ref FindingRef) (map[string][]byte, string, error) {
+		if err := s.leadsNow(u, engID, errMerge); err != nil {
+			return nil, "", err
+		}
 		sr, _, err := s.read(engID, srcDir, nil)
 		if err != nil {
 			return nil, "", err
