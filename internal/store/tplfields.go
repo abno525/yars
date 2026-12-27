@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -175,8 +176,10 @@ func fillTemplate(f *finding.Finding, values map[string]string) error {
 		if body == x.Body {
 			continue
 		}
-		// one that was open before is not the values' doing
-		if err := finding.ValidateBody(body); err != nil && finding.ValidateBody(x.Body) == nil {
+		// one that was open or too long before is not the values' doing, but
+		// one that was only too long can still be broken by them
+		err, was := finding.ValidateBody(body), finding.ValidateBody(x.Body)
+		if err != nil && (was == nil || errors.Is(was, finding.ErrTooLong) && !errors.Is(err, finding.ErrTooLong)) {
 			if broken == nil {
 				broken = &SectionError{x.Name, err}
 			}

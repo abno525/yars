@@ -461,9 +461,24 @@ func (f *fence) step(line string) bool {
 	return true
 }
 
+// MaxBody is the longest text of a section, in bytes. A longer output belongs
+// in an attached file.
+const MaxBody = 128 << 10
+
+// ErrTooLong refuses a section over MaxBody.
+var ErrTooLong = errors.New("a section can have at most 128 KB of text")
+
+// TooLong reports whether body is over MaxBody, counted as the file has it:
+// with LF line ends and without the blank lines around it.
+func TooLong(body string) bool {
+	return len(strings.Trim(strings.ReplaceAll(body, "\r\n", "\n"), "\n")) > MaxBody
+}
+
 // ValidateBody rejects section bodies that would corrupt the file structure:
 // a top-level "## " heading (would start a new section) or an unclosed fence
-// (would swallow following sections).
+// (would swallow following sections). One that would not, and is too long, is
+// ErrTooLong. It is for a text that is written: a longer one that a file has
+// already stays, and is shown and exported.
 func ValidateBody(body string) error {
 	var fc fence
 	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
@@ -476,6 +491,9 @@ func ValidateBody(body string) error {
 	}
 	if fc.n != 0 {
 		return errors.New("unclosed code fence")
+	}
+	if TooLong(body) {
+		return ErrTooLong
 	}
 	return nil
 }
