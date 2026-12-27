@@ -548,6 +548,7 @@ func (m outMail) attrs() []any {
 // it has now, and the rest. A mail can wait for minutes, in its window and in
 // the queue behind a slow mail server, and what Handle asked of the account can
 // be out of date by then: it was disabled or deleted, or left the engagement.
+// Nothing goes to an account that cannot be read.
 func (n *Notifier) still(m outMail) (keep, gone []outMail) {
 	var accounts []config.User
 	if n.Users != nil {
