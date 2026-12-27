@@ -212,6 +212,22 @@ func TestGitTokenReadsOnly(t *testing.T) {
 	}
 }
 
+// A token's name has 64 characters at most, whatever their size in bytes.
+func TestTokenNameLength(t *testing.T) {
+	e := setup(t)
+	for n, code := range map[int]int{64: http.StatusSeeOther, 65: http.StatusBadRequest} {
+		name := strings.Repeat("ä", n)
+		f := url.Values{"name": {name}, "kind": {"mcp"}, "access": {"read"}, "engs": {"all"}, "expires": {"30"}, "password": {"pw"}}
+		rec := e.do(t, "alice", "POST", "/settings/tokens/new", f, nil)
+		if says := strings.Contains(rec.Body.String(), "Name: at most 64 characters"); rec.Code != code || says != (n > 64) {
+			t.Errorf("%d characters: %d", n, rec.Code)
+		}
+	}
+	if l := e.tokensOf(t, "alice"); len(l) != 1 || l[0].Name != strings.Repeat("ä", 64) {
+		t.Errorf("tokens %+v", l)
+	}
+}
+
 // A ticked engagement or action counts: with All, or with Read only, no token is
 // made of the form. The page keeps the two together: a tick picks Selected, and
 // picking the other choice takes the ticks away.

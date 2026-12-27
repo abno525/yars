@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/abno525/yars/internal/config"
 )
@@ -580,6 +581,9 @@ var ReviewActions = []string{"reviewers", "submit", "sign_off"}
 // actions of their own could take with it (migration 035 adds them).
 var StatusSplit = []string{"submit", "sign_off", "approve"}
 
+// MaxTokenName is how many characters the name of a new token has at most.
+const MaxTokenName = 64
+
 // TokenSpec is what a new token may do.
 type TokenSpec struct {
 	Name        string
@@ -640,6 +644,9 @@ func (t TokenInfo) Valid(now time.Time) bool {
 func validSpec(s TokenSpec) error {
 	if s.Kind != TokenMCP && s.Kind != TokenGit {
 		return fmt.Errorf("invalid token kind %q (want mcp or git)", s.Kind)
+	}
+	if utf8.RuneCountInString(s.Name) > MaxTokenName {
+		return fmt.Errorf("token name: at most %d characters", MaxTokenName)
 	}
 	if len(s.Scopes) == 0 {
 		return errors.New("a token needs a scope")

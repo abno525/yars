@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/config"
@@ -503,8 +504,8 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request, whose confi
 	switch {
 	case f.Name == "":
 		f.Error = "Name is required"
-	case len(f.Name) > 64:
-		f.Error = "Name: at most 64 characters"
+	case utf8.RuneCountInString(f.Name) > db.MaxTokenName:
+		f.Error = "Name: at most " + strconv.Itoa(db.MaxTokenName) + " characters"
 	case f.Kind != db.TokenMCP && f.Kind != db.TokenGit:
 		f.Error = "Use for: MCP or Git"
 	case f.Access == "read" && f.Kind != db.TokenGit && len(picked) > 0: // what is ticked was meant
