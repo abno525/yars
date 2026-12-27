@@ -38,10 +38,6 @@ func (a appendix) write(b *strings.Builder) {
 	fmt.Fprintf(b, `<h1 id="%s" class="unnumbered">%s</h1>`+"\n%s\n", a.anchor(), esc(a.heading()), a.HTML)
 }
 
-// rawOmitted is what md writes in the place of raw HTML, a comment too. Nobody
-// sees it in a report.
-const rawOmitted = "<!-- raw HTML omitted -->"
-
 // appendices are the parts after the findings, with their letters: the report
 // sections that are appendices, in the order of the configuration, then the
 // withdrawn findings. One that is empty, or holds a comment alone, is left out
@@ -49,7 +45,7 @@ const rawOmitted = "<!-- raw HTML omitted -->"
 func (in Input) appendices(confluenceMacros bool) []appendix {
 	var out []appendix
 	add := func(title, html string) {
-		if strings.TrimSpace(strings.ReplaceAll(html, rawOmitted, "")) != "" {
+		if strings.TrimSpace(html) != "" {
 			out = append(out, appendix{in.t(wAppendix), appendixLetter(len(out) + 1), title, html})
 		}
 	}

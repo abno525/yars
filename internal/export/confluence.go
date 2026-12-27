@@ -27,6 +27,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/renderer"
 	ghtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
@@ -36,10 +37,11 @@ type httpDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
-// md renders untrusted finding Markdown: raw HTML is omitted (no script,
-// no Confluence macro injection), output is XHTML for the storage format.
+// md renders untrusted finding Markdown: raw HTML becomes text (rawText: no
+// script, no Confluence macro), output is XHTML for the storage format.
 // A body's headings sit below the finding's title and its section's.
-var md = goldmark.New(goldmark.WithExtensions(extension.GFM), goldmark.WithRendererOptions(ghtml.WithXHTML()),
+var md = goldmark.New(goldmark.WithExtensions(extension.GFM),
+	goldmark.WithRendererOptions(ghtml.WithXHTML(), renderer.WithNodeRenderers(util.Prioritized(rawText{}, 100))),
 	goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(headingFloor{}, 100))))
 
 // headingFloor makes a body's # and ## headings h3: in a report a

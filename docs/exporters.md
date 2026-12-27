@@ -28,7 +28,7 @@ mark_reported: false
 | `assets` | in a finding: `[{host, url, port, note, result}]`, each key only when it has a value · `result` only in a retest · `[]` without assets |
 | `cvss_score` | in a finding: a number such as `7.4` · `null` without a CVSS vector |
 | `references` | in a finding: `[{kind, id, name, url}]`, its CWE, OWASP and CVE IDs ([rules.md](rules.md#stdin-the-finding-rulesdoc)) · no key without one, and other text under the key in `finding.md` is left out |
-| `html_sections` | section name → rendered HTML · a link to an attached file is as written: `attachments/<name>` |
+| `html_sections` | section name → rendered HTML · raw HTML in the section is escaped text, without its comments · a link to an attached file is as written: `attachments/<name>` |
 | `report` | `{name, body, html}` for each report section, in the order of `report_sections`, `html` empty when nobody wrote it · an appendix has `appendix: true` too, and no letter · without their pictures: `html` has `[image removed: …]` in the place of one, `body` its link |
 | `scope` | `{targets, out_of_scope}`, each a list of `{target, note}`, `[]` when it is empty ([git.md](git.md#targets)) |
 | `coverage` | `{wstg, tests}`: the release of the guide, and `{test, state, note, findings}` for each test with a state, in the guide's order ([git.md](git.md#test-coverage)) · `findings` has the IDs of those in this document, a merged one as the finding it was merged into, `[]` without any · `null` when no test has a state |
@@ -158,7 +158,8 @@ jira:
 | a code block that holds `{code` | `{noformat}` |
 | a table | a Jira table · the line of dashes is left out |
 | a code block's text | as written |
-| raw HTML, a comment too | its text, as written · the reports leave it out |
+| raw HTML, such as `<tenant>` or `<br>` | its text, as written, as in the reports |
+| an HTML comment | its text, as written · the reports leave it out. One without its `-->` is text there too |
 | a link to an attached file | its name: `{{r.pdf}}` · `the report ({{r.pdf}})` when the link has another text · [with attachments on](#jira-attachments) a link to the file |
 | a picture | `[image: <text>]` · [with attachments on](#jira-attachments) the picture |
 

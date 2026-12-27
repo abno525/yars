@@ -140,7 +140,7 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	stderr, err := run(args)
 	if err != nil && strings.Contains(stderr, "Could not find data file") {
 		// Some pandoc builds can't load their own data files under
-		// --sandbox. Raw HTML is stripped and every picture is inlined, a
+		// --sandbox. Raw HTML is escaped and every picture is inlined, a
 		// file in tmp or removed, so retry unsandboxed with tmp alone to read.
 		args = append(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--sandbox" }), "--resource-path="+tmp)
 		stderr, err = run(args)
