@@ -298,9 +298,31 @@ func TestAIAnthropicBaseWithV1(t *testing.T) {
 	}
 }
 
-// A rule check may answer at length: Anthropic gets 4096 tokens for it, and
-// a reply cut at the limit says so instead of failing as bad JSON (backlog,
-// M5).
+// A model that declines says so with an answer of status 200, before it wrote
+// anything or after half a reply. That is a failed check with words of its own,
+// and a fix that is refused, never an empty reply or broken JSON. A reply that
+// filled the model's context is cut off.
+func TestAIAnthropicDeclined(t *testing.T) {
+	for reply, want := range map[string]string{
+		`{"content":[],"stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":null}}`:                                 "the model declined to answer",
+		`{"content":[{"type":"text","text":"{\"violations\":[{\"quo"}],"stop_reason":"refusal"}`:                                                         "the model declined to answer",
+		`{"content":[{"type":"text","text":"{\"violations\":[],\"body\":\"y\"}"}],"stop_reason":"refusal","stop_details":null}`:                          "the model declined to answer",
+		`{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"violations\":[{\"quo"}],"stop_reason":"model_context_window_exceeded"}`: "the reply was cut off",
+	} {
+		r := aiRunner(t, "anthropic", (&fakeAI{body: func(map[string]any) string { return reply }}).server(t).URL)
+		vs := r.AI(t.Context(), acr, "title", "x")
+		if len(vs) != 1 || vs[0].Message != "AI check failed: "+want || vs[0].Target != "ai" || vs[0].Level != "warning" {
+			t.Errorf("%s: %+v", reply, vs)
+		}
+		if got, err := r.Fix(t.Context(), dotV, "rule", "Impact", "x"); err == nil || err.Error() != want || got != "" {
+			t.Errorf("%s: a fix: %q %v", reply, got, err)
+		}
+	}
+}
+
+// A rule check may answer at length, and what a model thinks before it counts
+// too: Anthropic gets 16000 tokens for it. A reply cut at the limit says so
+// instead of failing as bad JSON.
 func TestAIAnthropicReplyLimit(t *testing.T) {
 	var asked float64
 	f := &fakeAI{body: func(req map[string]any) string {
@@ -309,10 +331,10 @@ func TestAIAnthropicReplyLimit(t *testing.T) {
 	}}
 	srv := f.server(t)
 	vs := aiRunner(t, "anthropic", srv.URL).AI(context.Background(), acr, "title", "x")
-	if asked != 4096 {
+	if asked != 16000 {
 		t.Errorf("max_tokens %v", asked)
 	}
-	if len(vs) != 1 || !strings.Contains(vs[0].Message, "the reply was cut off at the 4096-token limit") {
+	if len(vs) != 1 || !strings.Contains(vs[0].Message, "the reply was cut off at the 16000-token limit") {
 		t.Fatalf("got %+v", vs)
 	}
 }

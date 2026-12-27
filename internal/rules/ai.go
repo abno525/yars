@@ -113,10 +113,12 @@ func EnvKeyApplies(conf, eff config.AIConfig) bool {
 
 // ruleTokens is the reply limit of a rule check (Anthropic needs one;
 // OpenAI-compatible providers get none, as some models refuse max_tokens).
-// A check that lists many violations needs room: a cut reply is a failed
-// check. A failed check holds nothing (AI rules fail open): the finding
-// shows it and offers Retry.
-const ruleTokens = 4096
+// What the model thinks before it answers counts in it too, and a check that
+// lists many violations needs room: a cut reply is a failed check. A failed
+// check holds nothing (AI rules fail open): the finding shows it and offers
+// Retry. Every model on sale writes twice as much; a slow one runs into
+// AITimeout first. Only what is written is paid for.
+const ruleTokens = 16000
 
 // aiRetries is how often a call the provider answered with a status of
 // retryStatus is made again; maxRetryAfter caps the wait a provider asks
@@ -652,8 +654,13 @@ func (rn *Runner) anthropic(ctx context.Context, c config.AIConfig, key, system,
 		return "", 0, 0, err
 	}
 	in, out = reply.Usage.Input, reply.Usage.Output
-	if reply.StopReason == "max_tokens" {
+	switch reply.StopReason {
+	case "max_tokens":
 		return "", in, out, fmt.Errorf("the reply was cut off at the %d-token limit", maxTokens)
+	case "model_context_window_exceeded":
+		return "", in, out, errors.New("the reply was cut off")
+	case "refusal": // also after a part of the reply, which is none
+		return "", in, out, errors.New("the model declined to answer")
 	}
 	for _, c := range reply.Content {
 		if c.Type == "text" {
