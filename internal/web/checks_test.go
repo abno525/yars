@@ -119,6 +119,20 @@ func TestChecksRowThatCountsTheRest(t *testing.T) {
 	}
 }
 
+// Section names a part of a finding as the page does, and what is about the
+// rules or the AI by its own name.
+func TestWhere(t *testing.T) {
+	for target, want := range map[string]string{
+		"title": "Title", "cvss": "CVSS", "rules": "Rules", "ai": "AI", "": "", "more:5": "",
+		"section:Impact": "Impact", "details:Location": "Location",
+		"section:title": "title", // a section of the team keeps its spelling
+	} {
+		if got := where(target); got != want {
+			t.Errorf("where(%q) = %q, want %q", target, got, want)
+		}
+	}
+}
+
 // D2: the author of a draft with errors finds the strip open.
 func TestChecksStripOpenForAuthorWithErrors(t *testing.T) {
 	e := setup(t)
