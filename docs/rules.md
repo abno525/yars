@@ -89,7 +89,7 @@ A pattern is matched against one part at a time: the title, a section's body or 
 - With `exclude: code`, a part that is only code is an empty part for a pattern the text must match.
 - A rule of any kind shows up to 20 hits per finding. A last row then says how many it does not show: `and 5 more`, or `and more than 1000 more`.
 - That row has the rule's level and counts as one result. It is dismissed on its own, for its count: `and 6 more` is a new row. The live hints under a section do not show it.
-- The same wording found again in the same part is the same result, not one more.
+- The same wording found again in the same part is the same result, not one more. The Test bench counts as a Check does.
 
 ## When rules run
 
@@ -149,7 +149,7 @@ A script rule names a file in `.yars/rules`. The script reads the finding as JSO
 
 Deleting the rule on **Admin › Rules**, or giving it another script, removes the file unless another rule names it. Files no rule names (helpers) stay.
 
-An uploaded script replaces the script of its own rule only. When another file in `.yars/rules` has that name, the save is refused: give the script another name. The same file can be uploaded for a second rule; the two then share it.
+An uploaded script has at most 1 MB and replaces the script of its own rule only. When another file in `.yars/rules` has that name, the save is refused: give the script another name. The same file can be uploaded for a second rule; the two then share it.
 
 ### stdin: the finding (rules.Doc)
 

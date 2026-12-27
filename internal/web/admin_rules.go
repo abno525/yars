@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -21,8 +22,12 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
-// maxScript bounds an uploaded rule script.
-const maxScript = 1 << 20
+// maxScript bounds an uploaded rule script, maxRuleForm how much of the
+// editor's form is read, with a script that is too large in it.
+const (
+	maxScript   = 1 << 20
+	maxRuleForm = 32 << 20
+)
 
 type option struct {
 	Value, Label string
@@ -145,8 +150,13 @@ func (s *Server) ruleTry(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(r.Form.Get("id")) == "" {
 		r.Form.Set("id", tryID)
 	}
-	_, rule, scriptName, _, errs := s.ruleFromForm(r)
-	if scriptName != "" && errs["script"] == "" {
+	name, data, err := formFile(r, "script")
+	if err != nil {
+		tryRefused(w, r, "the form does not read")
+		return
+	}
+	f, rule, errs := s.ruleFromForm(r, scriptUpload{name, data, len(data) > maxScript})
+	if f.Kind == "script" && name != "" && errs["script"] == "" {
 		errs["script"] = "save the rule to try an uploaded script"
 	}
 	for _, f := range tryFields {
@@ -169,12 +179,29 @@ func (s *Server) benchOne(w http.ResponseWriter, r *http.Request, ref store.Find
 		tryRefused(w, r, why) // words, not "0 hits": nothing was asked
 		return
 	}
-	v := benchView{Ran: true}
-	for _, it := range s.Rules.RunRule(benchCaller(r, ref), x, rules.DocOf(ref.F)) {
+	rows, hits := benchResults(s.Rules.RunRule(benchCaller(r, ref), x, rules.DocOf(ref.F)))
+	v := benchView{Ran: true, Hits: hits}
+	for _, it := range rows {
 		v.Rows = append(v.Rows, checkRow{Rule: it.Rule, Level: it.Level, Message: it.Message, Quote: it.Quote, Where: where(it.Target)})
 	}
-	v.Hits = len(v.Rows)
 	s.exec(w, "admin.html", "bench_out", v)
+}
+
+// benchResults is what a rule reported on a finding as a Check shows it, the
+// same wording in one place as one row, and its number of hits. A rule that
+// could not run is no 0, which would read as a finding that passes.
+func benchResults(vs []rules.Violation) (rows []rules.Violation, hits int) {
+	seen := map[string]bool{}
+	for _, v := range vs {
+		if k := v.Level + "\x00" + store.ResultOf(v).QuoteHash; !seen[k] {
+			seen[k] = true
+			rows = append(rows, v)
+		}
+	}
+	if hits = store.Hits(rows); hits == 0 {
+		hits = len(rows)
+	}
+	return rows, hits
 }
 
 // tryRefused answers a Try that cannot run with its words: 422 for htmx,
@@ -429,9 +456,69 @@ func (s *Server) limitFromForm(r *http.Request, f *ruleForm, was []string) (engs
 	return engs, ""
 }
 
-// ruleFromForm reads the editor. It returns the form as typed, the rule,
-// the uploaded script (name and content, if any) and the field errors.
-func (s *Server) ruleFromForm(r *http.Request) (ruleForm, rules.Rule, string, []byte, map[string]string) {
+// scriptUpload is the file of the editor's form: its name, without a folder
+// ("" for none), and its bytes, nil when it is too large (big).
+type scriptUpload struct {
+	name string
+	data []byte
+	big  bool
+}
+
+// readRuleForm reads the editor's form into r.Form, part by part: a script
+// that is too large leaves what was typed. All of it is read before the
+// answer: a browser that is still sending shows a broken connection, not the
+// page.
+func (s *Server) readRuleForm(w http.ResponseWriter, r *http.Request) (up scriptUpload, err error) {
+	if formBody(r) {
+		r.Body = http.MaxBytesReader(w, r.Body, formMax)
+		return up, r.ParseForm()
+	}
+	s.limitUpload(w, r, maxRuleForm)
+	defer s.dropBody(w, r)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		return up, err
+	}
+	typed, room := url.Values{}, formMax
+	for {
+		part, err := mr.NextPart() // leaves out what is unread of the part before
+		if err == io.EOF {         // not errors.Is: a form cut short wraps it
+			break
+		}
+		var past *http.MaxBytesError
+		if up.big && errors.As(err, &past) { // the fields after the file are not read
+			break
+		}
+		if err != nil {
+			return up, err
+		}
+		file := part.FormName() == "script" && part.FileName() != ""
+		most := room
+		if file {
+			most = maxScript
+		}
+		b, err := io.ReadAll(io.LimitReader(part, int64(most)+1))
+		switch {
+		case err != nil:
+			return up, err
+		case file && len(b) > most:
+			up = scriptUpload{name: filepath.Base(part.FileName()), big: true}
+		case file:
+			up = scriptUpload{name: filepath.Base(part.FileName()), data: b}
+		case len(b) > most:
+			return up, &http.MaxBytesError{Limit: formMax}
+		default:
+			typed.Add(part.FormName(), string(b))
+			room -= len(b)
+		}
+	}
+	r.Form, r.PostForm = typed, typed
+	return up, nil
+}
+
+// ruleFromForm reads the editor's fields and its file, up. It returns the
+// form as typed, the rule and the field errors.
+func (s *Server) ruleFromForm(r *http.Request, up scriptUpload) (ruleForm, rules.Rule, map[string]string) {
 	errs := map[string]string{}
 	f := ruleForm{Old: r.FormValue("old"), Base: r.FormValue("base"), ID: strings.TrimSpace(r.FormValue("id")), Kind: r.FormValue("kind"), Level: r.FormValue("level"),
 		Target: r.FormValue("target"), Message: strings.TrimSpace(r.FormValue("message")), Mode: r.FormValue("mode"),
@@ -462,8 +549,6 @@ func (s *Server) ruleFromForm(r *http.Request) (ruleForm, rules.Rule, string, []
 	if !slices.Contains(levels, f.Level) {
 		errs["form"] = "level must be error or warning"
 	}
-	var scriptName string
-	var script []byte
 	switch f.Kind {
 	case "pattern":
 		p := withFlags(f.Pattern, f.ICase, f.Multiline)
@@ -488,25 +573,16 @@ func (s *Server) ruleFromForm(r *http.Request) (ruleForm, rules.Rule, string, []
 		}
 		rule.Check = f.Check
 	case "script":
-		file, hdr, err := r.FormFile("script")
 		switch {
-		case err == nil:
-			defer file.Close()
-			scriptName = filepath.Base(hdr.Filename)
-			if !store.ValidID(scriptName) || strings.HasSuffix(scriptName, ".yaml") || strings.HasSuffix(scriptName, ".yml") {
-				errs["script"] = "invalid file name"
-				break
-			}
-			if script, err = io.ReadAll(io.LimitReader(file, maxScript+1)); err != nil || len(script) > maxScript {
-				errs["script"] = "file too large"
-				break
-			}
-			if len(script) == 0 {
-				script = []byte{}
-			}
-			f.Script = scriptName
-		case f.Script == "":
+		case up.name == "" && f.Script == "":
 			errs["script"] = "upload a script"
+		case up.name == "": // the script it has
+		case !store.ValidID(up.name) || strings.HasSuffix(up.name, ".yaml") || strings.HasSuffix(up.name, ".yml"):
+			errs["script"] = "invalid file name"
+		case up.big:
+			errs["script"] = "file too large"
+		default:
+			f.Script = up.name
 		}
 		rule.Script = f.Script
 	case "ai":
@@ -522,7 +598,7 @@ func (s *Server) ruleFromForm(r *http.Request) (ruleForm, rules.Rule, string, []
 			errs["form"] = err.Error()
 		}
 	}
-	return f, rule, scriptName, script, errs
+	return f, rule, errs
 }
 
 // back is where a table action returns: the editor that was open.
@@ -534,10 +610,17 @@ func back(r *http.Request) string {
 }
 
 func (s *Server) ruleSave(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 2*maxScript)
-	f, rule, _, script, errs := s.ruleFromForm(r)
+	up, err := s.readRuleForm(w, r)
+	if badForm(w, r, err) {
+		return
+	}
+	f, rule, errs := s.ruleFromForm(r, up)
 	status := http.StatusBadRequest
 	if len(errs) == 0 {
+		var script []byte
+		if f.Kind == "script" {
+			script = up.data
+		}
 		err := s.Store.SaveRule(f.Old, f.Base, rule, script, auth.UserFrom(r.Context()))
 		var re *store.RuleError
 		var changed *store.RuleChanged
@@ -686,13 +769,9 @@ func (s *Server) ruleBenchAll(w http.ResponseWriter, r *http.Request, x rules.Ru
 		}
 		f := benchFinding{ID: row.ID, Title: row.Title, URL: findingURL(eng, row.Dir)}
 		s.lintDeadline(w) // each finding may take a whole run, as a bulk row
-		for _, it := range s.Rules.RunRule(benchCaller(r, ref), x, rules.DocOf(ref.F)) {
-			if f.Hits == 0 {
-				f.Quote = it.Quote
-			}
-			f.Hits++
-		}
-		if f.Hits > 0 {
+		var found []rules.Violation
+		if found, f.Hits = benchResults(s.Rules.RunRule(benchCaller(r, ref), x, rules.DocOf(ref.F))); f.Hits > 0 {
+			f.Quote = found[0].Quote
 			with++
 		}
 		v.Hits += f.Hits

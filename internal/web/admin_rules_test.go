@@ -1,6 +1,9 @@
 package web
 
 import (
+	"bytes"
+	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/testgit"
 )
@@ -271,6 +275,59 @@ func TestAdminRuleUploadKeepsOtherFiles(t *testing.T) {
 	}
 }
 
+// A script over the limit is refused in the Script field, whatever its size,
+// and what was typed is still there, in the fields after the file too. Only
+// past what the server reads of a form are those left as they were.
+func TestAdminRuleUploadTooLarge(t *testing.T) {
+	e := setupSerial(t)
+	e.rules(t, styleRules, nil)
+	for _, c := range []struct {
+		size, code int
+		message    string
+	}{{maxScript, http.StatusSeeOther, ""}, {maxScript + 1, 400, "typed by hand"}, {2*maxScript + 100, 400, "typed by hand"}, {maxRuleForm, 400, ""}} {
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		for _, f := range [][2]string{{"id", "big-script"}, {"kind", "script"}, {"target", "title"}, {"level", "warning"}} { // in the order of the page
+			mw.WriteField(f[0], f[1])
+		}
+		fw, _ := mw.CreateFormFile("script", "big.sh")
+		fw.Write(bytes.Repeat([]byte("#"), c.size))
+		mw.WriteField("message", "typed by hand")
+		mw.Close()
+		req := httptest.NewRequest("POST", "/admin/rules/save", &buf)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["dora"]})
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, req)
+		b := rec.Body.String()
+		if rec.Code != c.code {
+			t.Errorf("%d bytes: %d, want %d", c.size, rec.Code, c.code)
+		}
+		if c.code == http.StatusSeeOther {
+			e.do(t, "dora", "POST", "/admin/rules/delete", url.Values{"id": {"big-script"}}, nil)
+			continue
+		}
+		for _, want := range []string{`<span class="ferr" title="file too large">`, `name="id" value="big-script"`, `name="kind" value="script" checked`, `name="level" value="warning" checked`,
+			`<option value="title" selected>`, `name="message" value="` + c.message + `"`} {
+			if !strings.Contains(b, want) {
+				t.Errorf("%d bytes: the page has no %s", c.size, want)
+			}
+		}
+		if _, ok := e.srv.Rules.Rule("big-script"); ok || e.rulesHas("big.sh") {
+			t.Errorf("%d bytes: something was written", c.size)
+		}
+	}
+	// a form that breaks off is no empty form
+	req := httptest.NewRequest("POST", "/admin/rules/save", strings.NewReader("--x\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\ncut"))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: e.toks["dora"]})
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "the form could not be read") {
+		t.Errorf("a form that breaks off: %d %.200s", rec.Code, rec.Body)
+	}
+}
+
 // The editor of a rule that somebody saved meanwhile does not put the older
 // rule back: the save is refused once, with what was typed still there, and the
 // next one is on top of the rule as it is. Turning the rule off or on is no
@@ -379,6 +436,39 @@ func TestAdminRuleBench(t *testing.T) {
 	}
 	if rec := e.bench(t, "nope", fdir, false); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown rule %d", rec.Code)
+	}
+}
+
+// The bench counts as a Check does: the same wording again in one place is one
+// result, and the row that counts the rest stands for its number. A rule that
+// could not run is still a row and no 0.
+func TestAdminRuleBenchCountsAsACheck(t *testing.T) {
+	e := setupSerial(t)
+	e.rules(t, "- id: no-foo\n  target: section:Impact\n  regex_forbid: foo\n- id: no-w\n  target: section:Impact\n  regex_forbid: 'w\\d\\d'\n- id: broken\n  script: broken.sh\n",
+		map[string]string{"broken.sh": "exit 3\n"})
+	text := "foo and foo and foo"
+	for i := range 25 {
+		text += fmt.Sprintf(" w%02d", i+10)
+	}
+	e.checkImpact(t, text)
+	st, err := e.srv.Store.CheckStatus("acme", fdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := map[string]int{}
+	for _, x := range st.Steps {
+		steps[x.Rule] = x.Hits
+	}
+	if steps["no-foo"] != 1 || steps["no-w"] != 25 || steps["broken"] != 0 {
+		t.Fatalf("the check's hits: %v", steps)
+	}
+	for rule, want := range map[string]struct{ hits, rows int }{"no-foo": {1, 1}, "no-w": {25, 21}, "broken": {1, 1}} {
+		if b := e.bench(t, rule, fdir, false).Body.String(); !strings.Contains(b, fmt.Sprintf(`<span class="badge">%d</span>`, want.hits)) || strings.Count(b, `<span class="tag lvl-`) != want.rows {
+			t.Errorf("%s on the finding, want %d hits in %d rows:\n%.600s", rule, want.hits, want.rows, b)
+		}
+		if b := e.bench(t, rule, fdir, true).Body.String(); !strings.Contains(b, plural(want.hits, "hit")+" in 1 of ") {
+			t.Errorf("%s on the engagement, want %d hits: %s", rule, want.hits, between(b, `<span class="benchsum`, "</span>"))
+		}
 	}
 }
 

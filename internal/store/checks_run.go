@@ -297,8 +297,7 @@ func (c *carried) violations() []rules.Violation {
 
 // stepOutcome is how a rule ended, from what it reported.
 func stepOutcome(run int64, r rules.Rule, vs []rules.Violation) db.CheckStep {
-	x := db.CheckStep{RunID: run, Rule: r.ID, State: db.StepPass, Finished: db.StepStamp(time.Now())}
-	rows := map[string]bool{} // one hit per result row (finishCheck)
+	x := db.CheckStep{RunID: run, Rule: r.ID, State: db.StepPass, Finished: db.StepStamp(time.Now()), Hits: Hits(vs)}
 	for _, v := range vs {
 		switch {
 		case v.Fail != "":
@@ -307,21 +306,29 @@ func stepOutcome(run int64, r rules.Rule, vs []rules.Violation) db.CheckStep {
 			if x.State != db.StepFailed {
 				x.State, x.Message = db.StepFailed, v.Message
 			}
-		default:
-			if k := v.Level + "\x00" + ResultOf(v).QuoteHash; !rows[k] {
-				rows[k] = true
-				x.Hits++
-				// the row that counts the results not shown stands for them
-				if n, ok := rules.More(v); ok {
-					x.Hits += n - 1
-				}
-			}
 		}
 	}
 	if x.State == db.StepPass && x.Hits > 0 {
 		x.State = db.StepHits
 	}
 	return x
+}
+
+// Hits is how many results of one rule vs are: one per result row
+// (finishCheck), and the row that counts the results not shown stands for
+// them. What a rule that could not run says is none.
+func Hits(vs []rules.Violation) int {
+	n, rows := 0, map[string]bool{}
+	for _, v := range vs {
+		if k := v.Level + "\x00" + ResultOf(v).QuoteHash; v.Fail == "" && !notice(v) && !rows[k] {
+			rows[k] = true
+			n++
+			if m, ok := rules.More(v); ok {
+				n += m - 1
+			}
+		}
+	}
+	return n
 }
 
 // CheckRunning reports whether this server is running a check of the
