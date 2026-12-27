@@ -195,9 +195,10 @@ func (e Exporter) ownFile() string {
 
 // SaveExporter writes ex as u, a director, in place of prev or as a new
 // exporter (nil), and own, when it is not nil, as the script or the template ex
-// names: over the file prev named, but over no other exporter's. A file that prev named and no exporter names any more goes in the same
-// commit. Where a service sends the keys and the findings is an admin's
-// (NeedsAdmin). A *Refused says why ex cannot be saved.
+// names: over the file prev named, but over no other exporter's. A file that prev
+// named and no exporter names any more goes in the same commit. Where a service
+// sends the keys and the findings is an admin's (NeedsAdmin). A *Refused says why
+// ex cannot be saved.
 func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u config.User) error {
 	name := ex.ownFile()
 	switch {
