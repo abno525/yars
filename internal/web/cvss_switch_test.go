@@ -160,6 +160,74 @@ func TestSwitchBackKeepsWork(t *testing.T) {
 	}
 }
 
+// User Interaction has values the other version has no word for, and None in
+// both. Where the stored vector fills None in at a look at the other version,
+// that is not the user's pick: the way back has theirs, with its reason. A
+// value they pick there goes before it.
+func TestSwitchBackKeepsUserInteraction(t *testing.T) {
+	const (
+		vec31 = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"
+		vec40 = "CVSS:4.0/AV:N/AC:H/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"
+		words = "A victim has to open the link."
+	)
+	for _, c := range []struct {
+		team, other string // the version it is picked in, and the stored vector's
+		stored, all string // all: the vector picked, with the UI of stored
+		picks       []string
+		rest        []string
+	}{
+		{"4.0", "3.1", vec31, vec40, []string{"A", "P"}, []string{"AT", "N", "SC", "N", "SI", "N", "SA", "N"}},
+		{"3.1", "4.0", vec40, vec31, []string{"R"}, []string{"S", "U"}},
+	} {
+		for _, ui := range c.picks {
+			e := setup(t)
+			teamIn(e, c.other)
+			if err := e.srv.Store.UpdateCVSS("acme", fdir, c.stored, nil, "", e.authorOf(wAlice)); err != nil {
+				t.Fatal(err)
+			}
+			teamIn(e, c.team)
+			want := strings.Replace(c.all, "UI:N", "UI:"+ui, 1)
+			what := func(s string) string { return "UI:" + ui + ", " + s }
+
+			b := e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "to", c.team))
+			b = e.calc(t, with(editorForm(b), append(c.rest, "UI", ui)...))
+			picked := with(editorForm(b), "reason_UI", words)
+			look := e.calc(t, with(picked, "to", c.other))
+			wantVersion(t, what("a look"), look, c.other, c.stored)
+			// a pick beside it draws the look again
+			look = e.calc(t, with(editorForm(look), "AV", "A"))
+			look = e.calc(t, with(editorForm(look), "AV", "N"))
+
+			// twice, as a comparison goes
+			b = e.calc(t, with(editorForm(look), "to", c.team))
+			wantVersion(t, what("back"), b, c.team, want)
+			b = e.calc(t, with(editorForm(e.calc(t, with(editorForm(b), "to", c.other))), "to", c.team))
+			wantVersion(t, what("back again"), b, c.team, want)
+			if got := editorForm(b).Get("reason_UI"); got != words {
+				t.Errorf("%s: the reason %q", what("back again"), got)
+			}
+			e.saved(t, what("saved"), editorForm(b), "set CVSS "+scoreOf(t, want))
+			if m := e.meta(t); !strings.Contains(m, "\ncvss: "+want+"\n") || !strings.Contains(m, "UI: "+words) || strings.Contains(m, "kept") {
+				t.Errorf("%s:\n%s", what("saved"), m)
+			}
+		}
+	}
+
+	// Required in 3.1 has no word in 4.0, None has: picked there it stays
+	e := setup(t)
+	teamIn(e, "3.1")
+	if err := e.srv.Store.UpdateCVSS("acme", fdir, strings.Replace(vec31, "UI:N", "UI:R", 1), nil, "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
+	teamIn(e, "4.0")
+	b := e.calc(t, with(e.opened(t, "alice", "/cvss/edit"), "to", "4.0"))
+	b = e.calc(t, with(editorForm(b), "AT", "N", "UI", "A", "SC", "N", "SI", "N", "SA", "N"))
+	b = e.calc(t, with(editorForm(b), "to", "3.1"))
+	wantVersion(t, "stored Required, a look", b, "3.1", strings.Replace(vec31, "UI:N", "UI:R", 1))
+	b = e.calc(t, with(editorForm(e.calc(t, with(editorForm(b), "UI", "N"))), "to", "4.0"))
+	wantVersion(t, "None picked on the way", b, "4.0", vec40)
+}
+
 // The severity picked over the rating comes back with the version it was
 // picked in. The stored one, untouched, does not count as picked.
 func TestSwitchBackKeepsSeverity(t *testing.T) {

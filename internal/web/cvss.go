@@ -433,6 +433,11 @@ func keptFields(form url.Values) map[string]string {
 	return kept
 }
 
+// filledField prefixes, among the kept fields, the value the switch itself put
+// in the place of a pick that means nothing in the version drawn: it is no
+// pick of the user's (carryTo).
+const filledField = "filled_"
+
 // leftFields are the fields of form, whose metrics are at sel, that its
 // editor drawn in another version (at out) has no place for: a pick that
 // means nothing there, the reason of a metric it does not have, and a severity
@@ -448,6 +453,9 @@ func leftFields(m finding.Meta, form url.Values, sel, out cvss.Vector) map[strin
 	for _, mt := range sel.Metrics() {
 		if val := sel[mt.Key]; val != "" && val != back[mt.Key] {
 			left[mt.Key] = val
+			if put := out[cvss.Twin(mt.Key, out.Version())]; put != "" {
+				left[filledField+mt.Key] = put
+			}
 		}
 		if cvss.Twin(mt.Key, out.Version()) == "" {
 			keep("reason_" + mt.Key)
@@ -489,11 +497,14 @@ func severityBack(form url.Values, kept map[string]string, rating string) url.Va
 
 // carryTo is sel in version to: what means the same there (cvss.Carry), then
 // for each metric still missing the value left there (kept), else the one of
-// the stored vector, when that is of to.
+// the stored vector, when that is of to. The value left there also goes before
+// one that only the switch put into sel (filledField).
 func carryTo(sel cvss.Vector, to string, kept map[string]string, stored string) cvss.Vector {
 	out := cvss.Carry(sel, to)
 	for _, mt := range out.Metrics() {
-		if val := kept[mt.Key]; out[mt.Key] == "" && cvss.Valid(to, mt.Key, val) {
+		put := kept[filledField+mt.Key]
+		filled := put != "" && put == sel[cvss.Twin(mt.Key, sel.Version())]
+		if val := kept[mt.Key]; (out[mt.Key] == "" || filled) && cvss.Valid(to, mt.Key, val) {
 			out[mt.Key] = val
 		}
 	}
