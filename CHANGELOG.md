@@ -4,8 +4,27 @@ What changed for people who run or use YARS. Newest first.
 
 ## 1.3.1 (unreleased)
 
+### Upgrade notes
+
+- `yars serve` and `yars migrate` take flags only: a stray word on the command line, such as `true` after `--https`, now stops them with `is not a flag`. Before, everything behind such a word was left out without a message. Look at the `ExecStart` line of your service.
+- A command of a newer `yars` stops when an older server runs on the data folder and the database would have to be brought up to date. Restart the server with the new release first, or run the command with the server's own `yars` ([docs/deploy.md](docs/deploy.md#upgrade)).
+- `yars token revoke` exits 1 for a number that is no token of the account, and for a number below 1. It prints what it revoked. `yars token list` takes no name.
+
+### Changed
+
+- `yars backup`, `yars token` and the account commands stop when `.yars/yars.db` is missing, with the message of `yars check`. Before, they made an empty database. `yars serve`, `yars init` and `yars migrate` go on as before.
+- `yars token add --days` takes at most 36500. A much larger number made a token that had already expired.
+- `yars check` names an entry of `appendices` in `config.yaml` that is no report section, one that is there twice, and a list of all the sections. The server starts with such a file as before.
+- A start of the server that waits for another `yars` command to bring the database up to date says so after five seconds.
+
 ### Fixed
 
+- A backup restores whatever the attachments, scripts, evidence and engagements in it are called. If `yars restore` refused a backup of an earlier version because of a git folder outside `.git`, try it again with this version.
+- `yars backup` says why when a backup would not restore. Before, it always spoke of the server that is writing. **Download backup** in Admin › System looks at the names in the ZIP too: when a restore would refuse one, there is no download and the panel says which ([docs/deploy.md](docs/deploy.md#backup)).
+- Of two restores into the same new folder one now fails before it unpacks and leaves the other alone. Before, both wrote into the folder, and the one that failed could delete files of the other.
+- `yars token revoke --id 0` revoked every token of the account.
+- `yars status` says that a server runs when its status socket is missing. Before, it said that no server is running.
+- `yars seed` looks at its numbers before it makes the folder.
 - Over MCP, `transition` now says that it can send text outside YARS (`openWorldHint`): while Require Check is off, Approve and Complete run the AI rules, which send the finding to the AI provider. An assistant's program may ask you before such a call ([docs/mcp.md](docs/mcp.md)).
 
 ## 1.3.0 (2026-12-26)
