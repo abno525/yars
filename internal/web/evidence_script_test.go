@@ -17,7 +17,7 @@ import (
 func TestUploadScriptProgress(t *testing.T) {
 	js := script(t, "upload.js")
 	wantAll(t, "upload.js", js, "var YARS_PICTURE_MAX = 10 * 1024 * 1024;")
-	post := jsFunc(t, js, "function yarsPost(url, fd, progress)", "\n}\n")
+	post := jsFunc(t, js, "function yarsPost(url, fd, progress, headers)", "\n}\n")
 	wantAll(t, "yarsPost", post,
 		"new XMLHttpRequest()", "x.open('POST', url);",
 		"x.setRequestHeader('HX-Request', 'true');", // or an expired session answers with the login page
@@ -34,7 +34,7 @@ func TestUploadScriptProgress(t *testing.T) {
 		t.Errorf("yarsPost does not end the progress before it answers:\n%s", post)
 	}
 	up := jsFunc(t, js, "function yarsUpload(", "\n}\n")
-	wantAll(t, "yarsUpload", up, "return yarsPost(url, fd, yarsPercent(host, blob.size, save)).then(function (r) {", "yarsToast('Connection lost', true)")
+	wantAll(t, "yarsUpload", up, "return yarsPost(url, fd, yarsPercent(host, blob.size, save), yarsOpened(host)).then(function (r) {", "yarsToast('Connection lost', true)")
 	if strings.Contains(up, "fetch(") {
 		t.Errorf("yarsUpload sends with fetch:\n%s", up)
 	}
@@ -56,7 +56,7 @@ func TestUploadScriptAsksForTheReason(t *testing.T) {
 		`return fetch(url.replace(/\/[^\/]+\/redact(\?.*)?$/, ''), {credentials: 'same-origin', headers: {'HX-Request': 'true'}}).then(function (r) {`,
 		// a refusal of the gates only: not a proxy's 502 while the server is down
 		"if (r.status >= 400 && r.status < 500) return r;", "throw new Error('no answer');")
-	wantAll(t, "yarsPost", jsFunc(t, js, "function yarsPost(url, fd, progress)", "\n}\n"),
+	wantAll(t, "yarsPost", jsFunc(t, js, "function yarsPost(url, fd, progress, headers)", "\n}\n"),
 		"x.onerror = function () { end(); yarsWhy(url).then(resolve, reject); };")
 }
 
@@ -200,7 +200,7 @@ func TestUploadScriptStops(t *testing.T) {
 	if q, a := strings.Index(stop, "yarsFileQ = [];"), strings.Index(stop, "yarsPosts.slice().forEach(function (x) { x.abort(); });"); q < 0 || a < q {
 		t.Errorf("yarsFilesStop:\n%s", stop)
 	}
-	post := jsFunc(t, js, "function yarsPost(url, fd, progress)", "\n}\n")
+	post := jsFunc(t, js, "function yarsPost(url, fd, progress, headers)", "\n}\n")
 	wantAll(t, "yarsPost", post, "yarsPosts = yarsPosts.filter(function (o) { return o !== x; });",
 		"x.onabort = function () { end(); reject(yarsStopped); };", "yarsPosts.push(x);\n    x.send(fd);")
 	wantAll(t, "yarsUpload", jsFunc(t, js, "function yarsUpload(", "\n}\n"),
