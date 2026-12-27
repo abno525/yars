@@ -70,8 +70,9 @@ type Repo struct {
 // http-backend).
 var Timeout = 2 * time.Minute
 
-// waitDelay is how long a timed-out git's output is still read: a process it
-// started (a hook) may hold the pipes open after git is killed.
+// waitDelay is how long a timed-out git has to end by itself before it is
+// killed, and how long its output is still read: a process it started (a hook)
+// may hold the pipes open after git has ended.
 const waitDelay = time.Second
 
 // FsckTimeout bounds Fsck, which reads every object of the repository.
@@ -101,23 +102,29 @@ func within(timeout time.Duration, env []string, stdin io.Reader, argv, named []
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", argv...)
-	cmd.WaitDelay = waitDelay
+	cmd.Cancel, cmd.WaitDelay = ended(cmd), waitDelay
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdin = stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	spawned.Add(1)
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("git %s: timed out after %s", shown(named), timeout)
-		}
+	err := cmd.Run()
+	if err == nil {
+		return stdout.Bytes(), nil
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("git %s: timed out after %s", shown(named), timeout)
+	} else {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" { // some commands say what is wrong on stdout (fsck)
 			msg, _, _ = strings.Cut(strings.TrimSpace(stdout.String()), "\n")
 		}
-		return nil, fmt.Errorf("git %s: %w: %s", shown(named), err, msg)
+		err = fmt.Errorf("git %s: %w: %s", shown(named), err, msg)
 	}
-	return stdout.Bytes(), nil
+	if killed(cmd) {
+		err = killedError{err}
+	}
+	return nil, err
 }
 
 // shown is a command line as an error names it: without -m and the commit
@@ -191,12 +198,12 @@ func (r *Repo) Commit(paths []string, msg string, a Author) error {
 		named = append(named, p)
 	}
 	if len(named) > 0 {
-		if _, err := r.run(nil, append([]string{"add", "-A", "-f", "--"}, named...)...); err != nil {
+		if _, err := r.write(nil, append([]string{"add", "-A", "-f", "--"}, named...)...); err != nil {
 			return err
 		}
 	}
 	if len(dirs) > 0 {
-		if _, err := r.run(nil, append([]string{"add", "-A", "--"}, dirs...)...); err != nil {
+		if _, err := r.write(nil, append([]string{"add", "-A", "--"}, dirs...)...); err != nil {
 			return err
 		}
 	}
@@ -206,7 +213,7 @@ func (r *Repo) Commit(paths []string, msg string, a Author) error {
 		// a paragraph of its own after the message: git's trailer block
 		args = append(args, "-m", ViaTrailer(a.Token))
 	}
-	_, err := r.run(a.env(), append(append(args, "--"), paths...)...)
+	_, err := r.write(a.env(), append(append(args, "--"), paths...)...)
 	return err
 }
 
@@ -375,11 +382,11 @@ func (r *Repo) Tracked(path string) bool {
 
 // Untrack removes path from the index (keeping the file) and commits.
 func (r *Repo) Untrack(path, msg string, a Author) error {
-	if _, err := r.run(nil, "rm", "-q", "--cached", "--", path); err != nil {
+	if _, err := r.write(nil, "rm", "-q", "--cached", "--", path); err != nil {
 		return err
 	}
 	// commit just the staged removal (a pathspec would re-read the file from disk)
-	_, err := r.run(a.env(), "commit", "-q", "-m", msg)
+	_, err := r.write(a.env(), "commit", "-q", "-m", msg)
 	return err
 }
 
@@ -566,7 +573,7 @@ func (r *Repo) Blobs(specs []string) ([][]byte, error) {
 
 // Unstage removes paths from the index (best effort, used after a failed commit).
 func (r *Repo) Unstage(paths []string) {
-	r.run(nil, append([]string{"reset", "-q", "--"}, paths...)...)
+	r.write(nil, append([]string{"reset", "-q", "--"}, paths...)...)
 }
 
 // Ref returns the commit a ref points to ("" when it does not exist).
@@ -582,7 +589,8 @@ func (r *Repo) Ref(ref string) string {
 // from it (tracked files only), e.g. after a save that was cut off before its
 // commit. It reports whether anything was reset.
 func (r *Repo) RestoreHead() (bool, error) {
-	out, err := r.run(nil, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all")
+	// status writes the index too, when only the times of files changed
+	out, err := r.write(nil, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all")
 	if err != nil || strings.TrimSpace(out) == "" {
 		return false, err
 	}
@@ -591,7 +599,7 @@ func (r *Repo) RestoreHead() (bool, error) {
 	if h, err := r.Head(); err != nil || h == "" {
 		return false, err
 	}
-	if _, err := r.run(nil, "reset", "-q", "--hard", "HEAD"); err != nil {
+	if _, err := r.write(nil, "reset", "-q", "--hard", "HEAD"); err != nil {
 		return false, err
 	}
 	return true, nil
