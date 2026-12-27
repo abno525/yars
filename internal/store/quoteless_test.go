@@ -49,7 +49,7 @@ const (
 func TestResultsWithoutAQuoteAreKeptApart(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, "- id: scr\n  script: x.sh\n")
-	scriptFinds(t, dir,"["+noProof+","+noVersion+"]")
+	scriptFinds(t, dir, "["+noProof+","+noVersion+"]")
 	st := checked(t, s, fd)
 	if len(st.Results) != 2 || st.Steps[0].Hits != 2 || st.Results[0].Thread == st.Results[1].Thread {
 		t.Fatalf("results %+v, steps %+v", st.Results, st.Steps)
@@ -76,7 +76,7 @@ func TestResultsWithoutAQuoteAreKeptApart(t *testing.T) {
 		t.Fatalf("open after one is dismissed: %q", got)
 	}
 	// a later run that says something else about the finding
-	scriptFinds(t, dir,`[{"message":"Client name in the text"},`+noProof+`]`)
+	scriptFinds(t, dir, `[{"message":"Client name in the text"},`+noProof+`]`)
 	st = checked(t, s, fd)
 	if got := openMessages(t, s, fd); !slices.Equal(got, []string{"Client name in the text"}) {
 		t.Fatalf("open after another run: %q", got)
@@ -95,12 +95,12 @@ func TestResultsWithoutAQuoteAreKeptApart(t *testing.T) {
 	}
 	// alone in its place it needs no message, and one that a run no longer
 	// finds is restored by it
-	scriptFinds(t, dir,"["+noProof+"]")
+	scriptFinds(t, dir, "["+noProof+"]")
 	checked(t, s, fd)
 	if err := s.DismissNamed(eng, fd, either, "fine", uBob); err != nil {
 		t.Fatal(err)
 	}
-	scriptFinds(t, dir,"["+noVersion+"]")
+	scriptFinds(t, dir, "["+noVersion+"]")
 	checked(t, s, fd)
 	if err := s.RestoreNamed(eng, fd, proof, uBob); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestDismissalOutlivesAnEditedMessage(t *testing.T) {
 func TestDismissalOfAnOlderVersionIsSettled(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, "- id: scr\n  script: x.sh\n")
-	scriptFinds(t, dir,"["+noProof+","+noVersion+"]")
+	scriptFinds(t, dir, "["+noProof+","+noVersion+"]")
 	if err := s.DB().TxFor(eng, func(tx *db.Tx) error {
 		return tx.Dismiss(db.Dismissal{Eng: eng, Fid: "F-001", Rule: "scr", QuoteHash: ViolationHash("finding", ""), Level: "error", By: "bob", Reason: "old", Covers: 1})
 	}); err != nil {
@@ -169,10 +169,10 @@ func TestDismissalOfAnOlderVersionIsSettled(t *testing.T) {
 func TestThreadOfAnOlderVersionIsOneResults(t *testing.T) {
 	s, dir, fd := ready(t)
 	withRules(t, s, dir, "- id: scr\n  script: x.sh\n")
-	scriptFinds(t, dir,"["+noProof+"]")
+	scriptFinds(t, dir, "["+noProof+"]")
 	old := checked(t, s, fd).Results[0].Thread
 	// the run after it said something else, in the same thread
-	scriptFinds(t, dir,"["+noVersion+"]")
+	scriptFinds(t, dir, "["+noVersion+"]")
 	id := checked(t, s, fd).Run.ID
 	if _, err := s.DB().Exec("UPDATE check_results SET thread = ? WHERE run_id = ?", old, id); err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestThreadOfAnOlderVersionIsOneResults(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	scriptFinds(t, dir,"["+noProof+","+noVersion+"]")
+	scriptFinds(t, dir, "["+noProof+","+noVersion+"]")
 	threads := map[string]string{} // message: thread
 	for range 2 {
 		for _, r := range checked(t, s, fd).Results {

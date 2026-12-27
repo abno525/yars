@@ -53,7 +53,7 @@ var findingActs = []tool{
 	{name: "dismiss_check", action: "checks", also: "edit", desc: dismissWhat + " A warning is dismissed by who may edit the finding, an error by a reviewer, a director or a lead, and not on their own finding." + dismissPlace,
 		required: []param{pEng, pFinding, pRule, {"reason", "why the result does not count; it is posted in the result's chat thread"}},
 		optional: []param{pTarget, pQuote, pMessage},
-		simple:  &toolText{desc: dismissWhat + " A warning and an error are dismissed by who may edit the finding." + dismissPlace},
+		simple:   &toolText{desc: dismissWhat + " A warning and an error are dismissed by who may edit the finding." + dismissPlace},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
 			if err != nil {
