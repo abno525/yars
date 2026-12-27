@@ -424,8 +424,9 @@ func (s *Server) templateSectionSave(w http.ResponseWriter, r *http.Request) {
 
 // previewPlain renders Markdown for editors outside an engagement.
 func (s *Server) previewPlain(w http.ResponseWriter, r *http.Request) {
+	h, _ := s.previewMD(r.FormValue("body"))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write([]byte(s.renderMD(r.FormValue("body"))))
+	w.Write([]byte(h))
 }
 
 // stripOf lists what Save as template can leave out of ref, picked as on.

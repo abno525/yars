@@ -253,6 +253,7 @@ Some refusals and their messages:
 | `not_allowed` | `not allowed: unknown finding to duplicate` | `transition` withdraw with a `duplicate_of` the engagement does not have. The finding itself and a withdrawn one are refused too |
 | `invalid` | `missing argument "base": call read_finding and pass its hash as base, …` | `transition` clear, sign_off, approve or complete without `base`. A refusal of the role, the status or the archive comes first |
 | `invalid` | `unknown section "Summary"; valid sections: …` | `update_section` with a section the finding doesn't have, `create_finding` with one that neither the configuration nor the template has |
+| `invalid` | `invalid section body: a section can have at most 128 KB of text` | `update_section` or `update_report_section` with a longer `body`. `create_finding` names the section too |
 | `invalid` | `you have no sign-off of another version of this finding` | `diff_finding` with `since`: you never signed it off, you are no longer a reviewer of it, or its text is the one you signed |
 | `invalid` | `use the transition tool to change the status` | `set_field status` |
 | `not_allowed` | `nothing to revert: the finding is draft` | `transition revert` on a finding that is not complete or reported |

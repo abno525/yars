@@ -469,6 +469,27 @@ func TestMCPArgumentTypes(t *testing.T) {
 	}
 }
 
+// A section over finding.MaxBody is refused as on the website, of a finding,
+// a new one and the report, and nothing is written.
+func TestMCPLongSection(t *testing.T) {
+	f := newFx(t)
+	head := f.lastCommit()
+	long := strings.Repeat("x", finding.MaxBody+1)
+	for tool, args := range map[string]map[string]any{
+		"update_section":        {"engagement": "acme", "finding": "F-001", "section": "Impact", "body": long},
+		"create_finding":        {"engagement": "acme", "title": "Open bucket", "sections": `{"Impact": "` + long + `"}`},
+		"update_report_section": {"engagement": "acme", "section": "Scope", "body": long},
+	} {
+		text, isErr := f.call(alice, tool, args)
+		if m := object(t, tool, text); !isErr || m["code"] != "invalid" || !strings.Contains(message(t, text), "a section can have at most 128 KB of text") {
+			t.Errorf("%s: %.300s", tool, text)
+		}
+	}
+	if got := f.lastCommit(); got != head {
+		t.Errorf("a refused call committed: %s", got)
+	}
+}
+
 // Bidi controls are dropped from a title on save: "Upload <RLO>gnp.exe"
 // would read "Upload exe.png".
 func TestMCPTitleBidiStripped(t *testing.T) {
