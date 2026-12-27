@@ -69,7 +69,7 @@ const AILimitSkipped = "AI rules skipped: the AI spend limit is reached"
 
 // ProviderOff, saved on the admin page, turns AI rules off whatever
 // config.yaml says.
-const ProviderOff = "off"
+const ProviderOff = config.AIOff
 
 // AIOver lays the settings saved on the admin page over config.yaml's, field by
 // field: an empty one leaves config.yaml's. ProviderOff stays as it is.
@@ -113,10 +113,12 @@ func EnvKeyApplies(conf, eff config.AIConfig) bool {
 
 // ruleTokens is the reply limit of a rule check (Anthropic needs one;
 // OpenAI-compatible providers get none, as some models refuse max_tokens).
-// A check that lists many violations needs room: a cut reply is a failed
-// check. A failed check holds nothing (AI rules fail open): the finding
-// shows it and offers Retry.
-const ruleTokens = 4096
+// What the model thinks before it answers counts in it too, and a check that
+// lists many violations needs room: a cut reply is a failed check. A failed
+// check holds nothing (AI rules fail open): the finding shows it and offers
+// Retry. Every model on sale writes twice as much; a slow one runs into
+// AITimeout first. Only what is written is paid for.
+const ruleTokens = 16000
 
 // aiRetries is how often a call the provider answered with a status of
 // retryStatus is made again; maxRetryAfter caps the wait a provider asks
@@ -332,11 +334,15 @@ func (rn *Runner) Ping(ctx context.Context) (time.Duration, error) {
 // and messages as Rule.v cuts them), so a long one is not kept whole. More
 // is how many violations that leaves out.
 func (res aiResult) shown() aiResult {
-	// a quote given again is the row of the first (cutRows)
+	// a quote given again is the row of the first, and so is a message without
+	// one (cutRows)
 	res.More = 0
 	seen := map[string]bool{}
 	for i, x := range res.Violations {
 		q := quote(x.Quote)
+		if q == "" {
+			q = "\x00" + cutMessage(x.Message)
+		}
 		if i >= MaxPerRule && !seen[q] && res.More <= MaxCounted {
 			res.More++
 		}
@@ -648,8 +654,13 @@ func (rn *Runner) anthropic(ctx context.Context, c config.AIConfig, key, system,
 		return "", 0, 0, err
 	}
 	in, out = reply.Usage.Input, reply.Usage.Output
-	if reply.StopReason == "max_tokens" {
+	switch reply.StopReason {
+	case "max_tokens":
 		return "", in, out, fmt.Errorf("the reply was cut off at the %d-token limit", maxTokens)
+	case "model_context_window_exceeded":
+		return "", in, out, errors.New("the reply was cut off")
+	case "refusal": // also after a part of the reply, which is none
+		return "", in, out, errors.New("the model declined to answer")
 	}
 	for _, c := range reply.Content {
 		if c.Type == "text" {

@@ -72,7 +72,8 @@ func (s *Store) gating() bool {
 
 // rulesOn reports whether the linter has a rule turned on; a linter that
 // cannot list its rules counts as having one. A rules file that does not
-// load is no rule: its error, on every finding, blocks Submit instead.
+// load is no rule: no check run would end its error, which is open on every
+// finding (openChecks).
 func (s *Store) rulesOn() bool {
 	l, ok := s.Linter.(interface{ Rules() *rules.Set })
 	if !ok {

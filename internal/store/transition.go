@@ -244,7 +244,7 @@ func deniedBy(act workflow.Action, held []hold) *workflow.Denied {
 	results := map[[3]string]bool{}
 	for _, h := range held {
 		if h.of != nil {
-			results[[3]string{h.of.Rule, h.of.Target, h.of.Quote}] = true
+			results[[3]string{h.of.Rule, h.of.Target, ResultOf(*h.of).QuoteHash}] = true
 			// a rule file that does not load stands in place of a rule
 			if !slices.Contains(by, h.of.Rule) {
 				by = append(by, h.of.Rule)

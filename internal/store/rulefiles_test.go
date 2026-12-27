@@ -20,16 +20,16 @@ func TestRuleFiles(t *testing.T) {
 	loaded := func() *rules.Set { return rules.Load(rules.DirFor(dir)) }
 
 	run := rules.Rule{ID: "run", Level: "error", Script: "run.sh"}
-	if err := s.SaveRule("", run, []byte("#!/bin/sh\n"), admin); err != nil {
+	if err := s.SaveRule("", "", run, []byte("#!/bin/sh\n"), admin); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveRule("", rule("todo"), nil, admin); err != nil {
+	if err := s.SaveRule("", "", rule("todo"), nil, admin); err != nil {
 		t.Fatal(err)
 	}
 	head := last(t, dir, "%H")
 	_, _, add := s.AddRules("add", "more.yaml", []rules.Rule{rule("more")}, director)
 	for name, err := range map[string]error{
-		"a new rule":     s.SaveRule("", rule("mine"), nil, director),
+		"a new rule":     s.SaveRule("", "", rule("mine"), nil, director),
 		"a switch":       s.SwitchRule("todo", false, director),
 		"a deletion":     s.DeleteRule("todo", director),
 		"a pack":         add,
@@ -40,7 +40,7 @@ func TestRuleFiles(t *testing.T) {
 		}
 	}
 	var re *RuleError
-	if err := s.SaveRule("", rule("todo"), nil, admin); !errors.As(err, &re) || re.Field != "id" {
+	if err := s.SaveRule("", "", rule("todo"), nil, admin); !errors.As(err, &re) || re.Field != "id" {
 		t.Errorf("an ID twice: %v", err)
 	}
 	if now := last(t, dir, "%H"); now != head {
@@ -53,7 +53,7 @@ func TestRuleFiles(t *testing.T) {
 	if r, ok := loaded().Find("todo"); !ok || r.On() {
 		t.Errorf("switched off: %+v %v", r, ok)
 	}
-	if err := s.SaveRule("todo", rule("todo-left"), nil, admin); err != nil {
+	if err := s.SaveRule("todo", "", rule("todo-left"), nil, admin); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := loaded().Find("todo"); ok {

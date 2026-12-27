@@ -97,6 +97,52 @@ func TestLoadReportsBadRules(t *testing.T) {
 	}
 }
 
+// A rule file is one list. Rules after a second --- are not read, so the file
+// is a problem, and an edit does not write it back without them.
+func TestSecondDocumentIsAProblem(t *testing.T) {
+	const one, two = "- id: a\n  target: section:Impact\n  regex_forbid: x\n", "- id: b\n  regex_forbid: y\n"
+	for _, body := range []string{one + "---\n" + two, "---\n---\n" + two, one + "---\n" + one + "---\n" + two} {
+		s := Load(writeRules(t, map[string]string{"r.yaml": body}))
+		if len(s.Rules) != 0 || len(s.Problems) != 1 || s.Problems[0].Rule != "rules/r.yaml" ||
+			s.Problems[0].Message != "rule invalid (r.yaml): more than one YAML document (---)" {
+			t.Errorf("%q: %d rules, problems %+v", body, len(s.Rules), s.Problems)
+		}
+		if b, err := SetRule([]byte(body), "", &Rule{ID: "c", RegexForbid: "z"}); err == nil {
+			t.Errorf("%q: a rule added: %q", body, b)
+		}
+		if b, _, err := Retarget([]byte(body), map[string]string{"section:Impact": "section:Risk"}); err == nil {
+			t.Errorf("%q: a target changed: %q", body, b)
+		}
+	}
+	// marks around the one list are no second one
+	for _, body := range []string{"# Our rules\n---\n" + one, one + "---\n", one + "...\n", "", "# nothing yet\n"} {
+		if s := Load(writeRules(t, map[string]string{"r.yaml": body})); len(s.Problems) != 0 || len(s.Rules) != strings.Count(body, "- id:") {
+			t.Errorf("%q: %d rules, problems %+v", body, len(s.Rules), s.Problems)
+		}
+	}
+}
+
+// The rules folder is read as a folder: what stands in its path is no
+// pattern.
+func TestLoadBelowABracketedFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "yars [client]", "rules")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"b.yml": "- id: b\n  regex_forbid: y\n", "a.yaml": "- id: a\n  regex_forbid: x\n", "a.yaml.bak": "[", "help.md": "["} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := Load(dir)
+	if len(s.Rules) != 2 || len(s.Problems) != 0 || s.Rules[0].ID != "a" || s.Rules[1].File != "b.yml" {
+		t.Errorf("rules %+v, problems %+v", s.Rules, s.Problems)
+	}
+	if s := Load(filepath.Join(dir, "none")); len(s.Rules) != 0 || len(s.Problems) != 0 {
+		t.Errorf("no folder: %+v", s)
+	}
+}
+
 func TestTyposAreProblems(t *testing.T) {
 	s := Load(writeRules(t, map[string]string{"t.yaml": `
 - id: typo-key

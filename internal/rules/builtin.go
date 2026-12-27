@@ -72,17 +72,21 @@ type blanked struct {
 }
 
 // inCode reports whether the match from..to lies in code alone: the blanks
-// that stand for code are no text a pattern can hit.
+// that stand for code are no text a pattern can hit, and neither are they
+// together with the backticks around them.
 func (b blanked) inCode(from, to int) bool {
 	if from == to {
 		return from < len(b.code) && b.code[from]
 	}
+	code := false
 	for i := from; i < to; i++ {
-		if !b.code[i] {
+		if b.code[i] {
+			code = true
+		} else if b.text[i] != '`' {
 			return false
 		}
 	}
-	return true
+	return code
 }
 
 // codeMemo keeps the blanked text of the sections of one run, by text.

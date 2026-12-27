@@ -53,7 +53,7 @@ func TestPerRowDismissalsMigration(t *testing.T) {
 		t.Fatalf("counts %+v", runs)
 	}
 	// the place no run stored is still covered by the old row
-	if _, ok := Lookup(ds, "todo", "section:Impact", "TODO"); !ok {
+	if _, ok := Lookup(ds, CheckResult{Rule: "todo", Quote: "TODO", QuoteHash: ViolationHash("section:Impact", "TODO")}); !ok {
 		t.Fatal("old dismissal lost")
 	}
 }
@@ -117,7 +117,7 @@ func TestLegacyDismissalsEnd(t *testing.T) {
 	if _, ok := ds[DismissKey("todo", place)]; !ok {
 		t.Fatalf("copy dropped: %+v", ds)
 	}
-	if _, ok := Lookup(ds, "todo", "section:Remediation", "TODO"); ok {
+	if _, ok := Lookup(ds, CheckResult{Rule: "todo", Quote: "TODO", QuoteHash: ViolationHash("section:Remediation", "TODO")}); ok {
 		t.Fatal("old dismissal still covers a new place")
 	}
 	if _, ok := ds[DismissKey("fast", LegacyHash("x"))]; !ok {

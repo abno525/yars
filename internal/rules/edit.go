@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"gopkg.in/yaml.v3"
@@ -64,6 +65,34 @@ func encode(v any) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// errDocuments is the error of a rule file or a pack with rules after a
+// second "---": a YAML reader takes the first document and says nothing of
+// the rest.
+var errDocuments = errors.New("more than one YAML document (---)")
+
+// unmarshal reads b, a rule file or a pack, into v. An empty document after
+// the first, as a "---" at the end makes one, loses nothing and is let be.
+func unmarshal(b []byte, v any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	if err := dec.Decode(v); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		return err
+	}
+	for {
+		var next yaml.Node
+		if err := dec.Decode(&next); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if len(next.Content) != 1 || next.Content[0].Tag != "!!null" {
+			return errDocuments
+		}
+	}
+}
+
 // SetRule edits the content b of a rule file: the rule with id is replaced
 // by r in place, r is appended when id is "" or absent, and the rule is
 // removed when r is nil. Other rules and comments are kept. A file left
@@ -71,7 +100,7 @@ func encode(v any) ([]byte, error) {
 func SetRule(b []byte, id string, r *Rule) ([]byte, error) {
 	var doc yaml.Node
 	if len(bytes.TrimSpace(b)) > 0 {
-		if err := yaml.Unmarshal(b, &doc); err != nil {
+		if err := unmarshal(b, &doc); err != nil {
 			return nil, err
 		}
 	}
@@ -131,7 +160,7 @@ func Retarget(b []byte, to map[string]string) (out []byte, n int, err error) {
 	if len(bytes.TrimSpace(b)) == 0 {
 		return b, 0, nil
 	}
-	if err := yaml.Unmarshal(b, &doc); err != nil {
+	if err := unmarshal(b, &doc); err != nil {
 		return nil, 0, err
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.SequenceNode {

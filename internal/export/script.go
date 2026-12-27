@@ -96,7 +96,7 @@ func (r *Runner) script(ctx context.Context, e Exporter, in Input) (Result, erro
 	cmd.Stdin = bytes.NewReader(input)
 	out, stderr := &program.Output{Max: maxOutput}, &program.Output{Max: 64 << 10}
 	cmd.Stdout, cmd.Stderr = out, stderr
-	if err := cmd.Run(); err != nil {
+	if err := program.Run(cmd); err != nil {
 		switch {
 		case out.Over:
 			return Result{}, errors.New("export script output too large")

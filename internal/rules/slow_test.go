@@ -64,6 +64,65 @@ func TestScriptTimeoutAndEscape(t *testing.T) {
 	}
 }
 
+// A script that prints null wrote no array: that is not a finding that passes.
+func TestScriptPrintsNull(t *testing.T) {
+	dir := t.TempDir()
+	script(t, dir, "null.sh", "cat >/dev/null\necho null\n")
+	vs, ok := NewRunner(dir, config.AIConfig{}).runScript(t.Context(), Rule{ID: "s", Level: "error", Script: "null.sh"}, filepath.Join(dir, "null.sh"), []byte("{}"))
+	if ok || len(vs) != 1 || vs[0].Message != "rule failed: invalid output (want a JSON array): null" || vs[0].Fail != InvalidOutput {
+		t.Errorf("got %v %+v", ok, vs)
+	}
+}
+
+// The targets of a rule that could not run and of the row that counts the
+// rest are not a script's to write: its result stays one, about the finding.
+func TestScriptWritesNoNotice(t *testing.T) {
+	dir := t.TempDir()
+	script(t, dir, "x.sh", `cat >/dev/null
+echo '[{"message":"a","target":"ai"},{"message":"b","target":"rules"},{"message":"c","target":"more:3"},{"message":"d","target":"cvss"}]'
+`)
+	vs := NewRunner(dir, config.AIConfig{}).Script(t.Context(), Rule{ID: "s", Level: "error", Script: "x.sh"}, doc())
+	var got []string
+	for _, v := range vs {
+		got = append(got, v.Message+" "+v.Target)
+	}
+	if strings.Join(got, ", ") != "a finding, b finding, c finding, d cvss" {
+		t.Errorf("got %v", got)
+	}
+}
+
+// Python keeps its __pycache__ beside a helper: it is no part of the rules,
+// and a rule's script is run so that it writes none.
+func TestRulesVersionIsWithoutPycache(t *testing.T) {
+	dir := writeRules(t, map[string]string{"r.yaml": "- id: a\n  regex_forbid: x\n", "hosts.py": "x = 1\n"})
+	if err := os.Mkdir(filepath.Join(dir, "lib"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine(dir, config.Default())
+	ver, stamp := e.Loaded()
+	for _, d := range []string{"__pycache__", "lib/__pycache__"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, d, "hosts.cpython-314.pyc"), []byte(d), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if now, _ := e.Loaded(); now != ver || !e.Holds(stamp) {
+		t.Errorf("a __pycache__ folder changes the rules: %s, was %s, holds %v", now, ver, e.Holds(stamp))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "lib", "hosts.py"), []byte("x = 2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := e.Loaded(); now == ver || e.Holds(stamp) {
+		t.Error("a new helper does not change the rules")
+	}
+	script(t, dir, "env.sh", "cat >/dev/null\necho \"[{\\\"message\\\":\\\"$PYTHONDONTWRITEBYTECODE\\\"}]\"\n")
+	if vs := e.Runner.(*Runner).Script(t.Context(), Rule{ID: "s", Level: "error", Script: "env.sh", Message: "not set"}, doc()); len(vs) != 1 || vs[0].Message != "1" {
+		t.Errorf("the script's environment: %+v", vs)
+	}
+}
+
 // A script's (or a model's) message is kept whole up to 4,000 characters
 // and cut after them, as a quote is at 80: one runaway answer cannot flood
 // the page (backlog, M5; Q23).
@@ -239,9 +298,31 @@ func TestAIAnthropicBaseWithV1(t *testing.T) {
 	}
 }
 
-// A rule check may answer at length: Anthropic gets 4096 tokens for it, and
-// a reply cut at the limit says so instead of failing as bad JSON (backlog,
-// M5).
+// A model that declines says so with an answer of status 200, before it wrote
+// anything or after half a reply. That is a failed check with words of its own,
+// and a fix that is refused, never an empty reply or broken JSON. A reply that
+// filled the model's context is cut off.
+func TestAIAnthropicDeclined(t *testing.T) {
+	for reply, want := range map[string]string{
+		`{"content":[],"stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":null}}`:                                 "the model declined to answer",
+		`{"content":[{"type":"text","text":"{\"violations\":[{\"quo"}],"stop_reason":"refusal"}`:                                                         "the model declined to answer",
+		`{"content":[{"type":"text","text":"{\"violations\":[],\"body\":\"y\"}"}],"stop_reason":"refusal","stop_details":null}`:                          "the model declined to answer",
+		`{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"{\"violations\":[{\"quo"}],"stop_reason":"model_context_window_exceeded"}`: "the reply was cut off",
+	} {
+		r := aiRunner(t, "anthropic", (&fakeAI{body: func(map[string]any) string { return reply }}).server(t).URL)
+		vs := r.AI(t.Context(), acr, "title", "x")
+		if len(vs) != 1 || vs[0].Message != "AI check failed: "+want || vs[0].Target != "ai" || vs[0].Level != "warning" {
+			t.Errorf("%s: %+v", reply, vs)
+		}
+		if got, err := r.Fix(t.Context(), dotV, "rule", "Impact", "x"); err == nil || err.Error() != want || got != "" {
+			t.Errorf("%s: a fix: %q %v", reply, got, err)
+		}
+	}
+}
+
+// A rule check may answer at length, and what a model thinks before it counts
+// too: Anthropic gets 16000 tokens for it. A reply cut at the limit says so
+// instead of failing as bad JSON.
 func TestAIAnthropicReplyLimit(t *testing.T) {
 	var asked float64
 	f := &fakeAI{body: func(req map[string]any) string {
@@ -250,10 +331,10 @@ func TestAIAnthropicReplyLimit(t *testing.T) {
 	}}
 	srv := f.server(t)
 	vs := aiRunner(t, "anthropic", srv.URL).AI(context.Background(), acr, "title", "x")
-	if asked != 4096 {
+	if asked != 16000 {
 		t.Errorf("max_tokens %v", asked)
 	}
-	if len(vs) != 1 || !strings.Contains(vs[0].Message, "the reply was cut off at the 4096-token limit") {
+	if len(vs) != 1 || !strings.Contains(vs[0].Message, "the reply was cut off at the 16000-token limit") {
 		t.Fatalf("got %+v", vs)
 	}
 }

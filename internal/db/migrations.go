@@ -695,6 +695,7 @@ var migrations = []migration{
 	// nobody holds one before
 	{name: "058-drop-id-reservations", sql: "DROP TABLE IF EXISTS id_reservations;"},
 	{name: "059-mcp-accounts", fn: addMCPAccount},
+	{name: "060-dismissals-by-message", fn: dismissalsByMessage},
 }
 
 // dropScanTables drops the tables of the scan imports. An issue that became a

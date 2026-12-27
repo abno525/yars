@@ -81,9 +81,10 @@ func (s *Server) wireAI() {
 	}
 }
 
-// aiStored reads the admin page's AI settings and decrypts the key.
+// aiStored reads the admin page's AI settings and decrypts the key, when it is
+// for them.
 func (s *Server) aiStored() (config.AIConfig, string) {
-	return s.Store.DB().AIStored(s.secrets)
+	return s.Store.DB().AIStored(s.conf().AI, s.secrets)
 }
 
 func (s *Server) aiPage(w http.ResponseWriter, r *http.Request, status int, errMsg string) {
@@ -141,7 +142,8 @@ func (s *Server) aiPage(w http.ResponseWriter, r *http.Request, status int, errM
 	})
 }
 
-// aiSave stores the AI settings; an empty key field keeps the stored key.
+// aiSave stores the AI settings; an empty key field keeps the stored key for
+// the provider and address it was entered for (SetAI).
 func (s *Server) aiSave(w http.ResponseWriter, r *http.Request) {
 	prov := r.FormValue("provider")
 	base := strings.TrimSpace(r.FormValue("base_url"))

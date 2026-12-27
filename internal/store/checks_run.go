@@ -286,7 +286,7 @@ func (c *carried) violations() []rules.Violation {
 	}
 	var out []rules.Violation
 	for _, r := range c.results {
-		v := rules.Violation{Rule: r.Rule, Level: r.Level, Message: r.Message, Target: r.Target, Quote: r.Quote, Count: rules.CountOf(r.Matches)}
+		v := storedViolation(r)
 		if x := c.steps[r.Rule]; x.State == db.StepFailed && r.Target == "rules" {
 			v.Fail = x.Fail
 		}
@@ -297,8 +297,7 @@ func (c *carried) violations() []rules.Violation {
 
 // stepOutcome is how a rule ended, from what it reported.
 func stepOutcome(run int64, r rules.Rule, vs []rules.Violation) db.CheckStep {
-	x := db.CheckStep{RunID: run, Rule: r.ID, State: db.StepPass, Finished: db.StepStamp(time.Now())}
-	rows := map[string]bool{} // one hit per result row (finishCheck)
+	x := db.CheckStep{RunID: run, Rule: r.ID, State: db.StepPass, Finished: db.StepStamp(time.Now()), Hits: Hits(vs)}
 	for _, v := range vs {
 		switch {
 		case v.Fail != "":
@@ -307,21 +306,29 @@ func stepOutcome(run int64, r rules.Rule, vs []rules.Violation) db.CheckStep {
 			if x.State != db.StepFailed {
 				x.State, x.Message = db.StepFailed, v.Message
 			}
-		default:
-			if k := v.Level + "\x00" + ViolationHash(v.Target, v.Quote); !rows[k] {
-				rows[k] = true
-				x.Hits++
-				// the row that counts the results not shown stands for them
-				if n, ok := rules.More(v); ok {
-					x.Hits += n - 1
-				}
-			}
 		}
 	}
 	if x.State == db.StepPass && x.Hits > 0 {
 		x.State = db.StepHits
 	}
 	return x
+}
+
+// Hits is how many results of one rule vs are: one per result row
+// (finishCheck), and the row that counts the results not shown stands for
+// them. What a rule that could not run says is none.
+func Hits(vs []rules.Violation) int {
+	n, rows := 0, map[string]bool{}
+	for _, v := range vs {
+		if k := v.Level + "\x00" + ResultOf(v).QuoteHash; v.Fail == "" && !notice(v) && !rows[k] {
+			rows[k] = true
+			n++
+			if m, ok := rules.More(v); ok {
+				n += m - 1
+			}
+		}
+	}
+	return n
 }
 
 // CheckRunning reports whether this server is running a check of the
@@ -503,7 +510,7 @@ func (s *Store) emitCheck(id int64, ref FindingRef, bulk bool) (ev Event, ok boo
 			if r.Target == "rules" || r.Target == "ai" {
 				continue
 			}
-			if _, ok := db.Covering(dis, r.Rule, r.Target, r.Quote, r.Matches); ok {
+			if _, ok := db.Covering(dis, r); ok {
 				continue
 			}
 			switch r.Level {
@@ -547,13 +554,34 @@ func knownThreads(tx *db.Tx, eng, fid string, threads map[string]*chat.Thread) (
 	if err != nil {
 		return nil, err
 	}
+	of := resultOfThread(refs)
 	out := map[string]string{}
 	for _, r := range refs {
-		if t := threads[r.Thread]; t != nil {
+		if t := threads[r.Thread]; t != nil && of[r.Thread] == db.DismissKey(r.Rule, r.QuoteHash) {
 			out[threadKey(r.Rule, r.QuoteHash, t.Root.Section)] = r.Thread
 		}
 	}
 	return out, nil
+}
+
+// threadResults is resultOfThread of the finding's threads.
+func threadResults(tx *db.Tx, eng, fid string) (map[string]string, error) {
+	refs, err := tx.CheckThreadRefs(eng, fid)
+	if err != nil {
+		return nil, err
+	}
+	return resultOfThread(refs), nil
+}
+
+// resultOfThread is the result (db.DismissKey) each thread stands for: the one
+// it was given to last. Runs of older versions gave one thread to everything a
+// rule said about a place without a quote.
+func resultOfThread(refs []db.CheckThreadRef) map[string]string {
+	of := map[string]string{}
+	for _, r := range refs {
+		of[r.Thread] = db.DismissKey(r.Rule, r.QuoteHash)
+	}
+	return of
 }
 
 // finishCheck stores the results of run id and keeps the chat in step. Only
@@ -611,23 +639,25 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 	}
 	// a dismissal made before they were per row covers the rows of its
 	// quote this run finds: each gets its own copy, and the old one ends,
-	// so the same wording put in another place later counts
+	// so the same wording put in another place later counts. One made for a
+	// place alone, when messages did not tell results without a quote apart,
+	// goes to the first of them: older versions showed no other
 	ended := map[string]db.Dismissal{}
 	for _, v := range vs {
-		if notice(v) || v.Quote == "" {
+		r := ResultOf(v)
+		lk, own := db.DismissKey(v.Rule, db.EarlierHash(r)), db.DismissKey(v.Rule, r.QuoteHash)
+		old, ok := dismissed[lk]
+		if notice(v) || lk == own || !ok {
 			continue
 		}
-		lk := db.DismissKey(v.Rule, db.LegacyHash(v.Quote))
-		old, ok := dismissed[lk]
-		if !ok {
+		if _, given := ended[lk]; given && v.Quote == "" {
 			continue
 		}
 		ended[lk] = old
-		own := db.DismissKey(v.Rule, ViolationHash(v.Target, v.Quote))
 		if _, has := dismissed[own]; has {
 			continue
 		}
-		old.QuoteHash = ViolationHash(v.Target, v.Quote)
+		old.QuoteHash = r.QuoteHash
 		if err := tx.Dismiss(old); err != nil {
 			return err
 		}
@@ -645,7 +675,7 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 		if notice(v) {
 			continue
 		}
-		own := db.DismissKey(v.Rule, ViolationHash(v.Target, v.Quote))
+		own := db.DismissKey(v.Rule, ResultOf(v).QuoteHash)
 		if d, ok := dismissed[own]; ok && d.Covers == 0 {
 			d.Covers = v.Matches()
 			if err := tx.Dismiss(d); err != nil {
@@ -661,9 +691,9 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 	}
 	found := map[string]string{} // threadKey -> thread given in this run
 	results := make([]db.CheckResult, 0, len(vs))
-	stored := map[string]bool{} // rule, place and quote: one row each
+	stored := map[string]bool{} // rule and key (ResultOf): one row each
 	for _, v := range vs {
-		r := db.CheckResult{Rule: v.Rule, Level: v.Level, Message: v.Message, Target: v.Target, Quote: v.Quote, QuoteHash: ViolationHash(v.Target, v.Quote), Matches: v.Matches()}
+		r := ResultOf(v)
 		row := db.DismissKey(r.Rule, r.QuoteHash) + "\x00" + r.Level
 		if !notice(v) && stored[row] {
 			continue
@@ -716,9 +746,8 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 	return tx.FinishRun(id, state, reason, results)
 }
 
-// dismissedRow reports whether a dismissal covers the row of v, with the
-// matches the row stands for now.
+// dismissedRow reports whether a dismissal covers the row of v as it is now.
 func dismissedRow(ds map[string]db.Dismissal, v rules.Violation) bool {
-	_, ok := db.Covering(ds, v.Rule, v.Target, v.Quote, v.Matches())
+	_, ok := db.Covering(ds, ResultOf(v))
 	return ok
 }

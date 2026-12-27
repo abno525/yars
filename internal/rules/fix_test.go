@@ -166,7 +166,7 @@ func TestFixNamesTitleAndDetails(t *testing.T) {
 	}
 }
 
-// Anthropic gets the same prompt as its system field, and 8192 tokens.
+// Anthropic gets the same prompt as its system field, and 16000 tokens.
 func TestFixAnthropic(t *testing.T) {
 	var mu sync.Mutex
 	var req map[string]any
@@ -183,7 +183,7 @@ func TestFixAnthropic(t *testing.T) {
 	mu.Lock()
 	sys, max := req["system"], req["max_tokens"]
 	mu.Unlock()
-	if sys != fixPrompt || max != float64(8192) {
+	if sys != fixPrompt || max != float64(16000) {
 		t.Fatalf("request %v %v", sys, max)
 	}
 	// the rule check keeps its own prompt and limit

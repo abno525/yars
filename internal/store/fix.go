@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -117,7 +118,7 @@ func (p fixPart) base(text string) string {
 // title or a details row).
 func fixable(r db.CheckResult, dismissed map[string]db.Dismissal) bool {
 	v := rules.Violation{Rule: r.Rule, Target: r.Target, Quote: r.Quote}
-	_, gone := db.Covering(dismissed, r.Rule, r.Target, r.Quote, r.Matches)
+	_, gone := db.Covering(dismissed, r)
 	_, part := partOf(r.Target)
 	return !notice(v) && !gone && r.Thread != "" && r.Quote != "" && part
 }
@@ -259,6 +260,10 @@ func (s *Store) runFix(own context.Context, engID, dir, fid string, list, all []
 		s.Log().Info("fix with AI finished", "eng", engID, "finding", LogID(fid), "user", u.Username,
 			"fixed", nFixed, "not_fixed", nSkipped, "ms", time.Since(start).Milliseconds())
 	}()
+	before := make(earlier, len(all))
+	for i, r := range all {
+		before[i] = storedViolation(r)
+	}
 	for _, r := range list {
 		if s.writable(engID) != nil {
 			break // archived meanwhile: nothing more is written there
@@ -266,7 +271,7 @@ func (s *Store) runFix(own context.Context, engID, dir, fid string, list, all []
 		if userCancelled(own) {
 			break // cancelled: the items not reached get no reply
 		}
-		row := s.fixItem(ctx, engID, dir, r, all, u)
+		row := s.fixItem(ctx, engID, dir, r, &before, u)
 		if !row.Fixed && userCancelled(own) {
 			break // nor does the item the cancel cut off
 		}
@@ -321,21 +326,22 @@ func (s *Store) replyAI(engID, fid, thread string, u config.User, text string) {
 
 // fixItem is fixOne with a crash turned into its outcome: one item's panic
 // does not end the job (the others are answered, the check still follows).
-func (s *Store) fixItem(ctx context.Context, engID, dir string, r db.CheckResult, all []db.CheckResult, u config.User) (row FixRow) {
+func (s *Store) fixItem(ctx context.Context, engID, dir string, r db.CheckResult, before *earlier, u config.User) (row FixRow) {
 	defer func() {
 		if p := recover(); p != nil {
 			s.Log().Error("fix with AI: one fix crashed", "eng", engID, "finding", LogID(dir), "rule", r.Rule, "err", fmt.Sprint(p))
 			row = FixRow{Rule: r.Rule, Target: r.Target, Quote: r.Quote, Outcome: "not fixed: the fix crashed"}
 		}
 	}()
-	return s.fixOne(ctx, engID, dir, r, all, u)
+	return s.fixOne(ctx, engID, dir, r, before, u)
 }
 
 // fixOne asks for a fix of r and commits it when it passes every check. The
 // AI is asked only when the quote is in exactly one paragraph of the part
 // (a section, the title or a details row) and (a fast rule) the rule still
-// finds it.
-func (s *Store) fixOne(ctx context.Context, engID, dir string, r db.CheckResult, all []db.CheckResult, u config.User) FixRow {
+// finds it. before is what the fix is judged by, and takes in what the rule
+// finds once it is kept.
+func (s *Store) fixOne(ctx context.Context, engID, dir string, r db.CheckResult, before *earlier, u config.User) FixRow {
 	row := FixRow{Rule: r.Rule, Target: r.Target, Quote: r.Quote}
 	not := func(reason string) FixRow {
 		row.Outcome = "not fixed: " + reason
@@ -417,7 +423,11 @@ func (s *Store) fixOne(ctx context.Context, engID, dir string, r db.CheckResult,
 	if body == old {
 		return not("the AI changed nothing")
 	}
-	if reason := s.acceptFix(ctx, ref, part, old, body, v, at, kind, all); reason != "" {
+	if reason := acceptFix(part, old, body, at); reason != "" {
+		return not(reason)
+	}
+	found, reason := s.judgeFix(ctx, ref, part, old, body, v, kind, *before)
+	if reason != "" {
 		return not(reason)
 	}
 	err = s.fixWrite(engID, dir, part, body, part.base(old), u)
@@ -429,6 +439,9 @@ func (s *Store) fixOne(ctx context.Context, engID, dir string, r db.CheckResult,
 		return not(d.Reason)
 	case err != nil:
 		return not(err.Error())
+	}
+	if !fastKind(kind) {
+		before.kept(v, found)
 	}
 	row.Fixed, row.Outcome = true, "fixed"
 	return row
@@ -543,17 +556,15 @@ func addsReaching(old, new string) bool {
 	return false
 }
 
-// acceptFix checks the AI's body for the problem v in part of ref (old is
-// the part's text now; at its paragraph holding the quote; kind the rule's;
-// all the run's results). A title must be a title as it came: one line of 1
-// to 200 characters without hidden text-direction characters (it goes on
-// into notifications, mail, webhooks and exports). Review focus 1 (the text
-// is other people's and may hold instructions): only paragraph at changed,
-// with no raw HTML, code fence or link definition added that would reach the
-// other paragraphs. Focus 2: the rule ran on the new text and finds neither
-// the problem nor any new one; no new error from another rule in the part.
-// "" when it passes, else why not, in words.
-func (s *Store) acceptFix(ctx context.Context, ref FindingRef, part fixPart, old, body string, v rules.Violation, at int, kind string, all []db.CheckResult) string {
+// acceptFix checks the AI's body for part as a text (old is the part's text
+// now; at its paragraph holding the quote). A title must be a title as it
+// came: one line of 1 to 200 characters without hidden text-direction
+// characters (it goes on into notifications, mail, webhooks and exports).
+// Review focus 1 (the text is other people's and may hold instructions): only
+// paragraph at changed, with no raw HTML, code fence or link definition added
+// that would reach the other paragraphs. "" when it passes, else why not, in
+// words.
+func acceptFix(part fixPart, old, body string, at int) string {
 	if part.kind == "title" && ValidTitle(body) != nil {
 		return "the AI's text is not a valid title (one line of 1 to 200 characters)"
 	}
@@ -579,10 +590,19 @@ func (s *Store) acceptFix(ctx context.Context, ref FindingRef, part fixPart, old
 			return "the AI's text is not a valid section (" + err.Error() + ")"
 		}
 	}
-	// the finding as it would be after the fix, for the rules
+	return ""
+}
+
+// judgeFix runs the rules on ref with body as the text of part, old until now.
+// Review focus 2: the rule of the problem v (of kind) ran on the new text and
+// finds neither the problem nor any new one, seen from before; no new error
+// from another rule in the part. why is "" when it passes, else why not, in
+// words; found is then what the rule finds in the new text.
+func (s *Store) judgeFix(ctx context.Context, ref FindingRef, part fixPart, old, body string, v rules.Violation, kind string, before earlier) (found []rules.Violation, why string) {
+	// the finding as it would be after the fix
 	after, err := finding.Parse(ref.F.Bytes())
 	if err != nil {
-		return err.Error()
+		return nil, err.Error()
 	}
 	after.Meta = ref.F.Meta
 	switch part.kind {
@@ -600,53 +620,112 @@ func (s *Store) acceptFix(ctx context.Context, ref FindingRef, part fixPart, old
 		after.SetSection(part.name, body)
 	}
 	same := sameAs(v)
-	mine := func(x rules.Violation) bool { return x.Rule == v.Rule && x.Target == v.Target }
-	fastBefore, fastAfter := s.Linter.Lint(ctx, ref.F, rules.Fast), s.Linter.Lint(ctx, after, rules.Fast)
+	fast := hitsIn(s.Linter.Lint(ctx, ref.F, rules.Fast), v.Target, old)
+	fastAfter := s.Linter.Lint(ctx, after, rules.Fast)
 	// what the rule finds in the section, before and after
-	before := map[string]bool{}
-	var found []rules.Violation
-	if fastKind(kind) {
-		for _, x := range fastBefore {
-			if mine(x) {
-				before[squash(x.Quote)] = true
-			}
-		}
-		found = fastAfter
-	} else {
-		for _, r := range all {
-			if r.Rule == v.Rule && r.Target == v.Target {
-				before[squash(r.Quote)] = true
-			}
-		}
+	was, found := fast, fastAfter
+	if !fastKind(kind) {
+		was = hitsIn(before, v.Target, old)
 		sc, ok := s.Linter.(StepChecker)
 		if !ok {
-			return "the rule could not run on the new text"
+			return nil, "the rule could not run on the new text"
 		}
 		found = sc.CheckWith(ctx, after, rules.Hooks{Only: v.Rule})
 	}
+	now := hitsIn(found, v.Target, body)
 	for _, x := range found {
 		switch {
 		case x.Rule != v.Rule:
 		case notice(x) || x.Fail != "":
-			return "the rule could not run on the new text"
+			return nil, "the rule could not run on the new text"
 		case same(x):
-			return "the rule still finds the problem"
-		case x.Target == v.Target && !before[squash(x.Quote)]:
-			return "the rule finds a new problem (" + x.Quote + ")"
+			return nil, "the rule still finds the problem"
+		case x.Target == v.Target && !was.had(x, now):
+			return nil, "the rule finds a new problem (" + cmp.Or(x.Quote, x.Message) + ")"
 		}
 	}
-	errs := map[string]bool{}
-	for _, x := range fastBefore {
-		if x.Level == "error" && x.Target == v.Target {
-			errs[x.Rule+"\x00"+squash(x.Quote)] = true
-		}
-	}
+	now = hitsIn(fastAfter, v.Target, body)
 	for _, x := range fastAfter {
-		if x.Level == "error" && x.Target == v.Target && !errs[x.Rule+"\x00"+squash(x.Quote)] {
-			return "the change brings a new error (" + x.Rule + ": " + x.Message + ")"
+		if x.Level == "error" && x.Target == v.Target && !fast.had(x, now) {
+			return nil, "the change brings a new error (" + x.Rule + ": " + x.Message + ")"
 		}
 	}
-	return ""
+	return found, ""
+}
+
+// earlier is what the rules that are not fast had found when an item of a job
+// is judged: the results of the run before the job, and those of a rule since
+// its last fix that was kept (kept). A fast rule runs on both texts instead.
+type earlier []rules.Violation
+
+// kept takes in what the rule of v finds now that its fix is kept. A result
+// without a quote that is gone makes no room for another one later. One with a
+// quote stays, but for v: a model does not name the same ones each time.
+func (e *earlier) kept(v rules.Violation, found []rules.Violation) {
+	same := sameAs(v)
+	*e = append(slices.DeleteFunc(*e, func(x rules.Violation) bool {
+		return same(x) || x.Rule == v.Rule && squash(x.Quote) == ""
+	}), found...)
+}
+
+// hits is what the rules found, before a fix or after it, seen from the part
+// that is fixed.
+type hits struct {
+	text  string          // the part's, squashed
+	rows  map[string]bool // each listed one in the part (hitKey)
+	bare  map[string]int  // how many of them have no quote, by rule
+	cut   map[string]bool // the rules that found more than they list (rules.More)
+	count map[string]int  // how many each rule found, in every part
+}
+
+func hitsIn(vs []rules.Violation, target, text string) hits {
+	h := hits{squash(text), map[string]bool{}, map[string]int{}, map[string]bool{}, map[string]int{}}
+	seen := map[string]bool{}
+	for _, x := range vs {
+		if n, more := rules.More(x); more {
+			h.cut[x.Rule] = true
+			h.count[x.Rule] += n
+			continue
+		}
+		k := hitKey(x) + "\x00" + x.Target
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		h.count[x.Rule]++
+		if x.Target == target {
+			h.rows[hitKey(x)] = true
+			if squash(x.Quote) == "" {
+				h.bare[x.Rule]++
+			}
+		}
+	}
+	return h
+}
+
+// hitKey tells the hits in one part apart: by the quote, or the message of one
+// without (ResultOf).
+func hitKey(x rules.Violation) string {
+	if q := squash(x.Quote); q != "" {
+		return x.Rule + "\x00" + q
+	}
+	return x.Rule + "\x00\x00" + x.Message
+}
+
+// had reports whether x, found after the fix, was there before it: it was
+// listed, or its rule found more than it lists and x's quote was in the text. A
+// fix that takes one of the listed ones away brings the next one into the list.
+// One without a quote that says something else than before, such as another
+// number, is not new either while its rule finds less than it did and has no
+// more of them in the part: after says what the rules find now.
+func (h hits) had(x rules.Violation, after hits) bool {
+	if h.rows[hitKey(x)] {
+		return true
+	}
+	if q := squash(x.Quote); q != "" {
+		return h.cut[x.Rule] && strings.Contains(h.text, strings.TrimSuffix(q, "…"))
+	}
+	return after.count[x.Rule] < h.count[x.Rule] && after.bare[x.Rule] <= h.bare[x.Rule]
 }
 
 // fixWrite writes the AI's text of part (a section's body, the title, one

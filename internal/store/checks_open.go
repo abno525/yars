@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/abno525/yars/internal/config"
@@ -105,10 +106,11 @@ func (s *Store) blocking(act workflow.Action, ref FindingRef, hash string, u con
 }
 
 // OpenChecks lists the finding's open (undismissed) check errors and
-// warnings, notices about the rules left out: the fast rules run now, plus
-// the results of the latest check run that finished on the current content
-// (a run in progress does not hide it; script and AI rules are never run
-// here). It is the one source of
+// warnings: the fast rules run now, plus the results of the latest check run
+// that finished on the current content (a run in progress does not hide it;
+// script and AI rules are never run here). A rule that does not load is an
+// open error too, as the rules files are now: what it would find is not known.
+// Any other notice about the rules is left out. It is the one source of
 // "open checks" for the Sign off and Approve gate, the finding page and
 // Ready to approve.
 func (s *Store) OpenChecks(engID, dir string) ([]rules.Violation, error) {
@@ -130,25 +132,22 @@ func (s *Store) openChecks(ref FindingRef, hash string) ([]rules.Violation, erro
 		return nil, nil
 	}
 	fid := ref.F.Meta.ID
-	type keyed struct {
-		v   rules.Violation
-		key string
-	}
-	var all []keyed
+	var all []db.CheckResult
 	seen := map[string]bool{}
-	add := func(v rules.Violation, qh string) {
-		if notice(v) || (v.Level != "error" && v.Level != "warning") {
+	add := func(r db.CheckResult) {
+		if r.Level != "error" && r.Level != "warning" {
 			return
 		}
-		k := db.DismissKey(v.Rule, qh)
-		if seen[k+"\x00"+v.Target] {
-			return
+		if k := db.DismissKey(r.Rule, r.QuoteHash) + "\x00" + r.Target; !seen[k] {
+			seen[k] = true
+			all = append(all, r)
 		}
-		seen[k+"\x00"+v.Target] = true
-		all = append(all, keyed{v, k})
 	}
 	for _, v := range s.Linter.Lint(context.Background(), ref.F, rules.Fast) {
-		add(v, ViolationHash(v.Target, v.Quote))
+		if notice(v) && v.Level != "error" {
+			continue // a target that names no configured section
+		}
+		add(ResultOf(v))
 	}
 	ds := map[string]db.Dismissal{}
 	if s.db != nil {
@@ -161,10 +160,9 @@ func (s *Store) openChecks(ref FindingRef, hash string) ([]rules.Violation, erro
 		}
 	}
 	var out []rules.Violation
-	for _, x := range all {
-		d, own := ds[x.key]
-		if !(own && d.Holds(x.v.Matches())) && !dismissedRow(ds, x.v) {
-			out = append(out, x.v)
+	for _, r := range all {
+		if _, ok := db.Covering(ds, r); !ok {
+			out = append(out, storedViolation(r))
 		}
 	}
 	return out, nil
@@ -182,14 +180,14 @@ func (s *Store) CheckItems(ref FindingRef) ([]rules.Violation, error) {
 	}
 	var out []rules.Violation
 	seen := map[string]bool{}
-	add := func(v rules.Violation, qh string) {
-		if k := db.DismissKey(v.Rule, qh) + "\x00" + v.Target; !seen[k] {
+	add := func(r db.CheckResult) {
+		if k := db.DismissKey(r.Rule, r.QuoteHash) + "\x00" + r.Target; !seen[k] {
 			seen[k] = true
-			out = append(out, v)
+			out = append(out, storedViolation(r))
 		}
 	}
 	for _, v := range s.Linter.Lint(context.Background(), ref.F, rules.Fast) {
-		add(v, ViolationHash(v.Target, v.Quote))
+		add(ResultOf(v))
 	}
 	if s.db != nil {
 		if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, add); err != nil {
@@ -204,7 +202,7 @@ func (s *Store) CheckItems(ref FindingRef) ([]rules.Violation, error) {
 // failed, or a notice about the rules: the AI was down, say) the results of
 // the newest earlier run on the same content where that rule did run. A
 // failed rule says nothing about its earlier violations, as in finishCheck.
-func (s *Store) storedChecks(eng, fid, hash string, add func(rules.Violation, string)) error {
+func (s *Store) storedChecks(eng, fid, hash string, add func(db.CheckResult)) error {
 	runs, err := s.db.FinishedRuns(eng, fid, hash, 20)
 	if err != nil {
 		return err
@@ -234,7 +232,7 @@ func (s *Store) storedChecks(eng, fid, hash string, add func(rules.Violation, st
 			if failed[r.Rule] || (wanted != nil && !wanted[r.Rule]) {
 				continue
 			}
-			add(rules.Violation{Rule: r.Rule, Level: r.Level, Message: r.Message, Target: r.Target, Quote: r.Quote, Count: rules.CountOf(r.Matches)}, r.QuoteHash)
+			add(r)
 		}
 		if wanted == nil {
 			wanted = failed
@@ -347,74 +345,70 @@ func (s *Store) CheckStatusOf(ref FindingRef) (st CheckStatus, err error) {
 	return st, err
 }
 
-// violationLevel finds the level of the finding's violation (rule, quote)
-// among the results the page and the gate read (storedChecks) or the fast
-// rules now ("" = no such violation), and how many matches its row stands
-// for: what the fast rules find now, else what the run stored. The server
-// counts; a caller's number is never taken (a dismissal must not cover
-// matches that are not there).
-func (s *Store) violationLevel(ref FindingRef, rule, qh string) (string, int, error) {
-	level, n, live := "", 1, false
-	note := func(l string) {
-		if level != "error" {
-			level = l
+// resultNamed finds the finding's result that n names among the ones the page
+// and the gate read: the stored results (storedChecks) and what the fast rules
+// find now. Level is "" when there is none; Target, Quote and QuoteHash are then
+// what n says of it. Matches is what the fast rules count now, else what the
+// run stored: the server counts, a caller's number is never taken (a dismissal
+// must not cover matches that are not there).
+//
+// A dismissal covers one result row, so n must name one: with its place when
+// the rule has the quote in several (PlacesError), and with its message when
+// the rule has several results without a quote in that place. The row that
+// counts the matches a rule does not show has no quote either: it is never
+// meant without its place.
+func (s *Store) resultNamed(ref FindingRef, n Named) (db.CheckResult, error) {
+	var rows []db.CheckResult
+	stored := 0 // the rows after them are of now
+	take := func(r db.CheckResult) {
+		if r.Rule == n.Rule && r.Quote == n.Quote && r.Target != "rules" && r.Target != "ai" && n.says(r) {
+			rows = append(rows, r)
 		}
 	}
-	if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, func(v rules.Violation, hash string) {
-		if v.Rule == rule && hash == qh && !notice(v) {
-			note(v.Level)
-			n = max(n, v.Matches())
-		}
-	}); err != nil {
-		return "", 0, err
+	if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, take); err != nil {
+		return db.CheckResult{}, err
 	}
+	stored = len(rows)
 	if s.Linter != nil {
 		for _, v := range s.Linter.Lint(context.Background(), ref.F, rules.Fast) {
-			if v.Rule == rule && ViolationHash(v.Target, v.Quote) == qh && !notice(v) {
-				note(v.Level)
-				if !live {
-					n, live = v.Matches(), true // the text as it is now
-				}
+			take(ResultOf(v))
+		}
+	}
+	if n.Target == "" {
+		var places []string
+		for _, r := range rows {
+			if _, rest := rules.More(storedViolation(r)); !rest && !slices.Contains(places, r.Target) {
+				places = append(places, r.Target)
 			}
 		}
-	}
-	return level, n, nil
-}
-
-// placeOf finds where the finding's violation (rule, quote) is when the
-// caller did not say: the one target the stored results (storedChecks) or the
-// fast rules now have it in. In several places the caller must name one (a
-// dismissal covers one result row). The row that counts the matches a rule
-// does not show has no quote either: it is never meant without its target.
-func (s *Store) placeOf(ref FindingRef, rule, quote string) (string, error) {
-	var places []string
-	note := func(target string) {
-		if _, rest := rules.More(rules.Violation{Target: target, Quote: quote}); rest {
-			return
+		if len(places) > 1 {
+			return db.CheckResult{}, &PlacesError{Rule: n.Rule, Quote: n.Quote, Places: places}
 		}
-		if target != "rules" && target != "ai" && !slices.Contains(places, target) {
-			places = append(places, target)
+		if len(places) == 1 {
+			n.Target = places[0]
 		}
 	}
-	if err := s.storedChecks(ref.EngID, ref.F.Meta.ID, ref.Full, func(v rules.Violation, _ string) {
-		if v.Rule == rule && v.Quote == quote {
-			note(v.Target)
+	out := ResultOf(rules.Violation{Rule: n.Rule, Message: n.Message, Target: n.Target, Quote: n.Quote})
+	keys, live := map[string]bool{}, false
+	for i, r := range rows {
+		if r.Target != n.Target {
+			continue
 		}
-	}); err != nil {
-		return "", err
-	}
-	if s.Linter != nil {
-		for _, v := range s.Linter.Lint(context.Background(), ref.F, rules.Fast) {
-			if v.Rule == rule && v.Quote == quote {
-				note(v.Target)
-			}
+		if keys[r.QuoteHash] = true; len(keys) == 1 {
+			out.Message, out.QuoteHash = r.Message, r.QuoteHash
+		}
+		if out.Level != "error" {
+			out.Level = r.Level
+		}
+		switch {
+		case i < stored:
+			out.Matches = max(out.Matches, r.Matches)
+		case !live:
+			out.Matches, live = r.Matches, true
 		}
 	}
-	switch len(places) {
-	case 0:
-		return "", nil
-	case 1:
-		return places[0], nil
+	if len(keys) > 1 {
+		return db.CheckResult{}, fmt.Errorf("%w: %s has %d results without a quote there; name the message", ErrInvalidValue, n.Rule, len(keys))
 	}
-	return "", &PlacesError{Rule: rule, Quote: quote, Places: places}
+	return out, nil
 }

@@ -47,7 +47,7 @@
       </tr>
       <tr>
         <td class="setname"><div class="setline"><span>Check runs at once</span><span class="pstate error" title="{{.MaxRunError}}">{{.MaxRunError}}</span></div><form id="maxrun" method="post" action="/admin/rules/max-running" hidden></form></td>
-        <td><input class="numin" type="number" name="max_running" form="maxrun" min="1" max="32" value="{{.MaxRunning}}" aria-label="Check runs at once" required></td>
+        <td><input class="numin" type="number" name="max_running" form="maxrun" min="1" max="32" value="{{.MaxRunning}}" aria-label="Check runs at once" required{{if .MaxRunError}} autofocus{{end}}></td>
         <td><button class="btn save sm w96" form="maxrun">Save</button></td>
       </tr>
     </tbody>
@@ -56,7 +56,7 @@
 <form class="panel sys" id="rulepack" method="post" action="/admin/rules/import" enctype="multipart/form-data">
   <div class="panelhead">
     <h2>Rule pack</h2>
-    <div class="actions"><span class="pstate{{if .PackBad}} error{{end}}" title="{{.PackMsg}}">{{.PackMsg}}</span><input class="restorefile" type="file" name="pack" accept=".yaml,.yml" required aria-label="Rule pack"><button class="btn save sm w152">Import</button><a class="btn ghost sm w152" href="/admin/rules/export" download>Export</a><button class="btn secondary sm w152" formaction="/admin/rules/starter" formnovalidate{{if not .StarterLeft}} disabled{{end}}>Add starter rules</button></div>
+    <div class="actions"><span class="pstate{{if .PackBad}} error{{end}}" title="{{.PackMsg}}">{{.PackMsg}}</span><input class="restorefile" type="file" name="pack" accept=".yaml,.yml" required aria-label="Rule pack"{{if .PackBad}} autofocus{{end}}><button class="btn save sm w152">Import</button><a class="btn ghost sm w152" href="/admin/rules/export" download>Export</a><button class="btn secondary sm w152" formaction="/admin/rules/starter" formnovalidate{{if not .StarterLeft}} disabled{{end}}>Add starter rules</button></div>
   </div>
 </form>
 <div class="rulesgrid">
@@ -68,9 +68,10 @@
 {{define "rule_form"}}
 <form class="panel compact ruleform" method="post" action="/admin/rules/save" enctype="multipart/form-data">
   <div class="panelhead"><h2>{{if .New}}New rule{{else}}Edit rule{{end}}</h2><span class="mono fname" title="{{.File}}">{{.File}}</span></div>
-  <input type="hidden" name="old" value="{{.Old}}">
+  {{/* the rule as this form read it: a save on top of somebody else's is refused */}}
+  <input type="hidden" name="old" value="{{.Old}}"><input type="hidden" name="base" value="{{.Base}}">
   <div class="rfields">
-    <label class="rf">ID<input class="monoin" name="id" value="{{.ID}}" required{{with index .Errs "id"}} aria-invalid="true"{{end}}><span class="ferr" title="{{index .Errs "id"}}">{{index .Errs "id"}}</span></label>
+    <label class="rf">ID<input class="monoin" name="id" value="{{.ID}}" required{{with index .Errs "id"}} aria-invalid="true"{{end}}{{if eq .Focus "id"}} autofocus{{end}}><span class="ferr" title="{{index .Errs "id"}}">{{index .Errs "id"}}</span></label>
     <fieldset class="rf"><legend>Kind</legend>
       <div class="seg fill n4">
         <label><input type="radio" name="kind" value="pattern"{{if eq .Kind "pattern"}} checked{{end}}><span>Pattern</span></label>
@@ -96,7 +97,7 @@
         </div>
       </fieldset>
       <div class="rf"><span>Pattern</span>
-        <div class="regex"><span class="delim">/</span><input class="monoin" name="pattern" value="{{.Pattern}}" aria-label="Pattern"{{with index .Errs "pattern"}} aria-invalid="true"{{end}}><span class="delim">/</span><label class="aa"><input type="checkbox" name="icase" value="1"{{if .ICase}} checked{{end}}>Aa</label></div>
+        <div class="regex"><span class="delim">/</span><input class="monoin" name="pattern" value="{{.Pattern}}" aria-label="Pattern"{{with index .Errs "pattern"}} aria-invalid="true"{{end}}{{if eq .Focus "pattern"}} autofocus{{end}}><span class="delim">/</span><label class="aa"><input type="checkbox" name="icase" value="1"{{if .ICase}} checked{{end}}>Aa</label></div>
         <div class="regexopts">
           <label><input type="checkbox" name="multiline" value="1"{{if .Multiline}} checked{{end}}>Multiline</label>
           <label><input type="checkbox" name="nocode" value="1"{{if .NoCode}} checked{{end}}>Skip code</label>
@@ -107,21 +108,21 @@
     </div>
     <fieldset class="rf k k-builtin"><legend>Check</legend>
       <div class="opts">
-        {{range .Builtins}}<label class="opt"><input type="radio" name="check" value="{{.ID}}"{{if eq .ID $.Check}} checked{{end}}><span class="optname">{{.Name}}</span><span class="mono">{{.ID}}</span></label>{{end}}
+        {{range $i, $b := .Builtins}}<label class="opt"><input type="radio" name="check" value="{{.ID}}"{{if eq .ID $.Check}} checked{{end}}{{if and (eq $.Focus "check") (eq $i 0)}} autofocus{{end}}><span class="optname">{{.Name}}</span><span class="mono">{{.ID}}</span></label>{{end}}
       </div>
       <span class="ferr" title="{{index .Errs "check"}}">{{index .Errs "check"}}</span>
     </fieldset>
     <div class="rf k k-script"><span>Script</span>
-      <div class="scriptrow"><span class="mono scriptname" title="{{.Script}}">{{.Script}}</span><input type="file" name="script" aria-label="Script"{{with index .Errs "script"}} aria-invalid="true"{{end}}></div>
+      <div class="scriptrow"><span class="mono scriptname" title="{{.Script}}">{{.Script}}</span><input type="file" name="script" aria-label="Script"{{with index .Errs "script"}} aria-invalid="true"{{end}}{{if eq .Focus "script"}} autofocus{{end}}></div>
       <span class="ferr" title="{{index .Errs "script"}}">{{index .Errs "script"}}</span>
     </div>
-    <label class="rf k k-ai">Rule for the AI<textarea name="ai"{{with index .Errs "ai"}} aria-invalid="true"{{end}}>{{.AI}}</textarea><span class="ferr" title="{{index .Errs "ai"}}">{{index .Errs "ai"}}</span></label>
+    <label class="rf k k-ai">Rule for the AI<textarea name="ai"{{with index .Errs "ai"}} aria-invalid="true"{{end}}{{if eq .Focus "ai"}} autofocus{{end}}>{{.AI}}</textarea><span class="ferr" title="{{index .Errs "ai"}}">{{index .Errs "ai"}}</span></label>
     <label class="rf">Message<input name="message" value="{{.Message}}"></label>
-    <label class="rf">Engagements{{with .Unseen}} · {{.}} more{{end}}<input class="monoin" name="engagements" value="{{.Engagements}}"{{if not .Unseen}} placeholder="All"{{end}}{{with index .Errs "engagements"}} aria-invalid="true"{{end}}><span class="ferr" title="{{index .Errs "engagements"}}">{{index .Errs "engagements"}}</span></label>
+    <label class="rf">Engagements{{with .Unseen}} · {{.}} more{{end}}<input class="monoin" name="engagements" value="{{.Engagements}}"{{if not .Unseen}} placeholder="All"{{end}}{{with index .Errs "engagements"}} aria-invalid="true"{{end}}{{if eq .Focus "engagements"}} autofocus{{end}}><span class="ferr" title="{{index .Errs "engagements"}}">{{index .Errs "engagements"}}</span></label>
   </div>
   <div class="pfoot flush">
     {{if .New}}<span class="slot w112"></span>{{else}}<button class="btn danger sm w112" form="rule-delete" data-confirm="Delete the rule {{.Old}}?">Delete</button>{{end}}
-    <span class="pstate error" title="{{index .Errs "form"}}">{{index .Errs "form"}}</span>
+    <span class="pstate error" title="{{index .Errs "form"}}"{{if eq .Focus "form"}} tabindex="-1" autofocus{{end}}>{{index .Errs "form"}}</span>
     <button class="btn secondary sm w128" type="button" hx-post="/admin/rules/try" hx-encoding="multipart/form-data" hx-target="#bench-out" hx-swap="outerHTML" hx-include="#bench [name='eng'], #bench-fid">Try unsaved</button>
     <button class="btn save sm w128">Save</button>
   </div>

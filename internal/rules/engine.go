@@ -111,15 +111,28 @@ const freshFor = 2 * time.Second
 // rewrite of the same size in the same tick keeps both.
 func (e *Engine) signature() string { return dirSignature(e.Dir) }
 
+// walkRules calls fn for each file under the rules folder dir. The
+// __pycache__ that Python keeps beside a helper is no part of the rules: it
+// comes and goes while they stay the same.
+func walkRules(dir string, fn func(p string, d fs.DirEntry)) {
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+		case !d.IsDir():
+			fn(p, d)
+		case d.Name() == "__pycache__":
+			return fs.SkipDir
+		}
+		return nil
+	})
+}
+
 // dirSignature is the signature of the rules folder dir (Engine.signature):
 // a line per file, path NUL size NUL time, and NUL content hash while the
 // file is fresh.
 func dirSignature(dir string) string {
 	var parts []string
-	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
+	walkRules(dir, func(p string, d fs.DirEntry) {
 		if info, err := d.Info(); err == nil {
 			rel, _ := filepath.Rel(dir, p)
 			part := fmt.Sprintf("%s\x00%d\x00%d", filepath.ToSlash(rel), info.Size(), info.ModTime().UnixNano())
@@ -131,7 +144,6 @@ func dirSignature(dir string) string {
 			}
 			parts = append(parts, part)
 		}
-		return nil
 	})
 	sort.Strings(parts)
 	return strings.Join(parts, "\n")
@@ -182,11 +194,10 @@ func (e *Engine) version() string { return dirVersion(e.Dir) }
 // dirVersion is the version of the rules folder dir (Engine.version).
 func dirVersion(dir string) string {
 	var paths []string
-	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
+	walkRules(dir, func(p string, d fs.DirEntry) {
+		if d.Type().IsRegular() {
 			paths = append(paths, p)
 		}
-		return nil
 	})
 	sort.Strings(paths)
 	h := sha256.New()

@@ -887,6 +887,11 @@ summary.panelhead::-webkit-details-marker { display: none; }
 .table.checktable th.c-quote { width: 96px; }
 .table.checktable th.c-where { width: 96px; }
 .table.checktable th.c-act { width: 136px; }
+/* who may dismiss nothing here has no Action: Section takes its width. With
+   it, Section holds "Steps to Reproduce" once Message keeps its 318px of a
+   window of 1440 */
+.checktable.noact th.c-where { width: 232px; }
+@container (width >= 864px) { .checktable:not(.noact) th.c-where { width: 168px; } }
 .checktable td { height: 48px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .checktable td code { font: 500 13px var(--mono); }
 .checktable td form { margin: 0; display: flex; }
@@ -969,6 +974,7 @@ summary.panelhead::-webkit-details-marker { display: none; }
   .checks > .headacts .btn, .checks .checkstate { padding: 0 4px; }
   .checktable, .checktable thead, .checktable tbody { display: block; }
   .checktable tr:not([hidden]) { display: grid; grid-template-columns: 104px minmax(0, 2fr) minmax(0, 3fr) 112px; border-bottom: 1px solid var(--line-soft); }
+  .checktable.noact tr:not([hidden]) { grid-template-columns: 104px minmax(0, 2fr) minmax(0, 3fr); }
   .checktable tr > * { padding: 0 8px; border-bottom: 0; }
   .checktable th { display: flex; align-items: center; }
   .checktable td { display: block; line-height: 48px; }
@@ -1148,8 +1154,8 @@ a.atab:hover { color: var(--ink); background: var(--panel); }
 .rulemsg { font-size: 13px; color: var(--muted); }
 /* an on/off switch's own form (Admin › Users, Rules) */
 form.flag { margin: 0; display: flex; }
-.ruletable tr.off td, .ruletable tr.off .rulemsg { color: var(--off-fg); }
-.ruletable tr.off .tag { background: transparent; color: var(--off-fg); border-color: var(--line); }
+.ruletable tr.off td, .ruletable tr.off .rulemsg { color: var(--muted); }
+.ruletable tr.off .tag { background: transparent; color: var(--muted); border-color: var(--line); }
 .ruletable tr.editing td { background: var(--panel); }
 .ruletable tr.editing td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 /* the server settings under the rules (Require Check) */

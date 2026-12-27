@@ -35,6 +35,8 @@ and exactly one check:
   message: The title must not end with a dot
 ```
 
+When somebody saved the rule while you had it open in the editor, Save answers `The rule changed since you read it` and writes nothing. What you typed stays in the editor. Open the rule in another tab to see what is new there, then press Save again to replace it. After any refused save, choose the script to upload once more: the browser does not keep the file.
+
 ## Rules for some engagements
 
 A rule with `engagements` runs only in the engagements it lists. Everywhere else it does not run, is no step of a Check and holds nothing.
@@ -67,7 +69,7 @@ A pack is checked before anything is written, and one problem refuses all of it,
 |---|---|
 | Size | 256 KiB · 200 rules |
 | ID | letters, digits, `.`, `_`, `-`, as in the editor |
-| Rule | as a rule file: a known level, exactly one check, a pattern that compiles, a known target, no unknown key, no ID twice |
+| Rule | as a rule file: one list, a known level, exactly one check, a pattern that compiles, a known target, no unknown key, no ID twice |
 | Script rule | the pack brings no script; the rule is taken only when its script is in `.yars/rules` already |
 
 A pack rule whose target names a section or details row your configuration lacks is added; the page then shows the warning for it (Failures, below).
@@ -81,13 +83,13 @@ A pattern is matched against one part at a time: the title, a section's body or 
 - `^` and `$` are the start and the end of the whole part, not of a line. Write `(?m)` at the start of the pattern to make them match at each line; in the editor that is the Multiline box, as Aa is `(?i)`.
 - A pattern the text must match skips an empty part. With `require_nonempty: true` (the editor's Check empty parts box) an empty part is a hit.
 - The part is the Markdown as written. Code blocks and tables are matched too.
-- `exclude: code` (the editor's Skip code box) makes a pattern rule leave out the code of a section: fenced blocks, indented blocks and code spans. The title and the details rows are still matched as written. A match that starts and ends in text is a hit, also when code lies between.
+- `exclude: code` (the editor's Skip code box) makes a pattern rule leave out the code of a section: fenced blocks, indented blocks and code spans. The title and the details rows are still matched as written. A match that starts and ends in text is a hit, also when code lies between. A match of nothing but code and its backticks is none.
 - The key is off unless a rule has it. Leave it off for a rule that must hold everywhere, such as a client's name, a secret or an internal host: with it, the same word in backticks passes.
 - Code is what the page shows as code: a fence that is never closed makes the rest of the section code.
 - With `exclude: code`, a part that is only code is an empty part for a pattern the text must match.
 - A rule of any kind shows up to 20 hits per finding. A last row then says how many it does not show: `and 5 more`, or `and more than 1000 more`.
 - That row has the rule's level and counts as one result. It is dismissed on its own, for its count: `and 6 more` is a new row. The live hints under a section do not show it.
-- The same wording found again in the same part is the same result, not one more.
+- The same wording found again in the same part is the same result, not one more. The Test bench counts as a Check does.
 
 ## When rules run
 
@@ -122,13 +124,16 @@ A result that is right to ignore can be dismissed. A dismissal needs a reason. R
 - A warning: anyone who may edit the finding.
 - An error: the same, and the reviewer role or more.
 - An error on your own finding: another reviewer, a director or a lead of the engagement dismisses it, whatever your role, and restores it. A team needs a second person who is one of these. In the simple workflow you dismiss it yourself.
+- When somebody becomes an author of the finding later (Hand over, a co-author, a merge), the errors they had dismissed on it count again, each with a row in the audit log. The warnings they dismissed stay dismissed. In the simple workflow nothing changes.
 - A dismissal covers one result: that rule, that place and that quote. The same quote in another place still counts. A result that is dismissed already keeps its dismissal: a second one is refused.
+- A script or an AI rule can report several results without a quote about one place. Their message tells them apart: each is a result of its own, and when the message changes, it is a new result. A pattern or a built-in check has one result without a quote in a place, which stays dismissed when you edit the rule's message.
+- A result dismissed as a warning is open again once its rule is an error; it is then dismissed as an error is. One dismissed as an error stays dismissed as a warning.
 - The same wording a pattern finds more than once in one place is one result. Its dismissal covers the matches that were there when it was made; the Dismissed table shows the number in its Covers · By column. One more match in that place opens the result again. Fewer matches stay dismissed. Dismissing it again covers the new number.
 - A result of a built-in check, a script or an AI rule is one match. The row that counts the rest (`and 5 more`) shows no number.
 - A dismissal made before YARS kept the number shows —. It covers its result as before until the next Check of the finding, which writes the number it finds.
 - A rule renamed on **Admin › Rules** keeps its dismissals, its stored results and their chat threads. A rule renamed by hand in its file does not: to the server it is a new rule.
 - In an archived engagement nothing is dismissed or restored.
-- Each dismissal and each restore is a row in the audit log (Admin › Activity): who, the finding, the rule, its level and place, and the reason. The quote is not in it. An admin who does not see the engagement reads the row without its detail ([deploy.md](deploy.md#what-admins-see)).
+- Each dismissal and each restore is a row in the audit log (Admin › Activity): who, the finding, the rule, its level and place, and the reason. The quote is not in it. The row of a dismissal that ended with a new author names no place. An admin who does not see the engagement reads the row without its detail ([deploy.md](deploy.md#what-admins-see)).
 
 ## Script rules
 
@@ -143,6 +148,8 @@ A script rule names a file in `.yars/rules`. The script reads the finding as JSO
 ```
 
 Deleting the rule on **Admin › Rules**, or giving it another script, removes the file unless another rule names it. Files no rule names (helpers) stay.
+
+An uploaded script has at most 1 MB and replaces the script of its own rule only. When another file in `.yars/rules` has that name, the save is refused: give the script another name. The same file can be uploaded for a second rule; the two then share it.
 
 ### stdin: the finding (rules.Doc)
 
@@ -174,7 +181,7 @@ A JSON array; `[]` means the finding passes.
 |---|---|---|
 | `message` | string | empty → the rule's message |
 | `quote` | string | the offending text, cut to 80 characters + … |
-| `target` | string | `title`, `section:<Name>`, `details:<Row>`, `cvss`, or empty (`finding`) · `more:<n>` is read as empty |
+| `target` | string | `title`, `section:<Name>`, `details:<Row>`, `cvss`, or empty (`finding`) · `ai`, `rules` and `more:<n>` are read as empty |
 
 ### Example: no_internal_hosts.py
 
@@ -214,8 +221,10 @@ A stored result is deleted after the days set for check runs on **Admin › Syst
 | Hits per rule | 20 shown · the rest is counted in a last row, up to 1,000 |
 | Quote | 80 characters |
 | Message | 4,000 characters · the page cuts it to one line with …, the whole text on hover |
-| Environment | `PATH`, `HOME` |
+| Environment | `PATH`, `HOME` and `PYTHONDONTWRITEBYTECODE=1` |
 | Working directory | the script's own folder (`.yars/rules`, or `.yars/rules/lib` for `lib/x.py`) |
+| Files it writes | not in `.yars/rules`: each file there counts as a change of the rules, so the Check that ran the script is out of date at once · a `__pycache__` folder does not count |
+| Programs it starts | end with the script |
 | Script path | inside `.yars/rules` · symlinks resolved · executable |
 | Runs | Check button · `start_check` and `lint_finding all=true` (MCP) · Test bench · `yars lint --all` |
 
@@ -231,13 +240,14 @@ A script that can't run reports a violation with target `rules` at the rule's le
 | `rule failed: output too large (limit 1 MB)` | stdout |
 | `rule failed: <stderr>` | Non-zero exit |
 | `rule failed: <stderr>` or `rule failed: output too large` | stderr over 64 KB: the rule fails even when the script exits 0 |
-| `rule failed: invalid output (want a JSON array): …` | Not a JSON array |
+| `rule failed: invalid output (want a JSON array): …` | Not a JSON array, `null` too |
 
-A rules file with a mistake reports `rule invalid (<file>): …`, always as an error, whatever the rule's level:
+A rules file with a mistake reports `rule invalid (<file>): …`, always as an error, whatever the rule's level. It holds Submit, Sign off, Approve and Complete of every finding, with Require Check on and off, because nobody knows what the rule would have found. That goes for a rule that is off or is for other engagements too: only a file without the mistake helps. It cannot be dismissed. It ends when the file is right again; with Require Check on, a new Check follows, as after every change of a rule.
 
 | Cause | Message ends with |
 |---|---|
 | The file is not a YAML list | the YAML error |
+| More rules after a second `---` | `more than one YAML document (---)`: put them in one list, or in a file of their own |
 | An unknown key | `unknown field(s) <names>` |
 | No `id` | `rule without id` |
 | An id used twice | `duplicate rule id <id>` |
@@ -277,7 +287,7 @@ An AI rule that cannot run never holds a finding, with a provider set up too: wh
 
 - It takes a result that has a quote and is about a section, the title or one details row. A result about the whole finding, the CVSS vector or the details table as a whole stays for you.
 - Each fix is a commit by `AI for <you>`: `edit <Section>`, `edit title` or `edit details`. There is no preview; the History tab shows the change, and a sign-off given before does not count for the new text.
-- A fix is kept only when it passes: the change is in the paragraph with the quote and nowhere else, it adds no raw HTML, code fence or link definition, the rule no longer finds the problem and finds no new one, and no other rule reports a new error in that place.
+- A fix is kept only when it passes: the change is in the paragraph with the quote and nowhere else, it adds no raw HTML, code fence or link definition, the rule no longer finds the problem and finds no new one, and no other rule reports a new error in that place. A result past the 20 a rule lists is no new one when its quote was in the text before. A result without a quote whose message changed, such as the number of what is left, is no new one while the rule has no more of them there.
 - A new title must be one line of at most 200 characters as the model wrote it. A title with a line break is refused, never joined or cut.
 - A result that is not fixed says why in its chat thread: `Not fixed: …`. A text that changed while the AI worked is left as it is.
 
@@ -314,7 +324,7 @@ The calls start again when the cost of the last 30 days is under the limit: rais
 
 ### Unchanged text is not sent again
 
-The server keeps a result, in memory and in its database, for the same text, instruction (`ai:`), provider and model, where it keeps script results. A check after a restart uses it too. A text that changed is sent again, and so is every text after an update of YARS that changes the prompt. A call the provider answers with status 429, 500, 502, 503, 504 or 529 is made again, twice at most, within the question's time. Once a question has failed so in a check, the questions after it in that check are asked once. A failed call (`AI check failed: …`, always a warning) is not kept. A call without an answer reads `AI check failed: timeout` or `AI check failed: no answer`. One that met a redirect YARS does not follow reads `AI check failed: redirect refused`, or `AI check failed: redirect refused: it turns the POST into a GET`. The message never names the provider's address. Test on **Admin › AI** shows the whole error. `yars lint --all` sends the text each time. Stored results are deleted as script results are.
+The server keeps a result, in memory and in its database, for the same text, instruction (`ai:`), provider and model, where it keeps script results. A check after a restart uses it too. A text that changed is sent again, and so is every text after an update of YARS that changes the prompt. A call the provider answers with status 429, 500, 502, 503, 504 or 529 is made again, twice at most, within the question's time. Once a question has failed so in a check, the questions after it in that check are asked once. A failed call (`AI check failed: …`, always a warning) is not kept. A call without an answer reads `AI check failed: timeout` or `AI check failed: no answer`. A text about attacks can make a model decline: `AI check failed: the model declined to answer`. One that met a redirect YARS does not follow reads `AI check failed: redirect refused`, or `AI check failed: redirect refused: it turns the POST into a GET`. The message never names the provider's address. Test on **Admin › AI** shows the whole error. `yars lint --all` sends the text each time. Stored results are deleted as script results are.
 
 ### The text is data
 
@@ -329,8 +339,8 @@ A model can still be talked into passing a text, and a text can make its call fa
 | Time per question | 60 s, its tries included · 90 s for all questions of one rule in a Check · 90 s for all scripts and AI questions of a check that answers at once |
 | Tries per question | 3 · the wait is 1 s, then 2 s, or what the provider's `Retry-After` asks, up to 10 s · 1 for the questions of a check after one that failed with all its tries |
 | Redirects | followed on the provider's own address only, and only with status 307 or 308: the others drop the question |
-| Reply | 4,096 tokens (Anthropic) · a reply cut at the model's limit is a failed check |
-| Fix with AI | 180 s per question · a reply of 8,192 tokens (Anthropic) |
+| Reply | 16,000 tokens (Anthropic), with what the model thinks before it answers · a reply cut at the model's limit is a failed check |
+| Fix with AI | 180 s per question · a reply of 16,000 tokens (Anthropic) |
 | OpenAI-compatible request | `temperature: 0` and a JSON `response_format` · a model that answers 400 is asked once more without both, and from then on without them until a restart |
 | Quote, message | as script rules |
 | Stored results | 2,000 in memory per kind · 50,000 in the database, script and AI together; the oldest go first · deleted after the check run days |

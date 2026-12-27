@@ -2,6 +2,8 @@ package store
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,17 +40,34 @@ func (s *Store) dismissRefusal(u config.User, eng string, m finding.Meta, level 
 	return ""
 }
 
-// DismissWhy marks the finding's violation (rule, target, quote) as not
+// Named names a result of a finding's checks as the lists give it. Target may
+// be left out while the rule has the quote in one place. Message tells results
+// without a quote apart: it may be left out while the rule has one in the place.
+type Named struct{ Rule, Target, Quote, Message string }
+
+// says reports whether r is not another result than n by its message: it has a
+// quote, or is the only one its rule can have in its place, or says what n does
+// (a form can post its line breaks as CRLF).
+func (n Named) says(r db.CheckResult) bool {
+	lf := func(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
+	return n.Message == "" || r.Quote != "" || storedViolation(r).One || lf(r.Message) == lf(n.Message)
+}
+
+// DismissWhy is DismissNamed for a result that its rule, place and quote name.
+func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u config.User) error {
+	return s.DismissNamed(engID, dir, Named{Rule: rule, Target: target, Quote: quote}, reason, u)
+}
+
+// DismissNamed marks the finding's violation n (resultNamed) as not
 // counting: the submit/approve gate ignores it and check runs post no
 // comment for it; its open comment is resolved. Warnings need edit rights,
 // errors also the reviewer role (CanDismiss). The reason is required: it is
 // kept with the dismissal and posted as u's reply in the violation's open
 // thread before it is resolved. It covers that one result row: the same
-// quote in another place still counts. An empty target is the quote's one
-// place (placeOf). A violation that is dismissed is not dismissed again: who
-// did it and why stay (one with more matches than its dismissal covers is
-// open, and is).
-func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u config.User) error {
+// quote in another place still counts. A violation that is dismissed is not
+// dismissed again: who did it and why stay (one with more matches than its
+// dismissal covers is open, and is).
+func (s *Store) DismissNamed(engID, dir string, n Named, reason string, u config.User) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" { // asked here, not only by the page
 		return fmt.Errorf("%w: Reason is required", ErrInvalidValue)
@@ -69,24 +88,18 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	if err != nil {
 		return err
 	}
-	if target == "" {
-		if target, err = s.placeOf(ref, rule, quote); err != nil {
-			return err
-		}
-	}
-	qh := ViolationHash(target, quote)
-	level, covers, err := s.violationLevel(ref, rule, qh)
+	r, err := s.resultNamed(ref, n)
 	if err != nil {
 		return err
 	}
-	if level == "" {
-		return s.noViolation(ref, rule, quote)
+	if r.Level == "" {
+		return s.noViolation(ref, n)
 	}
-	if why := s.dismissRefusal(u, engID, ref.F.Meta, level); why != "" {
+	if why := s.dismissRefusal(u, engID, ref.F.Meta, r.Level); why != "" {
 		return &workflow.Denied{Reason: why}
 	}
 	fid := ref.F.Meta.ID
-	k := db.DismissKey(rule, qh)
+	k := db.DismissKey(r.Rule, r.QuoteHash)
 	// the resolve markers written: each is told as Resolve on the page is
 	var resolved []Event
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
@@ -98,20 +111,20 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 		if err != nil {
 			return err
 		}
-		if _, ok := db.Covering(ds, rule, target, quote, covers); ok {
-			return fmt.Errorf("%w: that violation of %s is dismissed already", ErrInvalidValue, rule)
+		if _, ok := db.Covering(ds, r); ok {
+			return fmt.Errorf("%w: that violation of %s is dismissed already", ErrInvalidValue, r.Rule)
 		}
-		if err := tx.Dismiss(db.Dismissal{Eng: engID, Fid: fid, Rule: rule, QuoteHash: qh, Level: level, By: u.Username, Reason: reason, Covers: covers}); err != nil {
+		if err := tx.Dismiss(db.Dismissal{Eng: engID, Fid: fid, Rule: r.Rule, QuoteHash: r.QuoteHash, Level: r.Level, By: u.Username, Reason: reason, Covers: r.Matches}); err != nil {
 			return err
 		}
-		refs, err := tx.CheckThreadRefs(engID, fid)
+		of, err := threadResults(tx, engID, fid)
 		if err != nil {
 			return err
 		}
 		mine := map[string]bool{} // the violation's threads (one per section)
-		for _, r := range refs {
-			if db.DismissKey(r.Rule, r.QuoteHash) == k {
-				mine[r.Thread] = true
+		for th, result := range of {
+			if result == k {
+				mine[th] = true
 			}
 		}
 		if len(mine) == 0 {
@@ -143,7 +156,7 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	if err != nil {
 		return err
 	}
-	s.audit(u.Username, "check.dismiss", engID+"/"+fid, dismissDetail(rule, level, target)+" · "+reason)
+	s.audit(u.Username, "check.dismiss", engID+"/"+fid, dismissDetail(r.Rule, r.Level, r.Target)+" · "+reason)
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeState, Seq: seq})
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeCheck})
 	if len(resolved) > 0 { // the section panels' counts and the chat list follow
@@ -155,8 +168,82 @@ func (s *Store) DismissWhy(engID, dir, rule, target, quote, reason string, u con
 	return nil
 }
 
+// endOwnDismissals ends the dismissals of errors on eng/fid by whoever is an
+// author in after, the finding's file as it is written next, and was not in
+// before: an error on one's own finding is another person's to dismiss
+// (dismissRefusal), also when it became one's own later. It goes before the
+// commit, as takeSignOffs does: a stop between the two leaves an error open,
+// never one's own dismissal standing. The ones it ended are for
+// putBackDismissals.
+func (s *Store) endOwnDismissals(eng, fid string, before, after []byte) ([]db.Dismissal, error) {
+	if s.db == nil || s.Flow().Simple || after == nil {
+		return nil, nil
+	}
+	now, err := finding.Parse(after)
+	if err != nil {
+		return nil, nil // not a finding any more: it has no authors
+	}
+	var had finding.Meta
+	if old, err := finding.Parse(before); err == nil {
+		had = old.Meta
+	}
+	fresh := slices.DeleteFunc(now.Meta.Authors(), had.IsAuthor)
+	if len(fresh) == 0 {
+		return nil, nil
+	}
+	var ended []db.Dismissal
+	err = s.db.TxFor(eng, func(tx *db.Tx) error {
+		ended = nil
+		ds, err := tx.Dismissals(eng, fid)
+		if err != nil {
+			return err
+		}
+		for _, k := range slices.Sorted(maps.Keys(ds)) {
+			d := ds[k]
+			if d.Level == "warning" || !slices.Contains(fresh, d.By) {
+				continue
+			}
+			if err := tx.Undismiss(eng, fid, d.Rule, d.QuoteHash); err != nil {
+				return err
+			}
+			ended = append(ended, d)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ended, nil
+}
+
+// putBackDismissals gives back what endOwnDismissals ended, after the commit it
+// was ended for failed; a row dismissed again since keeps that dismissal.
+func (s *Store) putBackDismissals(eng, fid string, ended []db.Dismissal) {
+	if len(ended) == 0 {
+		return
+	}
+	if err := s.db.TxFor(eng, func(tx *db.Tx) error {
+		ds, err := tx.Dismissals(eng, fid)
+		if err != nil {
+			return err
+		}
+		for _, d := range ended {
+			if _, again := ds[db.DismissKey(d.Rule, d.QuoteHash)]; again {
+				continue
+			}
+			d.Eng, d.Fid = eng, fid
+			if err := tx.Dismiss(d); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		s.Log().Error("the dismissals ended for a commit that failed are not put back", "eng", eng, "finding", LogID(fid), "err", err)
+	}
+}
+
 // PlacesError refuses a violation named without its place when the rule finds
-// the quote in several (placeOf). A place can have a heading somebody wrote by
+// the quote in several (resultNamed). A place can have a heading somebody wrote by
 // hand in it, or be what a script calls it.
 type PlacesError struct {
 	Rule, Quote string
@@ -181,9 +268,13 @@ func (e *PlacesError) Text(places []string) string {
 // noViolation refuses a dismissal or a restore of a violation that is not
 // there. When the finding changed since its last check the refusal says so:
 // that check's results, which MCP lists as stale, are not of this text.
-func (s *Store) noViolation(ref FindingRef, rule, quote string) error {
+func (s *Store) noViolation(ref FindingRef, n Named) error {
 	what := "with that quote"
-	if quote == "" {
+	switch {
+	case n.Quote != "":
+	case n.Message != "":
+		what = "with that message"
+	default:
 		what = "without a quote"
 	}
 	run, ok, err := s.db.LatestRun(ref.EngID, ref.F.Meta.ID)
@@ -191,9 +282,9 @@ func (s *Store) noViolation(ref FindingRef, rule, quote string) error {
 		return err
 	}
 	if ok && !db.SameContent(run.ContentHash, ref.Full) {
-		return fmt.Errorf("%w: no violation %s %s; the finding changed since its last check, run Check again", ErrInvalidValue, rule, what)
+		return fmt.Errorf("%w: no violation %s %s; the finding changed since its last check, run Check again", ErrInvalidValue, n.Rule, what)
 	}
-	return fmt.Errorf("%w: no violation %s %s", ErrInvalidValue, rule, what)
+	return fmt.Errorf("%w: no violation %s %s", ErrInvalidValue, n.Rule, what)
 }
 
 // RuleRenamed moves the dismissals of rule from to rule to in every
@@ -232,11 +323,26 @@ func dismissDetail(rule, level, target string) string {
 	return rule + " · " + level + " · " + target
 }
 
-// Undismiss makes a dismissed violation (rule, target, quote) count again;
+// dismissedBy is what the audit log keeps of a dismissal whose row is gone:
+// who had made it and why.
+func dismissedBy(d db.Dismissal) string {
+	was := "dismissed by " + d.By
+	if d.Reason != "" {
+		was += ": " + d.Reason
+	}
+	return was
+}
+
+// Undismiss is RestoreNamed for a result that its rule, place and quote name.
+func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User) error {
+	return s.RestoreNamed(engID, dir, Named{Rule: rule, Target: target, Quote: quote}, u)
+}
+
+// RestoreNamed makes the dismissed violation n (resultNamed) count again;
 // the same people who may dismiss it may do this. It asks for no reason;
 // like a dismissal it leaves a row in the audit log. One that counts already
 // stays as it is; one that is not there is refused.
-func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User) error {
+func (s *Store) RestoreNamed(engID, dir string, n Named, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
@@ -250,34 +356,23 @@ func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User)
 	if err != nil {
 		return err
 	}
-	if target == "" {
-		if target, err = s.placeOf(ref, rule, quote); err != nil {
-			return err
-		}
+	r, err := s.resultNamed(ref, n)
+	if err != nil {
+		return err
 	}
-	fid, qh := ref.F.Meta.ID, ViolationHash(target, quote)
+	fid := ref.F.Meta.ID
 	ds, err := s.db.Dismissals(engID, fid)
 	if err != nil {
 		return err
 	}
-	// its own dismissal, or one made before they were per row (that one
-	// covered the quote everywhere: restoring this row ends it)
-	legacy := ""
-	d, ok := ds[db.DismissKey(rule, qh)]
-	if quote != "" {
-		if old, has := ds[db.DismissKey(rule, db.LegacyHash(quote))]; has {
-			legacy = db.LegacyHash(quote)
-			if !ok {
-				d, ok = old, true
-			}
-		}
-	}
+	// its own dismissal, or an earlier one (db.EarlierHash: that one covers
+	// more than this row, and restoring the row ends it)
+	d, ok := db.Lookup(ds, r)
 	if !ok {
-		level, _, err := s.violationLevel(ref, rule, qh)
-		if err == nil && level == "" {
-			err = s.noViolation(ref, rule, quote)
+		if r.Level == "" {
+			return s.noViolation(ref, n)
 		}
-		return err
+		return nil
 	}
 	if why := s.dismissRefusal(u, engID, ref.F.Meta, d.Level); why != "" {
 		return &workflow.Denied{Reason: why}
@@ -286,22 +381,15 @@ func (s *Store) Undismiss(engID, dir, rule, target, quote string, u config.User)
 		if err := openIn(tx, engID, fid); err != nil {
 			return err
 		}
-		if legacy != "" {
-			if err := tx.Undismiss(engID, fid, rule, legacy); err != nil {
-				return err
-			}
+		if err := tx.Undismiss(engID, fid, r.Rule, db.EarlierHash(r)); err != nil {
+			return err
 		}
-		return tx.Undismiss(engID, fid, rule, qh)
+		return tx.Undismiss(engID, fid, r.Rule, r.QuoteHash)
 	})
 	if err != nil {
 		return err
 	}
-	// the dismissal's row is gone: the audit log keeps who had made it and why
-	was := "dismissed by " + d.By
-	if d.Reason != "" {
-		was += ": " + d.Reason
-	}
-	s.audit(u.Username, "check.restore", engID+"/"+fid, dismissDetail(rule, d.Level, target)+" · "+was)
+	s.audit(u.Username, "check.restore", engID+"/"+fid, dismissDetail(r.Rule, d.Level, r.Target)+" · "+dismissedBy(d))
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeState, Seq: seq})
 	s.notify(Change{Eng: engID, Fid: fid, Kind: ChangeCheck})
 	return nil

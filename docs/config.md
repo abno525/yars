@@ -89,6 +89,8 @@ A file that loaded before an upgrade can be refused after it: an unknown key was
 
 `ai.api_key_env` and `smtp.password_env` name a variable of the server's environment. The name must start with `YARS_`, followed by capital letters, digits or underscores. The value is sent to `ai.base_url` or `smtp.host`, so no other variable of the server can be named. The AI key is taken from the variable only while the provider and the address are those of this file. With another one saved under **Admin › AI**, YARS uses the key saved there.
 
+The key saved under **Admin › AI** counts for the provider and the address it was entered for. After a change of one of them, enter the key for the new one: until then the page shows **No key**. Another model keeps the key, and so does turning AI off and on again. **Admin › Activity** names the address of each save.
+
 A file that names another variable is refused on Admin › Structure and at the start. `yars serve` then does not start and says which key to change. To fix a server that does not start:
 
 1. Rename the variable where the service gets its environment (`/etc/yars/env`), for example `OPENAI_API_KEY` to `YARS_OPENAI_API_KEY`.

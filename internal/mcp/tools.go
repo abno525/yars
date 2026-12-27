@@ -668,7 +668,7 @@ var coreTools = []tool{
 				out.Theirs = errorOf(r)
 			}
 			for _, x := range st.Results {
-				_, dis := db.Covering(st.Dismissed, x.Rule, x.Target, x.Quote, x.Matches)
+				_, dis := db.Covering(st.Dismissed, x)
 				r := result{Rule: x.Rule, Level: x.Level, Thread: x.Thread, Dismissed: dis, Theirs: theirResult{Message: x.Message, Quote: x.Quote}}
 				r.Target, r.Theirs.Target = s.targetOf(x.Target)
 				out.Results = append(out.Results, r)

@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,6 +56,33 @@ func TestStarterRules(t *testing.T) {
 	}
 }
 
+// The starter rule for two spaces in a row reads the prose: a code span with
+// its backticks, code in a block and the padding of an aligned table are none.
+func TestStarterDoubleSpace(t *testing.T) {
+	rs := Starter()
+	i := slices.IndexFunc(rs, func(r Rule) bool { return r.ID == "no-double-space" })
+	rs[i].Enabled = nil
+	s := &Set{Rules: rs[i : i+1]}
+	for body, want := range map[string]string{
+		"Send `password` again.":              "",
+		"`one` `two`, and `id`, are the same": "",
+		"Text.\n\n```\na  b\n```\n\nText.":    "",
+		"| Name   | Value |\n|--------|-------|\n| Cookie | none  |\n|  Token | left  |": "",
+		"First line.  \nSecond line.":  "",
+		"One  two.":                    "e  t",
+		"Send  `password` again.":      "d  `",
+		"| Name |\n|---|\n| a  word |": "a  w",
+	} {
+		var got []string
+		for _, v := range s.Run(t.Context(), codeDoc(body), config.Default(), Fast, nil) {
+			got = append(got, v.Quote)
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
+		}
+	}
+}
+
 // A pack is a list of rules: what Pack writes, ParsePack reads back, rules
 // that are off too.
 func TestPackRoundTrip(t *testing.T) {
@@ -103,6 +131,7 @@ func TestParsePackRefuses(t *testing.T) {
 		"bad level":    {"- id: a\n  level: fatal\n  regex_forbid: x\n", "must be error or warning"},
 		"bad target":   {"- id: a\n  target: body\n  regex_forbid: x\n", "unknown target"},
 		"bad check":    {"- id: a\n  check: nope\n", "unknown check"},
+		"two lists":    {"- id: a\n  regex_forbid: x\n---\n- id: b\n  regex_forbid: y\n", "more than one YAML document (---)"},
 	} {
 		rs, err := ParsePack([]byte(c.pack))
 		if err == nil || !strings.Contains(err.Error(), c.want) || rs != nil {

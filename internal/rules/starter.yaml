@@ -25,7 +25,7 @@
 - id: no-double-space
   level: warning
   target: sections
-  regex_forbid: '[^\s.]  +\S'
+  regex_forbid: '[^\s.|]  +[^\s|]'
   message: Two spaces in a row
   exclude: code
 - id: sections-not-empty

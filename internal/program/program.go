@@ -12,15 +12,25 @@ import (
 	"time"
 )
 
-// Command is a program that ends with ctx, and all it started with it. Its
-// pipes are closed wait after that. A Ctrl-C in a terminal does not reach it, as
-// it is in a process group of its own: a command of yars that runs one has to
-// end ctx then.
+// Command is a program that ends with ctx, and all it started with it; run it
+// with Run. Its pipes are closed wait after that. A Ctrl-C in a terminal does
+// not reach it, as it is in a process group of its own: a command of yars that
+// runs one has to end ctx then.
 func Command(ctx context.Context, wait time.Duration, path string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = wait
 	ownGroup(cmd)
 	return cmd
+}
+
+// Run runs a program of Command to its end. What it started and left running
+// ends with it then, too: nobody waits for it, and each run could leave more.
+func Run(cmd *exec.Cmd) error {
+	err := cmd.Run()
+	if cmd.Process != nil {
+		endGroup(cmd)
+	}
+	return err
 }
 
 // ErrOutside is the error of Inside for a path that leaves the folder.

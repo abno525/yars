@@ -49,7 +49,9 @@ func Pack(rs []Rule) ([]byte, error) {
 // without a file.
 func ParsePack(b []byte) ([]Rule, error) {
 	var doc yaml.Node
-	if err := yaml.Unmarshal(b, &doc); err != nil {
+	if err := unmarshal(b, &doc); errors.Is(err, errDocuments) {
+		return nil, err
+	} else if err != nil {
 		return nil, errors.New("the file is not YAML")
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.SequenceNode {

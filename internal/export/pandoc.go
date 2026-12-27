@@ -134,7 +134,7 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 		cmd.Stdin = strings.NewReader(input)
 		stderr := &program.Output{Max: 1 << 20}
 		cmd.Stderr = stderr
-		err := cmd.Run()
+		err := program.Run(cmd)
 		return stderr.String(), err
 	}
 	stderr, err := run(args)

@@ -52,7 +52,7 @@ var findingActs = []tool{
 		}},
 	{name: "dismiss_check", action: "checks", also: "edit", desc: dismissWhat + " A warning is dismissed by who may edit the finding, an error by a reviewer, a director or a lead, and not on their own finding." + dismissPlace,
 		required: []param{pEng, pFinding, pRule, {"reason", "why the result does not count; it is posted in the result's chat thread"}},
-		optional: []param{pTarget, pQuote},
+		optional: []param{pTarget, pQuote, pMessage},
 		simple:   &toolText{desc: dismissWhat + " A warning and an error are dismissed by who may edit the finding." + dismissPlace},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
@@ -62,14 +62,14 @@ var findingActs = []tool{
 			if err := a.need("rule", "reason"); err != nil {
 				return "", err
 			}
-			if err := s.Store.DismissWhy(ref.EngID, ref.Dir, a.str("rule"), a.str("target"), a.str("quote"), a.str("reason"), u); err != nil {
+			if err := s.Store.DismissNamed(ref.EngID, ref.Dir, a.result(), a.str("reason"), u); err != nil {
 				return "", s.placesRefused(err)
 			}
 			return okMsg("dismissed")
 		}},
 	{name: "restore_check", action: "checks", also: "edit", desc: restoreWhat + " Who may dismiss the result may restore it." + dismissPlace,
 		required: []param{pEng, pFinding, pRule},
-		optional: []param{pTarget, pQuote},
+		optional: []param{pTarget, pQuote, pMessage},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
 			if err != nil {
@@ -78,7 +78,7 @@ var findingActs = []tool{
 			if err := a.need("rule"); err != nil {
 				return "", err
 			}
-			if err := s.Store.Undismiss(ref.EngID, ref.Dir, a.str("rule"), a.str("target"), a.str("quote"), u); err != nil {
+			if err := s.Store.RestoreNamed(ref.EngID, ref.Dir, a.result(), u); err != nil {
 				return "", s.placesRefused(err)
 			}
 			return okMsg("the result counts") // restored now, or never dismissed
@@ -104,16 +104,22 @@ var findingActs = []tool{
 // How dismiss_check and restore_check name a result: as get_check_results
 // and lint_finding give it.
 var (
-	pRule   = param{"rule", "the result's rule"}
-	pTarget = param{"target", "the result's target, exactly as given, also when it is under untrusted, e.g. section:Impact; without it the rule's one place with that quote (or with no quote) is taken, and several places are refused"}
-	pQuote  = param{"quote", "the result's quote, exactly as given; leave it out only when the result has none"}
+	pRule    = param{"rule", "the result's rule"}
+	pTarget  = param{"target", "the result's target, exactly as given, also when it is under untrusted, e.g. section:Impact; without it the rule's one place with that quote (or with no quote) is taken, and several places are refused"}
+	pQuote   = param{"quote", "the result's quote, exactly as given; leave it out only when the result has none"}
+	pMessage = param{"message", "the result's message, exactly as given: only for a result without a quote, and only needed when the rule has several of those in the place"}
 )
+
+// result is the result the four name.
+func (a args) result() store.Named {
+	return store.Named{Rule: a.str("rule"), Target: a.str("target"), Quote: a.str("quote"), Message: a.str("message")}
+}
 
 // What the two do, as both workflows word it.
 const (
 	dismissWhat  = "Dismiss one result of the finding's checks, a false positive for example: it no longer holds the finding back, the reason is posted in its chat thread and the thread is resolved. A result that is dismissed already is refused."
 	restoreWhat  = "Make a dismissed check result count again. A result that is not dismissed stays as it is; one that does not exist is refused."
-	dismissPlace = " Name the result by rule, target and quote, as get_check_results gives them."
+	dismissPlace = " Name the result by rule, target and quote, as get_check_results gives them, and one without a quote by its message too."
 )
 
 // placesRefused words the refusal of a result that is in several places and was

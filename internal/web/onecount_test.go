@@ -106,6 +106,37 @@ func TestOneCountRuleFileError(t *testing.T) {
 	e.want(t, "alice", "1", "1 error to fix", "submit")
 }
 
+// The same under the ID of a rule that the last Check ran: a second file has
+// that ID, or the rule's own file broke since. The strip names the file, before
+// and after another Check.
+func TestOneCountRuleFileErrorOfACheckedRule(t *testing.T) {
+	for _, c := range []struct{ file, yaml, says string }{
+		{"two.yaml", noneRule, "rule invalid (two.yaml): duplicate rule id none"},
+		{"two.yaml", "- id: none\n  tarjet: title\n  regex_forbid: 'zzz'\n", "rule invalid (two.yaml): none: unknown field(s) tarjet"},
+		{"style.yaml", "- id: none\n  target: title\n  regex_forbid: '('\n", "rule invalid (style.yaml): none: "},
+	} {
+		e := setup(t)
+		e.rules(t, noneRule, nil)
+		e.toVerification(t)
+		e.checked(t, "acme", fdir)
+		e.want(t, "bob", "0", "")
+		if err := os.WriteFile(filepath.Join(e.dir, ".yars", "rules", c.file), []byte(c.yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			e.want(t, "bob", "1", "1 error open", "clear")
+			e.want(t, "dora", "1", "1 error open", "approve")
+			p := checksPanel(t, e.do(t, "bob", "GET", fpath, nil, nil).Body.String())
+			if !strings.Contains(p, c.says) {
+				t.Errorf("the strip does not say %q:\n%s", c.says, p)
+			} else if row := rowWith(t, p, c.says); !strings.Contains(row, "lvl-error") || strings.Contains(row, "data-dismiss-toggle") {
+				t.Errorf("the row of the file:\n%s", row)
+			}
+			e.checked(t, "acme", fdir)
+		}
+	}
+}
+
 // While a check runs again, the last finished run's error on this content
 // still counts (the store's open checks hold it).
 func TestOneCountWhileRunningAgain(t *testing.T) {

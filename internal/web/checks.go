@@ -22,7 +22,7 @@ import (
 type checkRow struct {
 	N                                  int // row number (ids of its reason form)
 	Rule, Level, Message, Quote, Where string
-	Target                             string // identifies it with Rule and Quote
+	Target                             string // identifies it with Rule and Quote, or without a quote Message
 	CanDismiss                         bool
 	By, At, Reason                     string // dismissed rows: who, when and why
 	// Covers is how many matches a dismissed row's dismissal covers; "—" for
@@ -53,7 +53,8 @@ type checksView struct {
 	AIHead                   string    // the AI provider and its time limit
 	ConfigErrors             int       // rule files with problems
 	Rows, Dismissed          []checkRow
-	Errors, Warnings         int // rows not dismissed
+	NoAct                    bool // the viewer may dismiss nothing on the finding: no Action column
+	Errors, Warnings         int  // rows not dismissed
 	// Gate: the fast rules' errors that are not dismissed; they block
 	// submit and approve like the store's gate.
 	Gate []string
@@ -73,6 +74,14 @@ type checksView struct {
 	// and holds the button while one runs that the viewer may stop
 	CancelURL string
 	CanCancel bool
+}
+
+// Cols is how many columns the open checks have.
+func (v checksView) Cols() int {
+	if v.NoAct {
+		return 4
+	}
+	return 5
 }
 
 // kindTag is a rule kind's short tag on a step row.
@@ -182,6 +191,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	// asked once and not per row
 	mayErr, mayWarn := s.Store.CanDismiss(u, ref.EngID, ref.F.Meta, "error"), s.Store.CanDismiss(u, ref.EngID, ref.F.Meta, "warning")
 	canDismiss := func(level string) bool { return level == "error" && mayErr || level != "error" && mayWarn }
+	v.NoAct = !mayErr && !mayWarn // not by ReadOnly: an archived finding keeps its places
 	items := s.Rules.Lint(r.Context(), ref.F, rules.Fast)
 	st, err := s.Store.CheckStatusOf(ref)
 	if err != nil && !errors.Is(err, store.ErrNoDB) {
@@ -189,12 +199,13 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	}
 	ds := st.Dismissed
 	dismissed := func(it rules.Violation) (db.Dismissal, bool) {
-		// with the matches the row stands for now: one that grew is open
-		return db.Covering(ds, it.Rule, it.Target, it.Quote, it.Matches())
+		// the row as it is now: one with more matches, or an error dismissed
+		// as a warning, is open
+		return db.Covering(ds, store.ResultOf(it))
 	}
 	gated := map[string]bool{} // one line per result row, as the panel lists them
 	for _, it := range items {
-		k := it.Rule + "\x00" + db.ViolationHash(it.Target, it.Quote)
+		k := it.Rule + "\x00" + store.ResultOf(it).QuoteHash
 		if _, ok := dismissed(it); !ok && it.Level == "error" && !gated[k] {
 			gated[k] = true
 			v.Gate = append(v.Gate, it.Message)
@@ -260,13 +271,15 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	for _, x := range st.Steps {
 		stepped[x.Rule] = true
 	}
-	seen := map[string]bool{} // rule, place and quote: one row each
+	seen := map[string]bool{} // rule, level and key (store.ResultOf): one row each
 	for n, it := range items {
 		notice := it.Target == "rules" || it.Target == "ai"
-		if notice && stepped[it.Rule] {
-			continue // its rule's step says it (AI checks failed)
+		if notice && it.Level != "error" && stepped[it.Rule] {
+			// its rule's step says it (AI checks failed). The error of a rule
+			// file holds the finding, also under the ID of a rule that has a step
+			continue
 		}
-		k := it.Rule + "\x00" + it.Level + "\x00" + db.ViolationHash(it.Target, it.Quote)
+		k := it.Rule + "\x00" + it.Level + "\x00" + store.ResultOf(it).QuoteHash
 		if seen[k] {
 			continue
 		}
@@ -473,7 +486,7 @@ func (s *Server) checksRetry(w http.ResponseWriter, r *http.Request) {
 	s.checksStarted(w, r, ref)
 }
 
-// checksDismiss dismisses (on) or restores the violation (rule, quote) and
+// checksDismiss dismisses (on) or restores the violation the row names and
 // answers the panel. One the store has no such result for (the text was
 // corrected meanwhile) is 400 with the panel as it is now and the store's words
 // in it: htmx puts the answer in the panel's place. Without a reason it is 400,
@@ -485,7 +498,7 @@ func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 			return
 		}
 		u := auth.UserFrom(r.Context())
-		rule, target, quote := r.FormValue("rule"), r.FormValue("target"), r.FormValue("quote")
+		it := store.Named{Rule: r.FormValue("rule"), Target: r.FormValue("target"), Quote: r.FormValue("quote"), Message: r.FormValue("message")}
 		var err error
 		if on {
 			reason := strings.TrimSpace(r.FormValue("reason"))
@@ -493,9 +506,9 @@ func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 				checksRefused(w, r, fmt.Errorf("%w: Reason is required", store.ErrInvalidValue))
 				return
 			}
-			err = s.Store.DismissWhy(ref.EngID, ref.Dir, rule, target, quote, reason, u)
+			err = s.Store.DismissNamed(ref.EngID, ref.Dir, it, reason, u)
 		} else {
-			err = s.Store.Undismiss(ref.EngID, ref.Dir, rule, target, quote, u)
+			err = s.Store.RestoreNamed(ref.EngID, ref.Dir, it, u)
 		}
 		if errors.Is(err, store.ErrInvalidValue) {
 			v := s.checksFor(r, ref)

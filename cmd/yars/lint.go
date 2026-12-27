@@ -57,7 +57,7 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 		// is read with the folder's key file only when there is one: this
 		// command makes none.
 		rn.Stored = func() (config.AIConfig, string) {
-			return d.AIStored(func() (*secret.Box, error) {
+			return d.AIStored(cfg.AI, func() (*secret.Box, error) {
 				if _, err := os.Stat(secret.KeyPath(r.Dir)); err != nil {
 					return nil, err
 				}
@@ -124,8 +124,8 @@ func cmdLint(args []string, out io.Writer) (int, error) {
 				if v.Target == "rules" && slices.Contains(problems, v) {
 					continue // printed once above
 				}
-				// a dismissal covers the matches its row had, as on the website
-				if _, ok := db.Covering(dismissed, v.Rule, v.Target, v.Quote, v.Matches()); ok {
+				// a dismissal covers its row's level and matches, as on the website
+				if _, ok := db.Covering(dismissed, store.ResultOf(v)); ok {
 					continue
 				}
 				line := fmt.Sprintf("%s/%s %s %s: %s", e.ID, ref.F.Meta.ID, v.Level, v.Rule, v.Message)

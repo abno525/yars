@@ -168,7 +168,7 @@ func (s *Server) fastViolations(ctx context.Context, ref store.FindingRef) ([]vi
 	out := []violation{}
 	for _, v := range s.Rules.Lint(ctx, ref.F, rules.Fast) {
 		m := s.violationOf(v)
-		if d, ok := db.Covering(ds, v.Rule, v.Target, v.Quote, v.Matches()); ok {
+		if d, ok := db.Covering(ds, store.ResultOf(v)); ok {
 			m.Dismissed, m.DismissedBy = true, d.By
 		}
 		out = append(out, m)
