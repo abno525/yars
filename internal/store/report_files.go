@@ -56,6 +56,9 @@ func (s *Store) ReadReportAttachment(eng, rel string) ([]byte, error) {
 // other file stays as it is.
 func PictureName(name string, data []byte) string {
 	ext, want := path.Ext(name), ""
+	if len(ext) > 1 && ext[1] >= '0' && ext[1] <= '9' {
+		ext = "" // the end of an address or a time (10.0.0.5), not an ending
+	}
 	switch AttachmentType(data) {
 	case "image/png":
 		want = ".png"

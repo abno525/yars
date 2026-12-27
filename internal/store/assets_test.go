@@ -215,7 +215,7 @@ func TestAttachments(t *testing.T) {
 // Dot runs collapse in upload names, and a name with ".." already in the
 // folder (a git push) is listed and readable alike.
 func TestAttachmentDotNames(t *testing.T) {
-	for in, want := range map[string]string{"shot..png": "shot.png", "a...b..c.txt": "a.b.c.txt", "..png": "png"} {
+	for in, want := range map[string]string{"shot..png": "shot.png", "a...b..c.txt": "a.b.c.txt", "..png": "png", ".htaccess": "htaccess", "Снимок": "file"} {
 		if got := SafeName(in); got != want {
 			t.Errorf("SafeName(%q) = %q, want %q", in, got, want)
 		}
@@ -260,6 +260,8 @@ func TestAttachmentPictureGetsItsEnding(t *testing.T) {
 		{"scan", white, Added{"scan.png", true}},
 		{"shot.txt", white, Added{"shot-2.png", true}},
 		{"loop.dat", gifBytes(t), Added{"loop.gif", true}},
+		{"10.0.0.5", white, Added{"10.0.0.5.png", true}}, // the last number is no ending
+		{"Screenshot at 10.15.32 PM", white, Added{"Screenshot-at-10.15.32-PM.png", true}},
 		{"x.png", text, Added{"x.png", false}},
 		{"req.txt", text, Added{"req.txt", false}},
 		{"req", text, Added{"req", false}},
