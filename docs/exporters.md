@@ -170,6 +170,11 @@ jira:
 | a code block with a language Jira knows | `{code:<language>}` · `js` is `javascript`, `sh` is `bash`, `py` is `python`, `yml` is `yaml` |
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
+| an indented code block | `{code}` without a language |
+| a list, also one in another | a Jira list · `#*` is a bullet under a number |
+| a numbered list that does not begin at 1, or has an empty line, code or a second paragraph between its items | its numbers as text, such as `2. Send it` · Jira counts by itself and would begin at 1 again |
+| a line in a paragraph that begins with a number, such as `2021. Nobody` | text |
+| a quotation, `> said` | as typed |
 | a table | a Jira table · the line of dashes is left out |
 | a code block's text | as written |
 | raw HTML, such as `<tenant>` or `<br>` | its text, as written, as in the reports |
