@@ -51,6 +51,8 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A rules file restored with its old size and time (`cp -p`, `rsync -t`) more than 2 s after an earlier change is not seen as a change | The engine's reload, the stored script results and a check run's "+changed" go by size and time (and by content within 2 s of a write). A plain copy or a git checkout sets a new time. |
 | A run that started right after a rules save may be marked "+changed" once when nothing changed | Only when a file was written within 2 s of its start and changed again during it. Check again clears it. |
 | A built-in check's configured message near the 4,000-character cut loses its detail | None of the built-in messages is that long; the whole message shows on hover. |
+| The starter rule `no-double-space` does not find two spaces right after code in backticks | Its match starts at the backtick, and the rule skips code. |
+| A program that a rule or export script puts into a session of its own (`setsid`) goes on when the script has ended | Everything else a script started ends with it ([rules.md](rules.md)). |
 
 ## Review
 
