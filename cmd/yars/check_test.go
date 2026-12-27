@@ -168,6 +168,13 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"config", func(t *testing.T, dir string) {
 			appendFile(t, config.ConfigPath(dir), "base-url: https://x.example\n")
 		}, "config: "},
+		{"an appendix that is no report section", func(t *testing.T, dir string) {
+			b, err := os.ReadFile(config.ConfigPath(dir))
+			if err != nil || !bytes.Contains(b, []byte("\nappendices: []\n")) {
+				t.Fatalf("%v\n%s", err, b)
+			}
+			writeTestFile(t, config.ConfigPath(dir), strings.Replace(string(b), "\nappendices: []\n", "\nappendices: [Tols]\n", 1))
+		}, `config: Appendices: "Tols" is not a report section`},
 		{"schema newer", func(t *testing.T, dir string) {
 			if _, err := rawDB(t, dir).Exec(fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion+1)); err != nil {
 				t.Fatal(err)
@@ -410,10 +417,10 @@ func TestCheckPendingMigrationIsANote(t *testing.T) {
 	}
 }
 
-// A database from before two-factor login has no table for it: the check
-// reads no account there, so it only says that a migration is to come.
-func TestCheckOlderSchema(t *testing.T) {
-	dir := checkData(t)
+// olderSchema makes dir's database one from before two-factor login: one
+// migration is to come.
+func olderSchema(t *testing.T, dir string) {
+	t.Helper()
 	s := rawDB(t, dir)
 	for _, q := range []string{"DROP TABLE recovery_codes", "DROP TABLE two_factor", "DELETE FROM schema_migrations WHERE name LIKE '%-two-factor'",
 		fmt.Sprintf("PRAGMA user_version = %d", db.SchemaVersion-1)} {
@@ -422,6 +429,13 @@ func TestCheckOlderSchema(t *testing.T) {
 		}
 	}
 	s.Close()
+}
+
+// A database from before two-factor login has no table for it: the check
+// reads no account there, so it only says that a migration is to come.
+func TestCheckOlderSchema(t *testing.T) {
+	dir := checkData(t)
+	olderSchema(t, dir)
 	code, out, _ := yars(t, "", "check", "--data", dir)
 	if code != 0 || !strings.Contains(out, fmt.Sprintf("note: database schema %d; the next start runs 1 migration\n", db.SchemaVersion-1)) {
 		t.Fatalf("exit %d:\n%s", code, out)

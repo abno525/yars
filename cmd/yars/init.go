@@ -127,6 +127,9 @@ func cmdSeed(args []string, out io.Writer) error {
 	if *data == "" || fs.NArg() != 0 {
 		return fmt.Errorf("usage: yars seed [--simple] --data <dir> [--engagements N] [--findings M] [--messages K]")
 	}
+	if err := o.Check(); err != nil {
+		return err
+	}
 	if ents, err := os.ReadDir(*data); err == nil && len(ents) > 0 {
 		return fmt.Errorf("%s is not empty", *data)
 	}

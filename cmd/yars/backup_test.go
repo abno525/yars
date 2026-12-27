@@ -120,10 +120,11 @@ func TestBackupRetriesInconsistent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// a server that writes breaks each copy in another place
 	runs = 0
 	verifyBackup = func(string, string) (backup.Report, error) {
 		runs++
-		return backup.Report{}, errors.New("engagements/acme: missing blob")
+		return backup.Report{}, fmt.Errorf("engagements/acme: missing blob %d", runs)
 	}
 	folder := t.TempDir()
 	out = filepath.Join(folder, "c.zip")
@@ -132,7 +133,7 @@ func TestBackupRetriesInconsistent(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 	// the cause of the last try is kept: a fault that never goes away shows
-	if !strings.Contains(err.Error(), "missing blob") {
+	if !strings.Contains(err.Error(), "missing blob 3") {
 		t.Fatalf("the last error is lost: %v", err)
 	}
 	if runs != backupTries {
@@ -140,6 +141,65 @@ func TestBackupRetriesInconsistent(t *testing.T) {
 	}
 	if ents, _ := os.ReadDir(folder); len(ents) != 0 {
 		t.Fatalf("files left: %v", ents)
+	}
+}
+
+// Every try that fails for one and the same reason is a fault of the data
+// folder and not a write of the server: the message says the reason and does
+// not ask for another run. The folder of the check has another name each time.
+func TestBackupSaysOneReason(t *testing.T) {
+	dir := dataWithFinding(t)
+	defer func(v func(string, string) (backup.Report, error)) { verifyBackup = v }(verifyBackup)
+	runs := 0
+	verifyBackup = func(_, work string) (backup.Report, error) {
+		runs++
+		return backup.Report{}, fmt.Errorf("main repository: %s: missing blob", filepath.Join(work, fmt.Sprintf("yars-verify-%d0", runs), "data"))
+	}
+	err := cmdBackup([]string{"--data", dir, "--out", filepath.Join(t.TempDir(), "b.zip")}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "could not take a consistent backup: 3 tries failed for the same reason: main repository: ") ||
+		!strings.HasSuffix(err.Error(), "data: missing blob") || strings.Contains(err.Error(), "server") || strings.Contains(err.Error(), "try again") {
+		t.Errorf("a fault that stays: %v", err)
+	}
+	if runs != backupTries {
+		t.Errorf("verified %d times, want %d", runs, backupTries)
+	}
+}
+
+// A change of the server that comes between is no fault of the data folder,
+// also when it is of the same kind in every try: one finding after the other is
+// moved.
+func TestBackupBesideManyMoves(t *testing.T) {
+	dir := dataWithFinding(t)
+	defer func(f func(io.Writer, string, *db.DB, backup.Locker, backup.Options) (int64, error)) { writeZip = f }(writeZip)
+	writeZip = func(io.Writer, string, *db.DB, backup.Locker, backup.Options) (int64, error) {
+		return 0, fmt.Errorf("a finding was moved while the backup was taken; %w", backup.ErrMeanwhile)
+	}
+	err := cmdBackup([]string{"--data", dir, "--out", filepath.Join(t.TempDir(), "b.zip")}, &bytes.Buffer{})
+	if err == nil || err.Error() != "could not take a consistent backup while the server is writing; try again (last try: a finding was moved while the backup was taken; take the backup again)" {
+		t.Errorf("err %v", err)
+	}
+}
+
+// Files of a finding have the names their uploads had: also with HEAD, objects
+// and refs among them the backup is taken, checked and restored.
+func TestBackupTakesAnyAttachmentName(t *testing.T) {
+	dir := dataWithFinding(t)
+	r, err := gitrepo.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.New(r, config.Default(), openDB(t, dir))
+	for _, n := range []string{"HEAD", "objects", "refs"} {
+		if _, err := st.AddFile("acme", "F-001", n, strings.NewReader("a text\n"), gitrepo.Author{Name: "t", Email: "t@t"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(t.TempDir(), "b.zip")
+	if err := cmdBackup([]string{"--data", dir, "--out", out}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdRestore([]string{"--from", out, "--data", filepath.Join(t.TempDir(), "restored")}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -201,7 +261,7 @@ func TestBackupRetriesWriteErrors(t *testing.T) {
 	}
 	folder := t.TempDir()
 	err := cmdBackup([]string{"--data", dir, "--out", filepath.Join(folder, "b.zip")}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "could not take a consistent backup") || !strings.Contains(err.Error(), "permission denied") {
+	if err == nil || !strings.Contains(err.Error(), "could not take a consistent backup") || !strings.Contains(err.Error(), "permission denied") || strings.Contains(err.Error(), "server") {
 		t.Fatalf("err %v", err)
 	}
 	if ents, _ := os.ReadDir(folder); len(ents) != 0 {
@@ -492,7 +552,7 @@ func TestBackupWorkEmptyAfterFailure(t *testing.T) {
 	}
 	work, folder := t.TempDir(), t.TempDir()
 	err := cmdBackup([]string{"--data", dir, "--work", work, "--out", filepath.Join(folder, "b.zip")}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "could not take a consistent backup") || !strings.Contains(err.Error(), "engagements/acme") {
+	if err == nil || !strings.Contains(err.Error(), "could not take a consistent backup") || !strings.Contains(err.Error(), "engagements/acme") || strings.Contains(err.Error(), "server") {
 		t.Fatalf("err %v", err)
 	}
 	if ns := names(t, folder) + names(t, work); ns != "" {

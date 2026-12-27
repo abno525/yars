@@ -38,6 +38,7 @@ type systemAdmin struct {
 	OpItems                                          []string      // Migrate status: what still needs migrating
 	LastBackup                                       template.HTML // the last backup download's time ("—" when none)
 	BackupBy, BackupKey, BackupSize, BackupSealed    string        // … who, with the key or not, its size, encrypted or not
+	BackupError                                      string        // why a download was not made
 	GitClone                                         string        // the clone path of an engagement ("—" without the git server)
 	Health                                           healthAdmin
 	// BackupKeys is the Backup encryption panel (backupkeys.go)
@@ -350,7 +351,8 @@ func (s *Server) buildBackup(r *http.Request, withKey bool) (*os.File, int64, bo
 // database at .yars/yars.db; the secret key only with key=1. With backup keys
 // the ZIP is encrypted to them. It is built whole first (buildBackup), so a
 // build that fails is an error page, never a broken download, and the client
-// gets the size before the first byte. It is then sent without any lock,
+// gets the size before the first byte. One that a restore would refuse for a
+// name in it is not made, and the panel says why. It is sent without any lock,
 // under a write deadline that moves ahead with each piece: a slow line is
 // never cut, a client that takes nothing for the idle time is.
 func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
@@ -365,6 +367,12 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	f, n, encrypted, err := s.buildBackup(r, withKey)
 	// the request's own write deadline may have passed while the ZIP was built
 	rc.SetWriteDeadline(time.Now().Add(idle)) // an error: not a net/http connection (tests)
+	if errors.Is(err, backup.ErrNotRestorable) {
+		// why is on the page: a path can hold the title of a finding
+		s.log().Error("backup: not made, a restore would refuse it", "user", by, "ms", time.Since(start).Milliseconds())
+		s.systemPageStatus(w, r, http.StatusInternalServerError, systemAdmin{BackupError: err.Error()})
+		return
+	}
 	if err != nil {
 		s.fail(w, err)
 		return

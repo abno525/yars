@@ -51,6 +51,23 @@ func TestSeedCommand(t *testing.T) {
 	}
 }
 
+// Numbers that make no data set are refused before the folder is made.
+func TestSeedRefusesNumbers(t *testing.T) {
+	for args, want := range map[string]string{
+		"--engagements 0": "yars: seed: need at least one engagement\n",
+		"--findings -1":   "yars: seed: findings and messages: 0 or more\n",
+		"--messages -1":   "yars: seed: findings and messages: 0 or more\n",
+	} {
+		dir := filepath.Join(t.TempDir(), "data")
+		if code, out, errOut := yars(t, "", append([]string{"seed", "--data", dir}, strings.Fields(args)...)...); code != 1 || out != "" || errOut != want {
+			t.Errorf("%s: exit %d %q %q", args, code, out, errOut)
+		}
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("%s: the folder was made (%v)", args, err)
+		}
+	}
+}
+
 var seedPassword = regexp.MustCompile(`\(password ([^)\s]+)\)\n$`)
 
 // yars seed prints a random password, another one each run; every seeded

@@ -4,11 +4,13 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
@@ -190,6 +192,174 @@ func TestServeRefusedOnFolderWithoutYars(t *testing.T) {
 	}
 	if _, err := os.Stat(db.Path(dir)); !os.IsNotExist(err) {
 		t.Fatalf("the refused start made a database: %v", err)
+	}
+}
+
+// While a server of an earlier schema holds the folder, no command brings its
+// database up to date: each stops, says what to do and changes nothing.
+func TestCommandsLeaveServersSchema(t *testing.T) {
+	dir := checkData(t)
+	olderSchema(t, dir)
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	before := tree(t, dir)
+	for _, args := range [][]string{
+		{"users", "--data", dir},
+		{"useradd", "--data", dir, "--role", "director", "ann"},
+		{"disable", "--data", dir, "ann"},
+		{"token", "list", "--data", dir},
+		{"token", "add", "--data", dir, "ann"},
+		{"backup", "--data", dir, "--out", filepath.Join(t.TempDir(), "b.zip")},
+		{"lint", "--data", dir},
+		{"export", "--data", dir, "--exporter", "confluence", "--out", filepath.Join(t.TempDir(), "f.html"), "acme"},
+		{"migrate", "--data", dir},
+	} {
+		code, out, errOut := yars(t, "password-1\n", args...)
+		want := fmt.Sprintf("yars: a server runs on %s with an older database (schema %d, this yars writes %d): ", dir, db.SchemaVersion-1, db.SchemaVersion)
+		if code == 0 || !strings.Contains(errOut, want) {
+			t.Errorf("%s: exit %d, want %q\n%s%s", args[0], code, want, out, errOut)
+		}
+	}
+	if after := tree(t, dir); after != before {
+		t.Errorf("the folder changed:\n%s", treeDiff(before, after))
+	}
+	if v, err := db.SchemaOf(db.Path(dir)); err != nil || v != db.SchemaVersion-1 {
+		t.Errorf("the database has schema %d (%v)", v, err)
+	}
+}
+
+// A database whose schema does not read may be an older one: beside a server a
+// command stops with the reason, and leaves it as it is.
+func TestCommandLeavesUnreadSchema(t *testing.T) {
+	dir := checkData(t)
+	olderSchema(t, dir)
+	defer func(f func(string) (*db.DB, error)) { openReadOnly = f }(openReadOnly)
+	openReadOnly = func(p string) (*db.DB, error) { // opened, and then nothing reads
+		d, err := db.OpenReadOnly(p)
+		if err == nil {
+			d.Close()
+		}
+		return d, err
+	}
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := yars(t, "", "users", "--data", dir); code == 0 || !strings.Contains(errOut, db.Path(dir)+": ") || !strings.Contains(errOut, "database is closed") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+	if v, err := db.SchemaOf(db.Path(dir)); err != nil || v != db.SchemaVersion-1 {
+		t.Errorf("the database has schema %d (%v)", v, err)
+	}
+	release()
+	// without a server the open itself says what is wrong, here nothing
+	if code, out, errOut := yars(t, "", "users", "--data", dir); code != 0 {
+		t.Errorf("without a server: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// Without a server the same command brings the database up to date and keeps
+// the copy of it, as before.
+func TestCommandMigratesWithoutServer(t *testing.T) {
+	dir := checkData(t)
+	olderSchema(t, dir)
+	if code, out, errOut := yars(t, "", "users", "--data", dir); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	if v, err := db.SchemaOf(db.Path(dir)); err != nil || v != db.SchemaVersion {
+		t.Errorf("the database has schema %d (%v)", v, err)
+	}
+	if _, err := os.Stat(fmt.Sprintf("%s.before-v%d", db.Path(dir), db.SchemaVersion-1)); err != nil {
+		t.Error(err)
+	}
+	// the lock is free again, for the next start
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+}
+
+// A server without its status socket still runs: it is starting or stopping, or
+// it could not open the socket. yars status says so, and makes no file.
+func TestStatusOfServerWithoutSocket(t *testing.T) {
+	dir := checkData(t)
+	before := tree(t, dir)
+	if code, out, errOut := yars(t, "", "status", "--data", dir); code != 1 || out != "" || errOut != "yars: no server is running on "+dir+"\n" {
+		t.Errorf("without a server: exit %d %q %q", code, out, errOut)
+	}
+	if after := tree(t, dir); after != before {
+		t.Errorf("the folder changed:\n%s", treeDiff(before, after))
+	}
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "yars: a server runs on " + dir + " without its status socket: it is starting or stopping, or its log says why the socket is not opened\n"
+	if code, out, errOut := yars(t, "", "status", "--data", dir); code != 1 || out != "" || errOut != want {
+		t.Errorf("with a server: exit %d %q %q", code, out, errOut)
+	}
+	release()
+	// the lock file stays, and is no sign of a server
+	if _, _, errOut := yars(t, "", "status", "--data", dir); errOut != "yars: no server is running on "+dir+"\n" {
+		t.Errorf("after the server: %q", errOut)
+	}
+}
+
+// A start waits while a command brings the database up to date: that is no
+// other server.
+func TestLockDataWaitsForCommand(t *testing.T) {
+	dir := checkData(t)
+	done, err := shareData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan error, 1)
+	go func() {
+		release, err := lockData(dir)
+		if err == nil {
+			release()
+		}
+		started <- err
+	}()
+	select {
+	case err := <-started:
+		t.Fatalf("the start did not wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	done()
+	if err := <-started; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A command that does not come to its end holds the start: after a while the
+// start says on stderr what it waits for, once.
+func TestLockDataSaysItsWait(t *testing.T) {
+	dir := checkData(t)
+	log, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	defer func(f *os.File, d time.Duration) { os.Stderr, lockSilence = f, d }(os.Stderr, lockSilence)
+	os.Stderr, lockSilence = log, 10*time.Millisecond
+	done, err := shareData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(300*time.Millisecond, done)
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	b, err := os.ReadFile(log.Name())
+	if want := `level=WARN msg="start: waiting for a yars command that brings the database up to date"`; err != nil || strings.Count(string(b), "\n") != 1 || !strings.Contains(string(b), want) {
+		t.Errorf("stderr %q %v, want one line %s", b, err, want)
 	}
 }
 

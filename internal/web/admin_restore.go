@@ -160,8 +160,8 @@ func (s *Server) restoreUpload(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, restoreField, "choose a backup file")
 		return
 	}
-	// one restore at a time: two in the same second would share the target,
-	// and the one refused would remove the other's folder
+	// one restore at a time: two in the same second would have one folder, and
+	// the second would be refused
 	s.restoreMu.Lock()
 	start = time.Now()
 	target := data + ".restored-" + time.Now().Format("20060102-150405")

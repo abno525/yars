@@ -285,6 +285,9 @@ func cmdServe(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if fs.NArg() != 0 { // the flag package stops at it: what follows would be left out unsaid
+		return fmt.Errorf("usage: yars serve [flags]: %q is not a flag", fs.Arg(0))
+	}
 	if (*cert == "") != (*key == "") {
 		return fmt.Errorf("--tls-cert and --tls-key go together")
 	}

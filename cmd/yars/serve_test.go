@@ -283,6 +283,7 @@ func TestServeRefusesClone(t *testing.T) {
 			return err
 		}},
 		{"backup", func() error { return cmdBackup([]string{"--data", clone, "--out", zip}, &out) }},
+		{"users", func() error { return cmdUsers([]string{"--data", clone}, &out) }},
 	} {
 		if err := c.run(); err == nil || err.Error() != want {
 			t.Errorf("yars %s in a clone: %v", c.name, err)
