@@ -771,7 +771,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `smtp: mail goes to the relay on this machine without TLS (smtp.plain_local_relay)` | at the start, while the setting is on (`warn`) |
 | `the engagement is reopened, but its workflow.yaml is not removed` | the commit that deletes the file failed: the engagement (`error`). It is open all the same, and the old file stays until the next Archive |
 | `the engagement is archived, but its workflow.yaml is not committed` | the commit of an Archive failed, and the database could not take the archiving back: the engagement (`error`). Reopen it and archive it again |
-| `the redaction of a report picture is not noted` | the redacted picture is stored, but the database could not note that the history holds the original: the engagement (`error`). The Report tab offers no Purge for it. Redact it once more |
+| `the mark of a redaction that failed is not taken back` | the commit of a redaction failed, and the database could not take the note of it back: the engagement and the finding, `?` for a report picture (`error`). The file is as it was, but it is marked as one with an original in the history. Purge takes the mark, and changes nothing else |
 | `engagement deleted` | an archived engagement was deleted for good: the engagement and who did it (`yars` for the retention) |
 | `retention: an archived engagement is not deleted; the next daily run tries again` | an engagement whose archive days are over could not be deleted, for example since its `engagement.yaml` does not read: the engagement and the reason (`error`) |
 | `retention: the archived engagements are not looked for` | the database could not be read: the reason (`error`) |
@@ -779,7 +779,7 @@ Each job writes one line when it ends, with `ms` and its outcome.
 | `a deletion that a stop cut off before it deleted anything is undone` | the engagement is there again, archived as before (`warn`). Delete it again if it should go |
 | `the deletion of an engagement is not finished; the daily run and the next start try again` | a file could not be removed, or git could not make the commit: the engagement and the reason (`error`). When the reason is `engagements/<id> is there again; nothing of it is removed`, somebody put a folder there: look at it and move it away |
 | `the deletions that a stop cut off are not looked for`, `late rows of deleted engagements are not removed` | the folder or the database could not be read or written: the reason (`error`). The daily run and the next start try again |
-| `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes. One more line for each engagement the finding was moved from, without the size |
+| `evidence purged` | a director's Purge from the server: the engagement, the finding and the file's size in bytes. One more line, without the size, for each other engagement where it deleted the file that a move left there |
 | `evidence is not purged where the finding was before` | the file could not be deleted in an engagement the finding was moved from: the engagement and the finding it is in now, and the reason (`error`). Nothing was deleted here: press Purge again |
 | `backup downloaded` | a backup download from Admin › System; `encrypted` says whether it is encrypted |
 | `backup: not made, a restore would refuse it` | a backup download from Admin › System was not made: a restore would refuse a name in it (`error`). The Backup panel shows the name ([Backup](#backup)) |

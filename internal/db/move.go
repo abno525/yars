@@ -160,6 +160,12 @@ func (d *DB) MovesTo(eng, fid string) ([]Move, error) {
 	return d.moves("to_eng = ? AND to_fid = ? ORDER BY from_eng, from_fid", eng, fid)
 }
 
+// MovesNowhere lists the finished moves whose end is not known: the engagement
+// is deleted.
+func (d *DB) MovesNowhere() ([]Move, error) {
+	return d.moves("done = 1 AND to_eng = '' ORDER BY from_eng, from_fid")
+}
+
 // OpenMoves lists the moves that are not finished, in the order they began.
 func (d *DB) OpenMoves() ([]Move, error) {
 	return d.moves("done = 0 ORDER BY at, from_eng, from_fid")

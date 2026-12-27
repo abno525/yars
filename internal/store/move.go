@@ -809,10 +809,13 @@ func (s *Store) finishMoves() (finished []string, err error) {
 
 // validMove reports whether the names in m can be those of a move.
 func validMove(m db.Move) bool {
-	ok := func(eng, fid, dir string) bool {
-		return ValidID(eng) && idOnlyRe.MatchString(fid) && holdsID(dir, fid) && !strings.ContainsAny(dir, `/\`)
-	}
-	return ok(m.FromEng, m.FromFid, m.FromDir) && ok(m.ToEng, m.ToFid, m.ToDir) && m.FromEng != m.ToEng
+	return validPlace(m.FromEng, m.FromFid, m.FromDir) && validPlace(m.ToEng, m.ToFid, m.ToDir) && m.FromEng != m.ToEng
+}
+
+// validPlace reports whether the names, which come from the row of a move, can
+// be those of a finding.
+func validPlace(eng, fid, dir string) bool {
+	return ValidID(eng) && idOnlyRe.MatchString(fid) && holdsID(dir, fid) && !strings.ContainsAny(dir, `/\`)
 }
 
 // moveAgain ends the open move m for u, who pressed Move again. mv.done is

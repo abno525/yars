@@ -6,7 +6,18 @@ import "testing"
 // redaction notes it again.
 func TestNoteRedactionClearsPurged(t *testing.T) {
 	d, _ := open(t)
-	if err := d.NoteRedaction("acme", "F-001", "shot.png", "alice"); err != nil {
+	takeBack, err := d.NoteRedaction("acme", "F-001", "shot.png", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// its commit failed: there is no record of it
+	if err := takeBack(); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := d.Unpurged("acme", "F-001"); err != nil || len(u) != 0 {
+		t.Fatalf("taken back %v %v", u, err)
+	}
+	if _, err := d.NoteRedaction("acme", "F-001", "shot.png", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	if u, err := d.Unpurged("acme", "F-001"); err != nil || !u["shot.png"] || len(u) != 1 {
@@ -27,8 +38,26 @@ func TestNoteRedactionClearsPurged(t *testing.T) {
 	if b, _ := d.PurgedBlobs("other"); len(b) != 0 {
 		t.Fatalf("another engagement %v", b)
 	}
+	// a redaction after the purge whose commit fails: purged as before
+	row := func() (at, by, purged string) {
+		t.Helper()
+		if err := d.QueryRow("SELECT at, by_user, purged_at FROM redactions").Scan(&at, &by, &purged); err != nil {
+			t.Fatal(err)
+		}
+		return at, by, purged
+	}
+	at, by, purged := row()
+	if takeBack, err = d.NoteRedaction("acme", "F-001", "shot.png", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := takeBack(); err != nil {
+		t.Fatal(err)
+	}
+	if a, b, p := row(); a != at || b != by || p != purged || p == "" {
+		t.Fatalf("taken back to %q %q %q, was %q %q %q", a, b, p, at, by, purged)
+	}
 	// redacted again after the purge: the new original is in history again
-	if err := d.NoteRedaction("acme", "F-001", "shot.png", "bob"); err != nil {
+	if _, err := d.NoteRedaction("acme", "F-001", "shot.png", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	if u, _ := d.Unpurged("acme", "F-001"); !u["shot.png"] {

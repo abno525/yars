@@ -273,7 +273,11 @@ func (s *Server) purgePost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
-			s.fail(w, err)
+			words := "internal error" // purged, and not in the audit log
+			if a, _, serr := s.attachmentState(ref, name); serr == nil && !a.Purged {
+				words = "Not purged: the file is still there"
+			}
+			s.failAs(w, err, words)
 			return
 		}
 	} else if !s.purgeHistory(w, r, ref, name) {
@@ -312,7 +316,7 @@ func (s *Server) purged(w http.ResponseWriter, err error, again func(status int,
 	default:
 		// before the history was rewritten (the store put the repository
 		// back), or putting it back failed: logged as any server error
-		s.fail(w, err)
+		s.failAs(w, err, "Not purged: the original is still there")
 	}
 	return false
 }

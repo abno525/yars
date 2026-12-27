@@ -104,10 +104,12 @@ func (s *Store) RedactReportAttachment(eng, name, base string, data []byte, a Ac
 		return err
 	}
 	// a BMP or WebP copy is stored as a PNG, as an upload is; the name stays
+	sent := data
 	data, _, err := PNGOf(data)
 	if err != nil {
 		return err
 	}
+	unmark := func() {}
 	return s.reportFile(eng, a, "redact", func() (string, []byte, error) {
 		cur, err := s.ReadReportAttachment(eng, "attachments/"+name)
 		switch {
@@ -117,26 +119,23 @@ func (s *Store) RedactReportAttachment(eng, name, base string, data []byte, a Ac
 			return "", nil, ErrConflict
 		case redactKind(cur) != "image":
 			return "", nil, errRedactKind
-		case bytes.Equal(cur, data):
+		case bytes.Equal(cur, sent), bytes.Equal(cur, data):
 			return "", nil, nil // no commit for it, and no original to note
 		}
+		takeBack, err := s.markRedacted(eng, reportFiles, name, "report/attachments/"+name, a)
+		if err != nil {
+			return "", nil, err
+		}
+		unmark = takeBack
 		return name, data, nil
-	}, func() {
-		// noted under the lock: a purge waits for it. The name is never logged
-		if s.db == nil {
-			return
-		}
-		if err := s.db.NoteRedaction(eng, reportFiles, name, a.GitAuthor().Name); err != nil {
-			s.Log().Error("the redaction of a report picture is not noted", "eng", eng, "err", err)
-		}
-	})
+	}, func() { unmark() })
 }
 
 // reportFile writes one report picture, with the commit "report: <verb>
 // <name>". fn runs under the engagement's lock and says which file gets which
-// bytes (no name: nothing to do; no bytes: the file goes); after, when set,
-// runs under it too, once the commit is made.
-func (s *Store) reportFile(eng string, a Actor, verb string, fn func() (name string, data []byte, err error), after func()) error {
+// bytes (no name: nothing to do; no bytes: the file goes); undo, when set,
+// runs under it too, when the commit is reported as failed.
+func (s *Store) reportFile(eng string, a Actor, verb string, fn func() (name string, data []byte, err error), undo func()) error {
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
@@ -154,11 +153,8 @@ func (s *Store) reportFile(eng string, a Actor, verb string, fn func() (name str
 		return err
 	}
 	err = s.editFile(path.Join(reportAttachDir(eng), name), "report: "+verb+" "+name, a.GitAuthor(), func([]byte) ([]byte, error) { return data, nil })
-	if err != nil {
-		return err
+	if err != nil && undo != nil {
+		undo()
 	}
-	if after != nil {
-		after()
-	}
-	return nil
+	return err
 }

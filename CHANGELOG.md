@@ -58,6 +58,9 @@ What changed for people who run or use YARS. Newest first.
 - In a Jira issue the numbers of a list are written as text where Jira would count otherwise: with code, an empty line or a second paragraph between the steps, when a step begins with another list, or when the list does not begin at 1. Lists have at most 20 levels there ([docs/exporters.md](docs/exporters.md#jira-text)).
 - When Jira does not find the issue of a finding and a new one is made, the result says so: `PEN-7 was not found, a new issue was made`. It is on Export, in `yars export` and, as `note`, in `get_export` over MCP. The old issue may still be there ([docs/deploy.md](docs/deploy.md#confluence-and-jira)).
 - The nginx example has `large_client_header_buffers 4 64k;`. Add it to your own file: without it nginx refuses Load more, Preview and Issue with many findings (414).
+- **Save** in Redact without a new box or mask changes nothing in the finding and makes no commit. On a file that was redacted before, it takes the redacted file to the retest copies that still have the original ([docs/git.md](docs/git.md#purge-and-redaction)).
+- A redaction is noted in the database before it is committed. When the note or the commit fails, the dialog says `Not redacted: the original is still there`, and the file is as it was.
+- A purge that changed nothing says `Not purged: the original is still there`, or `the file is still there` for a file kept outside git.
 
 ### Fixed
 
@@ -121,6 +124,13 @@ What changed for people who run or use YARS. Newest first.
 - Two people who send the same finding to Jira at the same time make one issue, on the website and over MCP. The second send waits for that finding. It then updates its issue, or says `not sent: …` when the first one has marked the finding reported.
 - Text sent to Jira: a line of code in three backticks no longer makes code of the text after it, and a line that begins with a number, such as `2021. Nobody`, keeps the number.
 - Text sent to Jira: a list in another list has the right level and kind, also when it is indented by a tab or by three spaces. Indented code is a code block.
+- The same redaction again, by a director or once a retest is open, reaches the retest copies that were left.
+- A redaction names the retests it could not read, and says so when it cannot read which retests there are.
+- A file that is redacted from now on keeps its **Purge** while the original is in the history, also after the server stopped in the middle of the redaction. So does a picture of the report. A file from before may lack it ([docs/known-limits.md](docs/known-limits.md#redaction)).
+- A purge that a second press finishes is in Admin › Activity (`finished, no earlier version left`). The row of one that is not finished says so.
+- Redact and the pictures of the report take a slow line, as Add file does. An upload that sends nothing any more is ended.
+- **Purge from the server** deletes the file in every engagement a moved finding was in, however often it was moved and also when an engagement in between is deleted.
+- The old address of a moved finding opens it also when an engagement in between was deleted.
 
 ## 1.3.0 (2026-12-26)
 

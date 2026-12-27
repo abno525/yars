@@ -214,17 +214,19 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 
 | Limit | Note |
 |---|---|
-| A redaction does not reach a retest copy the redactor may not edit (a complete or reported copy for a non-director, a retest they are not on) | Those copies are reported after the redaction and listed on the purge page. A director's redaction reaches them. |
+| A redaction does not reach a retest copy the redactor may not edit (a complete or reported copy for a non-director, a retest they are not on) | Those copies are reported after the redaction and listed on the purge page. A director's redaction reaches them: open **Redact** on the masked file and press **Save**, a new box or mask is not needed. |
+| A file that 1.3.0 or an earlier version redacted while the database could not be written has no **Purge** | The original is in the history. Draw one more box or mask in **Redact** and save, then purge. |
 | A redaction or a purge does not reach a file already sent to Jira | The next send uploads the masked file and deletes the earlier copy. Until both are done the issue has the original: while Jira refuses the upload or the deletion, the finding shows as failed, and the file is to be deleted in Jira by hand. |
 | A redaction finds retest copies by the file's git object id | That assumes the source and the retest use the same object format, as every repository YARS makes does. |
-| A retest the redactor cannot see is counted under "no access" when its copy cannot be read, also if it holds none | Counted, never named. |
+| A retest the redactor cannot see is counted under "no access" when its repository cannot be read, also if it holds none | Counted, never named. |
 | The purge page lists a retest whose repository cannot be read as "(could not be read)" | It may hold the original; its own page tells. |
 | Redact masks exact matches in a text | Every place with the same characters is masked. The same secret in another form (Base64, URL-encoded, in capitals, with a line break in it) stays: select that too. |
 | Redact masks nothing under 3 characters | A shorter value would be masked all over the file. Select the name before it too. |
 | A masked text is saved as UTF-8 | Binary data in it, such as a picture in a saved request, is changed. A byte order mark may stand in front. Without a mask the file stays as it is. |
 | Redact shows the first 1 MB of a text | A mask works in the whole file. A secret that stands only after the first 1 MB cannot be selected: take it out before the file goes up. |
 | A text file over 50 MB goes up without Redact | The page says so. Take secrets out of it before it goes up. |
-| A PDF, pcap, ZIP or video file is not redacted, nor is a text file over 10 MB once it is stored | Take secrets out of it before it goes up. A director can purge it from the server. |
+| A PDF, pcap, ZIP or video file is not redacted, nor is a text file over 10 MB once it is stored | Take secrets out of it before it goes up. A director or a lead of the engagement can purge it from the server. |
+| A PNG, JPEG or GIF that goes up without a box keeps what the camera or the program wrote into it, such as the place or the author | It is in every clone, and can be in the client's report. Take it out before the file goes up, or draw a box in Redact: the picture is then made anew without it. When the picture is stored already, purge its original too. |
 
 ## Website
 
@@ -269,10 +271,11 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Save all does not save a CVSS calculator left as it opened | On a finding without a CVSS vector the calculator opens at the team's standards. Its own Save writes them once all metrics are picked, 8 in CVSS 3.1 and 11 in 4.0. The impact metrics open unpicked unless the team set a usual value. Save all writes the whole vector once you change a metric, a reason or the severity. If a metric is still unpicked then, it refuses and writes nothing, the other editors included. |
 | The git history of the old engagement keeps the text and the pictures of a moved finding | A move is no purge. Who is on that team, or has a clone, can still read them there. |
 | The evidence of a moved finding stays on the server for the old engagement too, until it is purged in the new one | No page shows it there. The bytes are there twice on a disk without hard links, and in a backup. |
+| When the engagement a finding was moved to is deleted, the finding's evidence stays on the server for the old engagement | No page shows it or purges it there. Purge it before you delete the new engagement. It goes when the old engagement is deleted, or with a purge of the same file in any engagement. |
 | Redacting or purging a picture after the move does not reach the old engagement's history | A redacted picture's original is purged before a move: the Move page asks for it. Purging evidence does reach the old engagement ([git.md](git.md#evidence)). |
 | A move does not change the old client's name in the text | The Move page lists where a template put it, and the engagement's name. A name somebody typed in a finding without a template is not listed ([git.md](git.md#moved-findings)). |
 | A move does not change "F-002" or a full address in a text | The old address of a moved finding opens it, for who can open the new engagement. An address of its History or of a file does not. |
-| A finding that somebody deletes in the engagement it was moved to does not come back | Its old address then answers as one that never was. So it does after the new engagement is deleted. |
+| A finding that somebody deletes in the engagement it was moved to does not come back | Its old address then answers as one that never was. So it does after the new engagement is deleted, unless the finding was moved on from there before. |
 | A move leaves pages and issues in Confluence and Jira with the old number | The next send from the new engagement makes a new one; Confluence refuses it while the space has a page of the same title. The Move page links the old ones. |
 | A renamed finding keeps its folder name | The folder (`F-001-sql-injection`) is named from the first title. The page's address is the number (`/e/acme/f/001`), so links keep working. |
 | Times follow the browser's zone on the pages only | Admin › Activity and the lines of Admin › System › Log show the server's zone; a mail, an export, the text of a token notice and the command line are the server's too. A time in a tooltip is UTC and marked so. With JavaScript off every page shows UTC. |

@@ -78,7 +78,7 @@ func (s *Store) KeptAttachments(ref FindingRef, as []Attachment) (map[string]str
 	if err != nil {
 		return nil, err
 	}
-	moves, err := s.movesBefore(ref)
+	moves, err := s.movesBefore(ref.EngID, ref.F.Meta.ID)
 	if err != nil {
 		return nil, err
 	}

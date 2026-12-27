@@ -269,6 +269,10 @@ func TestPurgeAfterCopyRedacted(t *testing.T) {
 	if hasOriginal(t, s, fd, cp) || hasOriginal(t, s, fd, name) {
 		t.Fatal("still marked")
 	}
+	// one purge took both out, and is one row
+	if l := purges(t, s); len(l) != 1 || l[0].Detail != "1 earlier version" {
+		t.Fatalf("in the audit log %+v", l)
+	}
 }
 
 // D28: after a purge, the same original uploaded and redacted once more is
@@ -404,6 +408,83 @@ func TestPurgeCleanupFailureStillRecorded(t *testing.T) {
 	}
 	if hasOriginal(t, s, fd, name) {
 		t.Fatal("still marked after Purge again")
+	}
+}
+
+// A purge is in the audit log also when a second press finishes it: after a
+// stop between the rewrite and the cleanup, and when the row itself could not
+// be written. Until the row is there the file stays marked, so there is a
+// second press.
+func TestPurgeFinishedIsAudited(t *testing.T) {
+	stop := struct{}{}
+	first := map[string]func(t *testing.T, c markCase){
+		"stopped before the cleanup": func(t *testing.T, c markCase) {
+			defer func() {
+				if r := recover(); r != stop {
+					t.Fatalf("not stopped in the purge (%v)", r)
+				}
+				c.s.beforePurgeGC = nil
+				c.s.Invalidate(eng)
+			}()
+			c.s.beforePurgeGC = func() error { panic(stop) }
+			c.purge()
+		},
+		"no row written": func(t *testing.T, c markCase) {
+			if _, err := c.s.DB().Exec("CREATE TRIGGER no_row BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.purge(); !errors.Is(err, ErrPurgeIncomplete) {
+				t.Fatalf("a purge without its row: %v", err)
+			}
+			if _, err := c.s.DB().Exec("DROP TRIGGER no_row"); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	for name, press := range first {
+		t.Run(name, func(t *testing.T) {
+			markCases(t, func(t *testing.T, c markCase) {
+				old := engGit(t, c.dir, "rev-parse", "HEAD:"+c.path)
+				if err := c.redact(pngBytes(t, color.Black)); err != nil {
+					t.Fatal(err)
+				}
+				press(t, c)
+				if !c.marked() || len(purges(t, c.s)) != 0 {
+					t.Fatalf("after the first press: marked %v, in the audit log %+v", c.marked(), purges(t, c.s))
+				}
+				if err := c.purge(); err != nil || c.marked() || hasBlob(t, c.dir, old) {
+					t.Fatalf("the second press: %v, marked %v, on disk %v", err, c.marked(), hasBlob(t, c.dir, old))
+				}
+				l := purges(t, c.s)
+				if len(l) != 1 || l[0].Actor != "dora" || !strings.HasSuffix(l[0].Target, "/shot.png") || l[0].Detail != "finished, no earlier version left" {
+					t.Fatalf("in the audit log %+v", l)
+				}
+			})
+		})
+	}
+}
+
+// The row of a purge whose cleanup failed says that it is not finished: the
+// original can be on the disk still. The press that finishes it has a row too.
+func TestPurgeRowSaysNotFinished(t *testing.T) {
+	s, dir, fd, name, _, _ := redacted(t)
+	lock := filepath.Join(dir, "engagements", eng, ".git", "objects", "info", "commit-graph.lock")
+	if err := os.WriteFile(lock, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PurgeFromHistory(eng, fd, name, uDora); !errors.Is(err, ErrPurgeIncomplete) {
+		t.Fatalf("the cleanup did not fail: %v", err)
+	}
+	os.Remove(lock)
+	if err := s.PurgeFromHistory(eng, fd, name, uDora); err != nil {
+		t.Fatal(err)
+	}
+	var got []string // newest first
+	for _, a := range purges(t, s) {
+		got = append(got, a.Detail)
+	}
+	if want := []string{"finished, no earlier version left", "1 earlier version, not finished"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("in the audit log %q, want %q", got, want)
 	}
 }
 

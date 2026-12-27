@@ -317,8 +317,9 @@ document.addEventListener('click', function (evt) {
 });
 
 // Redact: draw black boxes on the image in a canvas, or select in a text what
-// is to be masked; Save sends the redacted copy (or, for a new file without
-// boxes or masks, the file itself).
+// is to be masked; Save sends the redacted copy, or without boxes or masks the
+// file itself (o.whole). A stored file changes nothing then, but a retest's
+// copy that a redaction before left as it was gets it.
 // yarsRx is the dialog, with cv for an image and pre for a text. It is empty
 // while its file is still read, so that no other file takes the dialog.
 var yarsRx = null;
@@ -477,6 +478,7 @@ function yarsRedactOpen(o) {
   yarsRx = {};
   (o.file ? Promise.resolve(o.file) : yarsRedactGet(o)).then(function (blob) {
     if (!blob) { end(); return null; }
+    o.whole = blob;
     if (o.text) return yarsTextOf(blob).then(function (r) { r.pre = pre; show(r); });
     var img = new Image(), objURL = URL.createObjectURL(blob);
     img.onload = function () {
@@ -582,8 +584,6 @@ document.addEventListener('click', function (evt) {
   var save = evt.target.closest('[data-redact-save]');
   if (!save) return;
   var r = yarsRx;
-  // a stored text without masks: nothing to store
-  if (r.pre && !r.o.upload && r.boxes.length === 0) { yarsRedactClose(); return; }
   var say = function (why) { yarsRedactSay(r.dlg, why); };
   var done = function (ok) {
     r.saving = false; save.disabled = false;
@@ -594,7 +594,7 @@ document.addEventListener('click', function (evt) {
   r.saving = true;
   save.disabled = true;
   say('');
-  if (r.o.upload && r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.file, r.o.name, true, say, save).then(done); return; }
+  if (r.boxes.length === 0) { yarsUpload(r.o.host, r.o.url, r.o.whole, r.o.name, r.o.upload, say, save).then(done); return; }
   var send = function (blob) {
     if (!blob) { say('Not saved'); done(false); return; }
     yarsUpload(r.o.host, r.o.url, blob, r.o.name, r.o.upload, say, save).then(done);
