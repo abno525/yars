@@ -371,15 +371,62 @@ func voidedBy(d *db.DB, eng, fid, oldHash string) []string {
 
 // mayEdit refuses who an edit of the finding m of eng: ErrNotFound for an
 // account that is not on the team (onTeam), a *workflow.Denied once the finding
-// is locked to it. A git author is asked nothing (Actor).
+// is locked to it, or was closed since its editor was opened (ClosedSince). A
+// git author is asked nothing (Actor).
 func (s *Store) mayEdit(who Actor, eng string, m finding.Meta) error {
 	if err := s.onTeam(who, eng); err != nil {
 		return err
 	}
-	if u, ok := s.actorIn(who, eng); ok && !workflow.CanEdit(u, m) {
+	u, ok := s.actorIn(who, eng)
+	if !ok {
+		return nil
+	}
+	if err := ClosedSince(u.Opened, m); err != nil {
+		return err
+	}
+	if !workflow.CanEdit(u, m) {
 		return &workflow.Denied{Reason: "this finding is " + m.Status + "; only a director or a lead can edit it"}
 	}
 	return nil
+}
+
+// ClosedSince refuses what an editor sends that was opened when the finding was
+// opened, its status then, once the finding is approved, completed, withdrawn
+// or merged since: whoever typed it does not know. What is opened on a closed
+// finding is meant for it, and opened is "" when no editor sends it.
+func ClosedSince(opened string, m finding.Meta) error {
+	if was := closedAs(opened); was < 0 || closedAs(m.Status) <= was {
+		return nil
+	}
+	if into := MergedInto(m); into != "" {
+		return &workflow.Denied{Reason: "not saved: " + m.ID + " was merged into " + into}
+	}
+	return &workflow.Denied{Reason: "not saved: " + m.ID + " is " + m.Status + " now"}
+}
+
+// closedAs is how closed a finding in status is: 0 open, 1 approved or
+// completed (reported too), 2 withdrawn; -1 for a word that is no status.
+func closedAs(status string) int {
+	switch status {
+	case "draft", "verification":
+		return 0
+	case "complete", "reported":
+		return 1
+	case workflow.Withdrawn:
+		return 2
+	}
+	return -1
+}
+
+// MergedInto is the ID of the finding that m was merged into, as Merge withdrew
+// it: a duplicate with its reason. "" for any other finding, and for one that
+// was merged before a withdrawal had a type.
+func MergedInto(m finding.Meta) string {
+	w := m.Withdrawn
+	if m.Status != workflow.Withdrawn || w == nil || w.DuplicateOf == "" || w.Reason != "merged into "+w.DuplicateOf {
+		return ""
+	}
+	return w.DuplicateOf
 }
 
 // mutateContent is mutate for content edits by who, refused once the finding

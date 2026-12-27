@@ -48,10 +48,11 @@ var YARS_PICTURE_MAX = 10 * 1024 * 1024;
 // fetch cannot. It resolves to what yarsUpload reads of fetch's answer.
 // progress (null: not asked for) gets the part that is sent, 0 to 1, and null
 // once it ends, answered or not. yarsPosts are the requests under way; one that
-// yarsFilesStop ends is rejected with yarsStopped.
+// yarsFilesStop ends is rejected with yarsStopped. headers are the request's
+// own, by name.
 var yarsPosts = [];
 var yarsStopped = new Error('stopped');
-function yarsPost(url, fd, progress) {
+function yarsPost(url, fd, progress, headers) {
   return new Promise(function (resolve, reject) {
     var x = new XMLHttpRequest();
     var end = function () {
@@ -60,6 +61,7 @@ function yarsPost(url, fd, progress) {
     };
     x.open('POST', url);
     x.setRequestHeader('HX-Request', 'true');
+    Object.keys(headers).forEach(function (k) { x.setRequestHeader(k, headers[k]); });
     if (progress) x.upload.onprogress = function (evt) { if (evt.lengthComputable) progress(evt.loaded / evt.total); };
     x.onload = function () {
       end();
@@ -110,7 +112,7 @@ function yarsPercent(host, size, save) {
 function yarsUpload(host, url, blob, name, insert, say, save) {
   var fd = new FormData();
   fd.append('file', blob, name);
-  return yarsPost(url, fd, yarsPercent(host, blob.size, save)).then(function (r) {
+  return yarsPost(url, fd, yarsPercent(host, blob.size, save), yarsOpened(host)).then(function (r) {
     return r.text().then(function (t) {
       var why = t.trim() || 'Error ' + r.status;
       if (!r.ok && say) say(why);

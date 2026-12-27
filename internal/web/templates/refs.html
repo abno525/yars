@@ -22,7 +22,7 @@
 
 {{define "refs_editor"}}
 <section class="panel editing" id="refs" data-kpanel{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
-  <form class="flush" hx-post="{{.SaveURL}}" hx-target="#refs" hx-swap="outerHTML" data-draft-via="{{.SaveURL}}" data-guard{{if .Dirty}} data-unsaved{{end}}>
+  <form class="flush" hx-post="{{.SaveURL}}" hx-target="#refs" hx-swap="outerHTML"{{template "opened" .Status}} data-draft-via="{{.SaveURL}}" data-guard{{if .Dirty}} data-unsaved{{end}}>
     <div class="panelhead">
       <div class="panelname"><h2>Classification</h2>{{template "assets_count" .Rows}}</div>
       <button type="button" class="btn ghost sm w96" name="op" value="add" hx-post="{{.SaveURL}}" hx-target="#refs" hx-swap="outerHTML">Add row</button>

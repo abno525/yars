@@ -1876,7 +1876,7 @@ document.addEventListener('click', function (evt) {
   if (via && window.htmx) {
     var vals = {op: 'draw'};
     Object.keys(d.f).forEach(function (n) { if (!yarsDraftSecret.test(n) && typeof d.f[n] === 'string') vals[n] = d.f[n]; });
-    htmx.ajax('POST', via, {event: evt, target: form.getAttribute('hx-target'), swap: 'outerHTML', values: vals});
+    htmx.ajax('POST', via, {event: evt, target: form.getAttribute('hx-target'), swap: 'outerHTML', values: vals, headers: yarsOpened(form)});
     return;
   }
   yarsDraftPut(form, d);
@@ -1931,11 +1931,25 @@ function yarsSaveAllForms(btn) {
     return base && to.indexOf(base) === 0 && to.length > base.length;
   });
 }
+// yarsOpened is what the form of a finding's editor adds to the headers of its
+// requests: the status the finding had when the editor was opened. htmx adds it
+// to the form's own; a script that sends something for the form passes it on. The
+// server refuses the text once the finding was closed since.
+function yarsOpened(form) { return JSON.parse(form.getAttribute('hx-headers') || '{}'); }
+// yarsOpenedFirst is that of the form whose finding was the least closed: Save
+// all is one request, and is refused whole.
+function yarsOpenedFirst(forms) {
+  var closed = {draft: 0, verification: 0, complete: 1, reported: 1, withdrawn: 2};
+  var rank = function (h) { return closed[h['X-Yars-Opened']]; };
+  return forms.map(yarsOpened).sort(function (a, b) { return rank(a) - rank(b); })[0];
+}
 document.addEventListener('htmx:configRequest', function (evt) {
   var btn = evt.detail.elt;
   if (!btn || btn.id !== 'save-all') return;
   var forms = yarsSaveAllForms(btn);
   if (!forms.length) { evt.preventDefault(); return; }
+  var opened = yarsOpenedFirst(forms);
+  Object.keys(opened).forEach(function (k) { evt.detail.headers[k] = opened[k]; });
   var base = btn.getAttribute('hx-post').replace(/save-all$/, '');
   forms.forEach(function (form) {
     var part = form.getAttribute('hx-post').slice(base.length);

@@ -21,6 +21,7 @@ import (
 
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/history"
 	"github.com/abno525/yars/internal/index"
@@ -254,7 +255,7 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 			if key := args(p.Arguments).str(pKey.name); t.keyed && key != "" {
 				text, replay, err = s.once(ctx, u, t, args(p.Arguments), key)
 			} else {
-				text, err = t.run(s, ctx, u, args(p.Arguments))
+				text, err = s.run(ctx, u, t, args(p.Arguments))
 			}
 			if err == nil && !replay && u.Token > 0 && actionIn(s.flow(), t, args(p.Arguments)) != db.ScopeRead {
 				s.audit(ctx, u, t, args(p.Arguments), text)
@@ -292,6 +293,42 @@ func (s *Server) Handle(ctx context.Context, u config.User, msg []byte) []byte {
 		return reply(req.ID, res, nil)
 	}
 	return reply(req.ID, nil, &rpcErr{-32601, "method not found: " + req.Method})
+}
+
+// run runs t and gives its answer. That of a tool that wrote into a finding (its
+// text, its files or its chat) has a note when the finding is closed by now: the
+// assistant may have read it before that. No write is refused for it.
+func (s *Server) run(ctx context.Context, u config.User, t tool, a args) (string, error) {
+	text, err := t.run(s, ctx, u, a)
+	writes := !t.readOnly && (t.action == "edit" || t.action == "comment")
+	if err != nil || !writes || !slices.Contains(t.required, pFinding) {
+		return text, err
+	}
+	ref, err := s.ref(a)
+	if err != nil {
+		return text, nil // the write stands, and what it is in is gone since
+	}
+	if note := closedNote(ref.F.Meta); note != "" {
+		b, err := json.Marshal(note)
+		if err != nil {
+			return "", err
+		}
+		text = strings.TrimSuffix(text, "}") + `,"note":` + string(b) + "}"
+	}
+	return text, nil
+}
+
+// closedNote says that m is approved or completed, reported, withdrawn, or
+// merged into another finding; "" while it is open.
+func closedNote(m finding.Meta) string {
+	if store.FixOpen(m.Status) {
+		return ""
+	}
+	note := m.ID + " is " + m.Status
+	if into := store.MergedInto(m); into != "" {
+		note += ": merged into " + into
+	}
+	return note
 }
 
 // validKey reports whether key is an idempotency key: 1 to 128 printable
@@ -352,7 +389,7 @@ func (s *Server) once(ctx context.Context, u config.User, t tool, a args, key st
 	case done:
 		return answer, true, nil
 	}
-	if text, err = t.run(s, ctx, u, a); err != nil {
+	if text, err = s.run(ctx, u, t, a); err != nil {
 		if derr := d.KeyDrop(tk.ID, key); derr != nil {
 			s.log().Error("mcp: a refused call's idempotency key is not freed", "req", logs.ReqID(ctx), "tool", t.name, "user", u.Username, "token", tk.ID, "err", derr)
 		}

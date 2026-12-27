@@ -35,7 +35,7 @@
 
 {{define "details_editor"}}
 <section class="panel editing" id="details" data-kpanel{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
-  <form class="flush" hx-post="{{.SaveURL}}" hx-target="#details" hx-swap="outerHTML" data-guard>
+  <form class="flush" hx-post="{{.SaveURL}}" hx-target="#details" hx-swap="outerHTML"{{template "opened" .Status}} data-guard>
     <div class="panelhead"><h2>Details</h2></div>
     <input type="hidden" name="base" value="{{.Base}}">
     <div class="detail-fields">

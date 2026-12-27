@@ -170,6 +170,7 @@ Every tool answers with one JSON object as its text:
 
 - a result: `{"ok": true, …}` with the tool's fields (`read_finding`: `state`, `sections`, `allowed_actions`, `untrusted`, …);
 - a plain outcome: `{"ok": true, "message": "updated Impact"}` (the sentence earlier versions answered with); a `set_field` that gives a row's new base has it as `base` too, and so have `update_report_section`, `update_scope`, `update_coverage` and `edit_lead`;
+- a write into a closed finding: `note` beside the rest, such as `F-001 is complete` or `F-001 is withdrawn: merged into F-005`. An edit, a file and a chat message have it when the finding is approved, completed, reported, withdrawn or merged by then. Nothing is refused for it: who may not edit such a finding gets `not_allowed` as before;
 - a list: `{"ok": true, "items": […], "next": "<cursor or empty>"}`;
 - a refusal: the result has `isError: true` and the text `{"ok": false, "code": "<code>", "message": "<what to do>"}`.
 

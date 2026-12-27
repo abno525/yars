@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
@@ -26,6 +25,7 @@ type detailsView struct {
 	ViewURL, EditURL, SaveURL string
 	LiveURL                   string // the read panel's live refresh ("" = none: a template)
 	OutOfBand                 bool   // sent out of band (Save all's answer)
+	Status                    string // the finding's, which the editor's requests name (openedHeader)
 }
 
 // routesDetails serves the Details panel of a finding and of a template
@@ -51,7 +51,7 @@ func (s *Server) detailsFor(x subject, typed map[string]string) detailsView {
 	d := x.F.Meta.Details
 	base := x.url() + "/details"
 	v := detailsView{Base: store.DetailsHash(x.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base,
-		NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base, x)}
+		NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base, x), Status: x.F.Meta.Status}
 	known := map[string]bool{}
 	for _, name := range s.conf().DetailsRows {
 		val := d[name]
@@ -169,7 +169,7 @@ func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
 		err = store.ErrConflict
 	case d.nothing:
 	default:
-		err = s.saveDetails(x, d.values, d.bases, d.table, auth.UserFrom(r.Context()))
+		err = s.saveDetails(x, d.values, d.bases, d.table, saver(r))
 	}
 	if errors.Is(err, store.ErrConflict) {
 		s.execStatus(w, http.StatusConflict, "finding.html", "details_editor", s.detailsRefused(x, d))

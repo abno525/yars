@@ -31,7 +31,8 @@ type panel struct {
 	Presence                                        presView
 	Attach                                          *attachView
 	Diff                                            *conflictDiff
-	OutOfBand                                       bool // sent out of band (Save all's answer)
+	OutOfBand                                       bool   // sent out of band (Save all's answer)
+	Status                                          string // the finding's, which the editor's requests name (openedHeader)
 }
 
 // anchor is a section's id suffix: its name in lower case, letters, marks
@@ -128,7 +129,7 @@ func (s *Server) panelFor(ref store.FindingRef, name string) panel {
 		p.HTML = s.linkAttachments(p.HTML, ref)
 	}
 	p.Presence = presView{URL: presURL(ref, name)}
-	p.LiveURL = s.liveURL(p.SaveURL, ref)
+	p.LiveURL, p.Status = s.liveURL(p.SaveURL, ref), ref.F.Meta.Status
 	p.PreviewURL = "/e/" + ref.EngID + "/preview?" + url.Values{"f": {ref.Dir}, "s": {name}}.Encode()
 	return p
 }

@@ -473,7 +473,7 @@ func (s *Server) sectionSave(w http.ResponseWriter, r *http.Request) {
 	}
 	r.ParseForm()
 	e := sectionPart(name, r.Form)
-	err := s.Store.UpdateSection(ref.EngID, ref.Dir, name, e.Body, e.Base, auth.UserFrom(r.Context()))
+	err := s.Store.UpdateSection(ref.EngID, ref.Dir, name, e.Body, e.Base, saver(r))
 	if sectionKept(err) {
 		p, status, err := s.sectionRefused(r, ref, e, err)
 		if err != nil {

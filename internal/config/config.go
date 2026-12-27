@@ -346,6 +346,9 @@ type User struct {
 	// call), for the length of that call; 0 for a person's own action. The
 	// commit's trailer, the chat row and the audit row name it.
 	Token int64 `yaml:"-"`
+	// Opened is the status the finding had when the editor a Save comes from
+	// was opened, for the length of that request; "" when nobody says it.
+	Opened string `yaml:"-"`
 	// EngRole is the role on the team of the engagement the account acts in:
 	// "", "reviewer" or "director" (a lead). It counts in that engagement only
 	// and opens no other: Store.In sets it for one call, nothing keeps it.

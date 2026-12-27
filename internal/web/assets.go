@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
@@ -25,6 +24,7 @@ type assetsView struct {
 	LiveURL                   string // the read panel's live refresh
 	OutOfBand                 bool   // sent out of band (Save all's answer)
 	Retest                    bool   // the finding was copied into a retest: each row has a result
+	Status                    string // the finding's, which the editor's requests name (openedHeader)
 }
 
 // Cols is how many columns the panel has.
@@ -110,7 +110,8 @@ func (s *Server) assetsFor(ref store.FindingRef, rows []finding.Asset) assetsVie
 	}
 	retest := ref.F.Meta.Retest != nil
 	return assetsView{Rows: rows, Base: store.AssetsHash(ref.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base, Retest: retest,
-		ReadOnly: s.Store.Archived(ref.EngID), LiveURL: s.liveURL(base, ref), TooLong: !assetsSendable(ref.F.Meta.Assets, retest)}
+		ReadOnly: s.Store.Archived(ref.EngID), LiveURL: s.liveURL(base, ref), TooLong: !assetsSendable(ref.F.Meta.Assets, retest),
+		Status: ref.F.Meta.Status}
 }
 
 func (s *Server) assetsGet(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +207,7 @@ func (s *Server) assetsPost(w http.ResponseWriter, r *http.Request) {
 		s.exec(w, "finding.html", "assets_editor", v)
 		return
 	}
-	err := s.Store.UpdateAssets(ref.EngID, ref.Dir, a.Rows, a.Base, auth.UserFrom(r.Context()))
+	err := s.Store.UpdateAssets(ref.EngID, ref.Dir, a.Rows, a.Base, saver(r))
 	switch {
 	case errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrInvalidValue):
 		v, status := s.assetsRefused(ref, a, err)
