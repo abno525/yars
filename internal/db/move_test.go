@@ -157,22 +157,60 @@ func TestKnownMoved(t *testing.T) {
 	}
 }
 
+// purgesOfBeta are the ways the rows of engagement beta go.
+var purgesOfBeta = map[string]func(*DB) error{
+	"purge":  func(d *DB) error { return d.Tx(func(tx *Tx) error { return tx.Purge("beta") }) },
+	"delete": func(d *DB) error { return d.DeleteEngagement(record("beta"), "") },
+	"sweep": func(d *DB) error {
+		if _, err := d.Exec(`INSERT INTO deleted_engagements(eng, type, source, starts, ends, findings, reported, deleted_at, deleted_by)
+			VALUES ('beta', 'x', '', '', '', 0, 0, 'x', 'dora')`); err != nil {
+			return err
+		}
+		return d.SweepDeleted()
+	},
+}
+
+// A finding that was moved on from the engagement that goes: the move that
+// brought it there leads to where the finding went next, over as many steps as
+// it took there. Rows changed by hand that lead in a circle lead nowhere.
+func TestPurgeLinksMoves(t *testing.T) {
+	step := func(from, fid, to, tofid string) Move {
+		return Move{FromEng: from, FromFid: fid, FromDir: fid + "-a", ToEng: to, ToFid: tofid, ToDir: tofid + "-b", By: "dora", At: "2026-12-24T10:00:00Z", Done: true}
+	}
+	for what, purge := range purgesOfBeta {
+		t.Run(what, func(t *testing.T) {
+			d, _ := open(t)
+			for _, m := range []Move{
+				step("acme", "F-001", "beta", "F-001"), step("beta", "F-001", "gamma", "F-004"), // on
+				step("acme", "F-002", "beta", "F-002"), step("beta", "F-002", "acme", "F-009"), // back
+				step("acme", "F-003", "beta", "F-003"), step("beta", "F-003", "beta", "F-005"), step("beta", "F-005", "gamma", "F-006"),
+				step("acme", "F-004", "beta", "F-006"), step("beta", "F-006", "beta", "F-007"), step("beta", "F-007", "beta", "F-006"),
+				step("acme", "F-005", "beta", "F-008"), step("beta", "F-008", "", ""), // gone with another engagement
+			} {
+				putMove(t, d, m)
+			}
+			if err := purge(d); err != nil {
+				t.Fatal(err)
+			}
+			for fid, want := range map[string]string{"F-001": "gamma/F-004", "F-002": "acme/F-009", "F-003": "gamma/F-006", "F-004": "/", "F-005": "/"} {
+				m, ok, err := d.MoveFrom("acme", fid)
+				if err != nil || !ok || !m.Done || m.ToEng+"/"+m.ToFid != want || m.FromDir != fid+"-a" || want != "/" && m.ToDir != m.ToFid+"-b" {
+					t.Errorf("%s: %+v %v %v, want it to lead to %s", fid, m, ok, err, want)
+				}
+			}
+			if l, err := d.MovesFrom("beta"); err != nil || len(l) != 0 {
+				t.Errorf("moves from it are left: %+v %v", l, err)
+			}
+		})
+	}
+}
+
 // What a purge leaves of the moves of an engagement: none from it; one to it
 // that is open goes too, for the finding is still where it was; one that is
 // done keeps the old number taken and leads nowhere. A deletion and the sweep
 // after it do the same.
 func TestPurgeMoves(t *testing.T) {
-	for what, purge := range map[string]func(*DB) error{
-		"purge":  func(d *DB) error { return d.Tx(func(tx *Tx) error { return tx.Purge("beta") }) },
-		"delete": func(d *DB) error { return d.DeleteEngagement(record("beta"), "") },
-		"sweep": func(d *DB) error {
-			if _, err := d.Exec(`INSERT INTO deleted_engagements(eng, type, source, starts, ends, findings, reported, deleted_at, deleted_by)
-				VALUES ('beta', 'x', '', '', '', 0, 0, 'x', 'dora')`); err != nil {
-				return err
-			}
-			return d.SweepDeleted()
-		},
-	} {
+	for what, purge := range purgesOfBeta {
 		t.Run(what, func(t *testing.T) {
 			d, _ := open(t)
 			from, open, done, other := moveOf(), moveOf(), moveOf(), moveOf()
