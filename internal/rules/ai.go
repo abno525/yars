@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/outbound"
 )
 
 // promptVersion is part of the AI results' key: a hash of systemPrompt and
@@ -287,13 +288,17 @@ func logFinding(id string) string {
 // callErr is a failed provider call in a few words for the log and for the
 // finding, which everyone on the team reads: "timeout" or "no answer" for a
 // call that got no reply (the error names the address, which can hold a
-// login), else the error's own text (the HTTP status, an empty or cut reply,
-// a reply that is no JSON: none quotes the reply).
+// login), why a redirect was not followed, else the error's own text (the HTTP
+// status, an empty or cut reply, a reply that is no JSON: none quotes the
+// reply).
 func callErr(err error) string {
 	var ue *url.Error
+	var moved *outbound.Refused
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
+	case errors.As(err, &moved): // in a url.Error too
+		return moved.Short()
 	case errors.As(err, &ue):
 		if ue.Timeout() {
 			return "timeout"

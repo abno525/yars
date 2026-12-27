@@ -410,7 +410,7 @@ func TestAIFollowsNoRedirectToAnotherHost(t *testing.T) {
 		defer first.Close()
 		r := aiRunner(t, provider, first.URL)
 		vs := r.AI(context.Background(), acr, "title", "XSS here")
-		if len(vs) != 1 || vs[0].Target != "ai" || !strings.Contains(vs[0].Message, "AI check failed") {
+		if len(vs) != 1 || vs[0].Target != "ai" || vs[0].Message != "AI check failed: redirect refused" {
 			t.Fatalf("%s: got %+v", provider, vs)
 		}
 		if got.Load() != 0 {
@@ -420,7 +420,8 @@ func TestAIFollowsNoRedirectToAnotherHost(t *testing.T) {
 }
 
 // A redirect that turns the question into a GET fails the check, also on the
-// provider's own address: whatever answers there was not asked.
+// provider's own address: whatever answers there was not asked. The finding, a
+// fix and the log say why without the address, the Test button with the host.
 func TestAIFollowsNoRedirectWithoutTheQuestion(t *testing.T) {
 	var got atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -432,11 +433,21 @@ func TestAIFollowsNoRedirectWithoutTheQuestion(t *testing.T) {
 		w.Write([]byte(hitReply("openai")))
 	}))
 	defer srv.Close()
+	lg, logged := logs.NewRecorder()
 	r := aiRunner(t, "openai", srv.URL)
-	if vs := r.AI(context.Background(), acr, "title", "XSS here"); len(vs) != 1 || vs[0].Target != "ai" || got.Load() != 0 {
-		t.Fatalf("got %+v, %d requests without the question", vs, got.Load())
+	r.Logger = lg
+	const why = "redirect refused: it turns the POST into a GET"
+	if vs := r.AI(context.Background(), acr, "title", "XSS here"); len(vs) != 1 || vs[0].Target != "ai" || vs[0].Message != "AI check failed: "+why || got.Load() != 0 {
+		t.Errorf("got %+v, %d requests without the question", vs, got.Load())
 	}
-	if _, err := r.Ping(context.Background()); err == nil || !strings.Contains(err.Error(), "it turns the POST into a GET") {
-		t.Fatalf("Test: %v", err)
+	if _, err := r.Fix(context.Background(), dotV, "rule", "Impact", "x"); err == nil || err.Error() != why {
+		t.Errorf("Fix: %v", err)
+	}
+	if failed := logged.With("ai call failed"); len(failed) != 2 || failed[0].Str("err") != why || failed[1].Str("err") != why {
+		t.Errorf("log:\n%s", logged.Text())
+	}
+	host := strings.TrimPrefix(srv.URL, "http://")
+	if _, err := r.Ping(context.Background()); err == nil || !strings.Contains(err.Error(), "redirect to "+host+" refused: it turns the POST into a GET") {
+		t.Errorf("Test: %v", err)
 	}
 }

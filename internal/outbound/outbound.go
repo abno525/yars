@@ -21,11 +21,17 @@ type Refused struct {
 	Method string // "" for a redirect to another address
 }
 
-func (e *Refused) Error() string {
-	if e.Method != "" {
-		return "redirect to " + e.Host + " refused: it turns the " + e.Method + " into a GET"
+func (e *Refused) Error() string { return "redirect to " + e.Host + " refused" + e.why() }
+
+// Short is the error without the host, for people who are not told the
+// address.
+func (e *Refused) Short() string { return "redirect refused" + e.why() }
+
+func (e *Refused) why() string {
+	if e.Method == "" {
+		return ""
 	}
-	return "redirect to " + e.Host + " refused"
+	return ": it turns the " + e.Method + " into a GET"
 }
 
 // Client is an http.Client with the timeout that follows redirects only on
