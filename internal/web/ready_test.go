@@ -2,6 +2,8 @@ package web
 
 import (
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -89,6 +91,52 @@ func TestBulkApproveSkipsOpenChecks(t *testing.T) {
 	}
 	if e.status(t) != "verification" || e.statusOf(t, "acme", clean) != "complete" {
 		t.Fatal("wrong statuses")
+	}
+}
+
+// A rules file that does not load holds Approve on the page and in the bulk
+// bar, and keeps the finding out of Ready to approve, whether Require Check is
+// on or off; once the file is right the finding is approved.
+func TestBrokenRulesFileHoldsApprove(t *testing.T) {
+	for _, require := range []bool{true, false} {
+		e := setup(t)
+		e.rules(t, noneRule, nil)
+		admin := wDora
+		admin.IsAdmin = true
+		if err := e.srv.Store.SetRequireCheck(require, admin); err != nil {
+			t.Fatal(err)
+		}
+		e.toVerification(t)
+		e.checked(t, "acme", fdir)
+		if err := e.srv.Store.Transition("acme", fdir, workflow.Clear, "", wBob); err != nil {
+			t.Fatal(err)
+		}
+		// what the four ways in say, each on its own
+		ways := func() (listed, button bool, bulk string) {
+			listed = strings.Contains(queue(e.do(t, "dora", "GET", "/inbox", nil, nil).Body.String(), "approve"), "SQL injection")
+			page := e.do(t, "dora", "GET", fpath, nil, nil).Body.String()
+			button = !strings.Contains(slotButton(t, page, "approve"), " disabled")
+			form := url.Values{"action": {"approve"}, "id": {"acme/" + fdir}}
+			return listed, button, row(e.do(t, "dora", "POST", "/inbox/bulk", form, nil).Body.String(), "acme/F-001")
+		}
+		file := filepath.Join(e.dir, ".yars", "rules", "broken.yaml")
+		if err := os.WriteFile(file, []byte("- id: no-sql\n  target: title\n  regex_forbid: '(SQL'\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e.checked(t, "acme", fdir)
+		if listed, button, bulk := ways(); listed || button || !strings.Contains(bulk, `class="denied"`) || !strings.Contains(bulk, "rule invalid (broken.yaml)") {
+			t.Errorf("Require Check %v, a broken file: in Ready to approve %v, Approve on the page %v, bulk:\n%s", require, listed, button, bulk)
+		}
+		if got := e.status(t); got != "verification" {
+			t.Fatalf("Require Check %v: the finding is %s", require, got)
+		}
+		if err := os.WriteFile(file, []byte("- id: no-sql\n  target: title\n  regex_forbid: 'zzz'\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e.checked(t, "acme", fdir)
+		if listed, button, bulk := ways(); !listed || !button || !strings.Contains(bulk, `class="ok"`) {
+			t.Errorf("Require Check %v, the file is right: in Ready to approve %v, Approve on the page %v, bulk:\n%s", require, listed, button, bulk)
+		}
 	}
 }
 

@@ -105,10 +105,11 @@ func (s *Store) blocking(act workflow.Action, ref FindingRef, hash string, u con
 }
 
 // OpenChecks lists the finding's open (undismissed) check errors and
-// warnings, notices about the rules left out: the fast rules run now, plus
-// the results of the latest check run that finished on the current content
-// (a run in progress does not hide it; script and AI rules are never run
-// here). It is the one source of
+// warnings: the fast rules run now, plus the results of the latest check run
+// that finished on the current content (a run in progress does not hide it;
+// script and AI rules are never run here). A rule that does not load is an
+// open error too, as the rules files are now: what it would find is not known.
+// Any other notice about the rules is left out. It is the one source of
 // "open checks" for the Sign off and Approve gate, the finding page and
 // Ready to approve.
 func (s *Store) OpenChecks(engID, dir string) ([]rules.Violation, error) {
@@ -137,7 +138,7 @@ func (s *Store) openChecks(ref FindingRef, hash string) ([]rules.Violation, erro
 	var all []keyed
 	seen := map[string]bool{}
 	add := func(v rules.Violation, qh string) {
-		if notice(v) || (v.Level != "error" && v.Level != "warning") {
+		if v.Level != "error" && v.Level != "warning" {
 			return
 		}
 		k := db.DismissKey(v.Rule, qh)
@@ -148,6 +149,9 @@ func (s *Store) openChecks(ref FindingRef, hash string) ([]rules.Violation, erro
 		all = append(all, keyed{v, k})
 	}
 	for _, v := range s.Linter.Lint(context.Background(), ref.F, rules.Fast) {
+		if notice(v) && v.Level != "error" {
+			continue // a target that names no configured section
+		}
 		add(v, ViolationHash(v.Target, v.Quote))
 	}
 	ds := map[string]db.Dismissal{}

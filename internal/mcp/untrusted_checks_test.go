@@ -177,6 +177,22 @@ func TestSimpleResultsOfRulesAreUntrusted(t *testing.T) {
 	f.heldBack(ben, "complete", "cannot complete: 1 open check result (no-sql)", planted+" (says the rule)")
 }
 
+// A rules file that does not load holds an action over MCP as it does on the
+// website: listed as closed, and refused in the same words.
+func TestBrokenRulesFileHoldsTheAction(t *testing.T) {
+	f := newSimpleFx(t)
+	withRuleFiles(t, f, "- id: on\n  target: title\n  regex_forbid: 'zzz'\n", nil)
+	f.ok(anna, "set_field", f001("field", "severity", "value", "high"))
+	broken := "- id: no-sql\n  target: title\n  regex_forbid: '(SQL'\n"
+	file := filepath.Join(f.dir, ".yars", "rules", "broken.yaml")
+	if err := os.WriteFile(file, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.ok(anna, "start_check", f001())
+	f.s.Store.WaitChecks()
+	f.heldBack(ben, "complete", "cannot complete: 1 open check result (no-sql)", "rule invalid (broken.yaml): no-sql: error parsing regexp: missing closing ): `(SQL`")
+}
+
 // restartedWithRules is f's server started again, with its rules.
 func restartedWithRules(t *testing.T, f *fx) *fx {
 	t.Helper()

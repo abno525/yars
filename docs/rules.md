@@ -233,7 +233,7 @@ A script that can't run reports a violation with target `rules` at the rule's le
 | `rule failed: <stderr>` or `rule failed: output too large` | stderr over 64 KB: the rule fails even when the script exits 0 |
 | `rule failed: invalid output (want a JSON array): …` | Not a JSON array |
 
-A rules file with a mistake reports `rule invalid (<file>): …`, always as an error, whatever the rule's level:
+A rules file with a mistake reports `rule invalid (<file>): …`, always as an error, whatever the rule's level. It holds Submit, Sign off, Approve and Complete of every finding, with Require Check on and off, because nobody knows what the rule would have found. It cannot be dismissed. It ends when the file is right again; with Require Check on, a new Check follows, as after every change of a rule.
 
 | Cause | Message ends with |
 |---|---|
