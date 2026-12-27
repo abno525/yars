@@ -345,6 +345,48 @@ func TestPDFCharactersAsTyped(t *testing.T) {
 	}
 }
 
+// Lists and quotes in each other are printed, nine of a kind and nineteen in
+// all: LaTeX alone has four levels of one kind and six in all, and stops at the
+// next.
+func TestPDFDeepLists(t *testing.T) {
+	nest := func(marker string, step, from int) string {
+		var b strings.Builder
+		for i := range 9 {
+			b.WriteString(strings.Repeat(" ", step*i+from) + marker + " level" + strconv.Itoa(i+1) + "\n")
+		}
+		return b.String()
+	}
+	both := nest("-", 2, 0) + nest("1.", 3, 18)
+	for name, c := range map[string]struct {
+		text   string
+		levels int
+	}{
+		"bullets":            {nest("-", 2, 0), 9},
+		"numbers":            {nest("1.", 3, 0), 9},
+		"quotes":             {strings.Repeat("> ", 19) + "level1\n", 1},
+		"numbers in bullets": {both, 18},
+		"both in a quote":    {"> " + strings.ReplaceAll(strings.TrimSpace(both), "\n", "\n> ") + "\n", 18},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := oneFinding(t)
+			in.Findings[0].SetSection("Impact", c.text+"\nBetween.\n\n- after\n  1. inner\n  2. second\n\nThe end.")
+			text := strings.Join(madePDF(t, in), "\n")
+			if n := strings.Count(text, "level"); n != c.levels {
+				t.Errorf("%d levels, want %d:\n%s", n, c.levels, text)
+			}
+			// the numbers of a list, and the lists after a deep one, are as before
+			for _, want := range []string{`• +after`, `1\. +inner`, `2\. +second`, `The end\.`} {
+				if !regexp.MustCompile(want).MatchString(text) {
+					t.Errorf("no %s in\n%s", want, text)
+				}
+			}
+			if name == "numbers" && len(regexp.MustCompile(`(?m)^ *(1|a|i|A)\. +level|\(a\) +level`).FindAllString(text, -1)) != c.levels {
+				t.Errorf("a level has no number:\n%s", text)
+			}
+		})
+	}
+}
+
 // A section's name and a severity are in capitals, whatever their letters.
 func TestReportCapitals(t *testing.T) {
 	const html = `<div class="rp-fhead" data-bg="112233" data-fg="FFFFFF" data-sev="Höchst"><span class="rp-ftitle">Login</span></div>` +

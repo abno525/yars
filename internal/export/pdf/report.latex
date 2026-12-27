@@ -100,6 +100,27 @@ $endif$
 \yarsboxchar{☐}{\square}{\yarsopen}
 \yarsboxchar{☒}{\boxtimes}{\yarsdone}
 \yarsboxchar{☑}{\boxtimes}{\yarsticked}
+% LaTeX stops at the fifth list of a kind in each other, and at the seventh list
+% or quote in all: nine and nineteen here. What is deeper looks as the last of
+% LaTeX's own does, a number is a plain one
+\makeatletter
+\patchcmd\itemize{>\thr@@}{>8}{}{}
+\patchcmd\enumerate{>\thr@@}{>8}{}{}
+\patchcmd\list{>5}{>18}{}{}
+\newcount\yarsdeep
+\yarsdeep=5
+\loop\ifnum\yarsdeep<10
+  \expandafter\let\csname labelitem\romannumeral\yarsdeep\endcsname\labelitemiv
+  \newcounter{enum\romannumeral\yarsdeep}
+  \expandafter\edef\csname labelenum\romannumeral\yarsdeep\endcsname{\noexpand\arabic{enum\romannumeral\yarsdeep}.}
+  \advance\yarsdeep by 1
+\repeat
+\yarsdeep=7
+\loop\ifnum\yarsdeep<20
+  \expandafter\let\csname @list\romannumeral\yarsdeep\endcsname\@listvi
+  \advance\yarsdeep by 1
+\repeat
+\makeatother
 $if(highlighting-macros)$
 $highlighting-macros$
 $endif$
