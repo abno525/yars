@@ -241,7 +241,7 @@ The tag has the name the status has in Jira. Its colour comes from the key of th
 | Jira answers that there is no such issue (404) | `not found`, red |
 | not read yet | none, only the issue's key |
 
-- **Permission.** The account of the server's key must be allowed to see the issues (Browse projects). What Jira answers without that was not confirmed: after a 404 the tag says `not found`, after a 403 the last status stays.
+- **Permission.** The account of the server's key must be allowed to see the issues (Browse projects). By Atlassian's documentation Jira answers 404 without it, as for a deleted issue: the tag says `not found`, and [the next send makes a new issue](deploy.md#confluence-and-jira). After a 403 the last status stays.
 - **Limits of Jira.** When Jira answers that it had too many requests (429), YARS stops asking it and waits as long as the answer says, a day at most. Without a time it asks again 15 minutes later. One Jira is asked for 5 minutes at a time at most; the rest is first the next time.
 - **Errors.** When a status cannot be read, the last one stays. The log says why ([deploy.md](deploy.md#logs)). A send asks no more after the first status it did not get.
 - **Changed destinations.** The status of an issue is not read any more when its destination was removed or renamed (its file has another name), or has another address or project. The page goes on showing the last status, and nothing marks it as old. The next send to a destination replaces it on the page with the issue of that send.

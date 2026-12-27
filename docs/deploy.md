@@ -217,6 +217,8 @@ With the server's key of a Jira destination set, the server asks that Jira every
 
 A send of several findings reads each one when its turn comes. One that was reopened meanwhile is not sent, and none is once the engagement is archived or the sender may no longer send: the result says `not sent: …`. A finding whose text or files change while it is sent stays complete, with `not marked reported: the finding changed while it was sent`. The same holds for a file that marks its findings reported. Send it again to bring the new text there.
 
+A finding sent to Jira again updates its issue. When Jira does not find that issue, YARS makes a new one, and the result says so: `PEN-7 was not found, a new issue was made`. Jira answers the same 404 for an issue that was deleted and for one that the key's account may not see. If the old issue is still there, there are two now: give the account the permission Browse projects, and close one of them.
+
 When two people send the same finding at the same time, the second send waits for the first one's page or issue and updates it. It waits for that finding alone, not for the whole send of the other.
 
 `yars export` holds to the same, but for the wait: it does not know of a send that runs on the server. It prints the address of each issue it made or updated and goes on after one that failed; it ends with exit code 1 then. `--mark --as <account>` marks what arrived: the account is a director or a lead of the engagement. Nothing of an archived engagement is sent or marked. A file can still be made of it.

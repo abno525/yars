@@ -296,7 +296,7 @@ func TestJiraKnownIssue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it := res.Items[0]; it.Action != "updated" || it.Remote.ID != "PEN-7" || len(j.jql) != 0 || j.n != 0 {
+	if it := res.Items[0]; it.Action != "updated" || it.Remote.ID != "PEN-7" || it.Note() != "" || len(j.jql) != 0 || j.n != 0 {
 		t.Fatalf("known %+v calls %v", it, j.calls)
 	}
 	delete(j.issues, "PEN-7")
@@ -306,6 +306,8 @@ func TestJiraKnownIssue(t *testing.T) {
 	}
 	if it := res.Items[0]; it.Action != "created" || it.Remote.ID != "PEN-1" || j.n != 1 {
 		t.Fatalf("gone %+v calls %v", it, j.calls)
+	} else if it.Note() != "PEN-7 was not found, a new issue was made" {
+		t.Errorf("gone, and the result says %q", it.Note())
 	}
 	// other failures of the update are errors, nothing is created
 	j.issues["PEN-7"] = nil

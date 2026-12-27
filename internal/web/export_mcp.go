@@ -127,7 +127,7 @@ func (x mcpExports) Job(u config.User, engID, tok string) (mcp.ExportJob, bool) 
 	}
 	if ok && !strings.HasPrefix(rec.Destination, mcpDownload) {
 		for _, i := range itemsOf(rec) {
-			j.Sent = append(j.Sent, mcp.SentFinding{ID: i.ID, URL: i.URL, Error: i.Error, OK: i.OK, Marked: i.Marked})
+			j.Sent = append(j.Sent, mcp.SentFinding{ID: i.ID, URL: i.URL, Error: i.Error, Note: i.Note, OK: i.OK, Marked: i.Marked})
 		}
 	}
 	return j, true

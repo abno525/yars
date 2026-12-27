@@ -115,10 +115,12 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			fields["priority"] = map[string]string{"name": p}
 		}
 		update, _ := json.Marshal(map[string]any{"fields": fields})
-		// put updates an issue; false when it is gone
+		lost := "" // the issue that was not found
+		// put updates an issue; false when it is deleted, or the key may not see it
 		put := func(key string) (bool, error) {
 			_, err := call("PUT", base+"/rest/api/2/issue/"+url.PathEscape(key), update)
 			if notFound(err) {
+				lost = key
 				return false, nil
 			}
 			return err == nil, err
@@ -182,6 +184,9 @@ func (r *Runner) jira(ctx context.Context, e Exporter, in Input) (Result, error)
 			key, action = out.Key, "created"
 		}
 		it := Item{ID: f.Meta.ID, URL: base + "/browse/" + key, Remote: Remote{ID: key}, Action: action}
+		if action == "created" {
+			it.NotFound = lost
+		}
 		res.Items = append(res.Items, it)
 		if res.URL == "" {
 			res.URL = it.URL

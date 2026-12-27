@@ -695,12 +695,24 @@ type Result struct {
 }
 
 // Item is one finding's page or issue. Action is "created" or "updated".
-// Status is a Jira issue's after the send, zero when it was not read.
+// Status is a Jira issue's after the send, zero when it was not read. NotFound is
+// the issue the finding had, when Jira did not find it and this one was made.
 type Item struct {
-	ID, URL string
-	Remote  Remote
-	Action  string
-	Status  Status
+	ID, URL  string
+	Remote   Remote
+	Action   string
+	Status   Status
+	NotFound string
+}
+
+// Note is what whoever sent it should know of an item that arrived, "" for
+// nothing. Jira answers for an issue the key may not see as for one that is
+// deleted: there may be two now.
+func (it Item) Note() string {
+	if it.NotFound == "" {
+		return ""
+	}
+	return it.NotFound + " was not found, a new issue was made"
 }
 
 // Remote is a page or issue at a service: the Jira issue key or the

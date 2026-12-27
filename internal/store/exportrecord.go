@@ -24,6 +24,7 @@ type SentItem struct {
 	Error  string `json:"error,omitempty"` // why it is not sent, or not marked
 	URL    string `json:"url,omitempty"`
 	Action string `json:"action,omitempty"` // created | updated (a page or issue)
+	Note   string `json:"note,omitempty"`   // what else to know of it: its earlier issue was not found
 	// Retried: a failed finding sent again by a later send, never twice
 	Retried bool `json:"retried,omitempty"`
 }

@@ -200,6 +200,7 @@ func (s *Server) deliver(ctx context.Context, u config.User, eng store.Engagemen
 			// also the page a failed send made: the next send fills it
 			if len(res.Items) == 1 && res.Items[0].Remote.ID != "" {
 				it := res.Items[0]
+				items[i].Note = it.Note()
 				if err == nil {
 					items[i].Action = it.Action
 				}

@@ -336,17 +336,23 @@ func cmdExport(args []string, out io.Writer) (int, error) {
 			one, err := run.Run(ctx, *ex, in)
 			in.SkipStatus = in.SkipStatus || one.StatusFailed // another read could take as long
 			remember(one)
+			if len(one.Items) == 1 {
+				it.Note = one.Items[0].Note()
+			}
 			if err != nil {
 				failed, pause = append(failed, err), export.TooMany(err)
 				it.Error = err.Error()
-				continue
+			} else {
+				it.OK, it.URL = true, one.URL
+				if len(one.Items) == 1 {
+					it.Action = one.Items[0].Action
+				}
+				arrived = append(arrived, ref)
+				fmt.Fprintln(out, "published:", one.URL)
 			}
-			it.OK, it.URL = true, one.URL
-			if len(one.Items) == 1 {
-				it.Action = one.Items[0].Action
+			if it.Note != "" {
+				fmt.Fprintln(out, id+":", it.Note)
 			}
-			arrived = append(arrived, ref)
-			fmt.Fprintln(out, "published:", one.URL)
 		}
 	} else {
 		for _, p := range picked {
