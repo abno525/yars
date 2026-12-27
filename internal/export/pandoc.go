@@ -57,8 +57,8 @@ func (r *Runner) pandoc(ctx context.Context, e Exporter, in Input) (Result, erro
 	// both go to pandoc as arguments too
 	in.Engagement.Name, in.Engagement.Client = xmlChars(in.Engagement.Name), xmlChars(in.Engagement.Client)
 	// pandoc reads the same sanitised XHTML as the Confluence export: raw
-	// HTML from findings is already stripped, and <br/> in table cells
-	// becomes a real line break in every output format.
+	// HTML from findings is already escaped, and YARS's own <br/> in table
+	// cells becomes a real line break in every output format.
 	// --sandbox: pandoc may not read or fetch anything but its arguments. The
 	// finding's attachments are in the text as data URIs; the themes' filters
 	// read them from tmp, which is the folder pandoc runs in.
