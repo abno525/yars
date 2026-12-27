@@ -103,10 +103,10 @@ func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor)
 // later then leaves a section no text but its own. No new name is on the list
 // now (nameOfAnother), so no page shows a text under one, and a save that is
 // refused after some are deleted takes nothing off a page. What a section left
-// that was taken off the list is deleted, one commit each: git keeps it. Any
-// other text may be what a stopped rename left. It stays for the section that
-// had the name before, when that has no other text, and refuses the rename of
-// any other (PlaceError).
+// that was taken off the list, with no name that came, is deleted, one commit
+// each: git keeps it. Any other text may be what a stopped rename left. It stays
+// for the section that is known to have had the name (nameLeft), when that has no
+// other text, and refuses the rename of any other (PlaceError).
 func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
 	olds := renamedOlds(ch.Renames.Reports)
 	if len(olds) == 0 {
@@ -124,7 +124,7 @@ func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
 		return err
 	}
 	// git is asked once, and only when there is such a text
-	lists := sync.OnceValues(func() ([][]string, error) { return s.reportLists(ch.Was.ReportSections) })
+	history := sync.OnceValues(func() ([]reportStep, error) { return s.reportSteps(ch.Was.ReportSections) })
 	var left []struct{ eng, name string }
 	for _, id := range ids {
 		if _, err := s.Engagement(id); err != nil {
@@ -143,11 +143,11 @@ func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
 			if err != nil {
 				return reportStop(id, err)
 			}
-			l, err := lists()
+			steps, err := history()
 			if err != nil {
 				return err
 			}
-			switch removed, earlier := nameLeft(l, ReportFile(o), ReportFile(n)); {
+			switch removed, earlier := nameLeft(steps, ReportFile(o), ReportFile(n)); {
 			case removed:
 				left = append(left, struct{ eng, name string }{id, n})
 			case !earlier || SectionText(own) != "":
@@ -176,56 +176,124 @@ func stillHasText(name string) error {
 	return fmt.Errorf("%w: %s still has text; add it as a row first", ErrInvalidValue, name)
 }
 
-// reportLists are the lists of report sections there have been, each as the
-// sections' files, newest first: now, which may be in no commit, those of
-// config.yaml's commits, and the default one, which held before the first.
-func (s *Store) reportLists(now []string) ([][]string, error) {
+// reportsBefore starts the line of a commit of config.yaml that has the report
+// sections as they were before a save, each by its file, and a renamed one with
+// its new file: "scope>reach methodology". The lists alone do not tell a rename
+// from a removal with an addition.
+const reportsBefore = "Report-Sections-Before: "
+
+// reportRecord is that line for ch, "" for a save that leaves the list as it is.
+func reportRecord(ch StructureChange) string {
+	if slices.Equal(ch.Was.ReportSections, ch.Now.ReportSections) {
+		return ""
+	}
+	var fs []string
+	for _, o := range ch.Was.ReportSections {
+		f := ReportFile(o)
+		if n, ok := ch.Renames.Reports[o]; ok {
+			f += ">" + ReportFile(n)
+		}
+		fs = append(fs, f)
+	}
+	return reportsBefore + strings.Join(fs, " ")
+}
+
+// readReportRecord reads the line of reportRecord back from a commit: the files
+// before, and of the renamed ones new → old. Both are nil when it has none.
+func readReportRecord(commit string) (was []string, renamed map[string]string) {
+	for line := range strings.Lines(commit) {
+		rec, ok := strings.CutPrefix(line, reportsBefore)
+		if !ok {
+			continue
+		}
+		renamed = map[string]string{}
+		for _, f := range strings.Fields(rec) {
+			o, n, ok := strings.Cut(f, ">")
+			if ok {
+				renamed[n] = o
+			}
+			was = append(was, o)
+		}
+		return was, renamed
+	}
+	return nil, nil
+}
+
+// reportStep is a change of the list of report sections, each by its file.
+// renamed is new → old, nil where only the lists are known.
+type reportStep struct {
+	was, now []string
+	renamed  map[string]string
+}
+
+// reportSteps are the changes there have been, newest first: from names, the
+// list now, which may be in no commit, back through config.yaml's commits to the
+// default list, which held before the first.
+func (s *Store) reportSteps(names []string) ([]reportStep, error) {
 	es, err := s.repo.LogFile(configFile)
 	if err != nil {
 		return nil, err
 	}
-	specs := make([]string, len(es))
-	for i, e := range es {
-		specs[i] = e.Hash + ":" + configFile
+	var specs []string
+	for _, e := range es {
+		specs = append(specs, e.Hash+":"+configFile, e.Hash) // the file, and the commit with its message
 	}
-	raws, err := s.repo.Blobs(specs)
+	objs, err := s.repo.Blobs(specs)
 	if err != nil {
 		return nil, err
 	}
-	names := [][]string{now}
-	for _, raw := range append(raws, nil) { // nil: all defaults
+	files := func(names []string) (fs []string) {
+		for _, x := range names {
+			fs = append(fs, ReportFile(x))
+		}
+		return fs
+	}
+	now := files(names)
+	var steps []reportStep
+	back := func(was []string, renamed map[string]string) {
+		steps = append(steps, reportStep{was, now, renamed})
+		now = was
+	}
+	for i := 0; i < len(objs); i += 2 {
 		// a version that is refused today counts when its names can be read
-		if c, _ := config.Parse(raw); len(c.ReportSections) > 0 {
-			names = append(names, c.ReportSections)
+		c, _ := config.Parse(objs[i])
+		if len(c.ReportSections) == 0 {
+			continue
+		}
+		back(files(c.ReportSections), nil)
+		// not the list of the commit before, when the file was changed by hand
+		// in between
+		if was, renamed := readReportRecord(string(objs[i+1])); was != nil {
+			back(was, renamed)
 		}
 	}
-	lists := make([][]string, len(names))
-	for i, l := range names {
-		for _, x := range l {
-			lists[i] = append(lists[i], ReportFile(x))
-		}
-	}
-	return lists, nil
+	back(files(config.Default().ReportSections), nil)
+	return steps, nil
 }
 
-// nameLeft is how name was last taken off the lists of reportLists. removed: no
-// name came onto the list in that save, so it was no rename. earlier: section
-// may have had the name, followed back through the names it had. A name that
-// came may stand for any that left in the same save: a list does not tell a
-// rename from a removal with an addition. A name on no list is neither.
-func nameLeft(lists [][]string, section, name string) (removed, earlier bool) {
+// nameLeft is how name was last taken off the list in steps. removed: no name
+// came in that save, so it was no rename. earlier: section had the name, followed
+// back through the names it had. Where only the lists are known, one name that
+// came for one that left is a rename, and of more nobody knows. A name that was
+// on no list is neither.
+func nameLeft(steps []reportStep, section, name string) (removed, earlier bool) {
 	less := func(a, b []string) []string {
 		return slices.DeleteFunc(slices.Clone(a), func(x string) bool { return slices.Contains(b, x) })
 	}
-	had := []string{section}
-	for i, older := range lists[1:] {
-		came, left := less(lists[i], older), less(older, lists[i])
-		renamed := slices.ContainsFunc(came, func(x string) bool { return slices.Contains(had, x) })
-		if slices.Contains(left, name) {
-			return len(came) == 0, renamed
+	for _, st := range steps {
+		came, left := less(st.now, st.was), less(st.was, st.now)
+		if slices.Contains(came, section) {
+			switch {
+			case st.renamed != nil:
+				section = st.renamed[section] // "": it was added
+			case len(came) == 1 && len(left) == 1:
+				section = left[0]
+			default:
+				section = ""
+			}
 		}
-		if renamed {
-			had = append(had, left...)
+		if slices.Contains(left, name) {
+			return len(came) == 0, section == name
 		}
 	}
 	return false, false

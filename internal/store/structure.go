@@ -190,9 +190,13 @@ func (s *Store) writeStructure(ch StructureChange, who Actor) (loaded config.Con
 			targets[prefix+o] = prefix + to
 		}
 	}
+	msg := "config: report structure"
+	if rec := reportRecord(ch); rec != "" {
+		msg += "\n\n" + rec
+	}
 	dir := rules.DirFor(s.repo.Dir)
 	var before *rules.Set
-	err = s.EditSettings("config: report structure", who, func(read func(string) ([]byte, error)) ([]SettingsFile, error) {
+	err = s.EditSettings(msg, who, func(read func(string) ([]byte, error)) ([]SettingsFile, error) {
 		raw, err := read(configFile)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err

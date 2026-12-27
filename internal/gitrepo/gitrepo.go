@@ -532,7 +532,8 @@ func IsCommitID(s string) bool {
 }
 
 // Blobs reads files at revisions ("<rev>:<path>" each) in one git process;
-// a missing one is nil.
+// a missing one is nil. A commit's hash gives the commit itself, its message
+// last.
 func (r *Repo) Blobs(specs []string) ([][]byte, error) {
 	if len(specs) == 0 {
 		return nil, nil

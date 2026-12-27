@@ -521,6 +521,35 @@ func TestStructureReportNameUsedAgain(t *testing.T) {
 	}
 }
 
+// A row that is taken out in the save that renames another leaves its text under
+// its name. The other one does not get it either with a name in between, as the
+// page's first refusal can lead to.
+func TestStructureReportNameTakenOffBesideARename(t *testing.T) {
+	e := setup(t)
+	if err := e.srv.Store.UpdateReportSection("acme", "Methodology", "Two weeks, grey box.", "", wAlice); err != nil {
+		t.Fatal(err)
+	}
+	v := e.structForm()
+	dropRow(v, "report", "Methodology")
+	retype(v, "report", "Scope", "Methodology")
+	code, b := e.structPost(t, v, "save")
+	if code != http.StatusBadRequest || !strings.Contains(b, "is still another row&#39;s name") {
+		t.Fatalf("the name of the row taken out: %d", code)
+	}
+	v = drawnStruct(t, b)
+	retype(v, "report", "Methodology", "Reach")
+	e.structSave(t, v)
+	v = e.structForm()
+	retype(v, "report", "Reach", "Methodology")
+	code, b = e.structPost(t, v, "save")
+	if got := between(b, `<span class="pstate error" title="`, "</span>"); code != http.StatusBadRequest || !strings.Contains(got, "engagements/acme: report sections: invalid value: Methodology still has text; add it as a row first") {
+		t.Errorf("with a name in between: %d %s", code, got)
+	}
+	if b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String(); strings.Contains(b, "grey box") {
+		t.Errorf("the Report tab:\n%s", between(b, `<div class="finding-main">`, "<aside"))
+	}
+}
+
 // A report section that cannot be renamed in an engagement is said on the page,
 // which does not say Saved, and an admin who does not see that engagement is
 // not told which it is.
