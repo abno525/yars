@@ -21,6 +21,11 @@ What changed for people who run or use YARS. Newest first.
 - A Confluence page that has a picture under the wrong ending gets it under the new name at the next send. The old one is deleted.
 - A section has at most 128 KB of text, in a finding, a report and a template. A longer one is refused, on the website and over MCP, and the editor keeps what you typed. Put a long output into an attached file. A section that is longer already stays in the reports, and everything else of its finding can be saved. Its page shows it as it was typed, and it can be saved or merged once it is shorter ([docs/known-limits.md](docs/known-limits.md#website)).
 - The tables of one text have at most 50,000 cells together. A table that goes past them shows as it was typed, on the page and in the reports ([docs/known-limits.md](docs/known-limits.md#website)).
+- Admin › Structure refuses a save in which a row takes the name that another row gives up in the same save, by a rename or by its removal. Save the first change, then use the name ([docs/known-limits.md](docs/known-limits.md#website)).
+- Admin › Structure can refuse to rename a report section to a name that still has text in an engagement, and says in which. It does so when the text may be another section's own ([docs/known-limits.md](docs/known-limits.md#website)).
+- When a save on Admin › Structure changes the report sections, the message of its commit says what they were and which were renamed (`Report-Sections-Before:`).
+- The ID of a new engagement or retest has at most 64 characters, on the website and over MCP. Longer IDs from before stay as they are.
+- Over MCP, `update_report_section` with the text the section has already writes nothing. Its answer has the `base` of the text as it stands.
 - A webhook receiver that answers with a redirect 301, 302 or 303 counts as failed. The event never reached the page behind such a redirect. Answer with a 2xx status, or give the webhook the address behind the redirect. 307 and 308 are followed as before ([docs/webhooks.md](docs/webhooks.md)).
 - A client that reads MCP answers finds some texts in another place ([docs/mcp.md](docs/mcp.md#other-peoples-text)):
   - The reason of an action in `allowed_actions` and the refusal of `transition` count the check results and name their rules: `cannot sign off: 2 open check results (no-sql, style)`. The messages of the results are in `untrusted.detail`.
@@ -32,6 +37,12 @@ What changed for people who run or use YARS. Newest first.
 
 - Text in angle brackets was missing from the PDF, Word and HTML reports, Confluence, the preview and `html_sections` of the export scripts: of `https://<tenant>.example`, `<tenant>` was left out, and after a line that starts with an element the lines up to the next blank one. The reports now have what the finding page shows. Look through reports you have sent if their findings have such text.
 - A typed `<br>` or `<b>` shows as text in the reports, as on the finding page. Only an HTML comment is left out ([docs/exporters.md](docs/exporters.md)).
+- A report section renamed in Admin › Structure keeps its own text when an earlier section had the new name (before: the report printed the earlier one's text). The older text is in the git history. When a report already shows the wrong text: add the section's earlier name as a new row in Admin › Structure and save. Its own text is there again; then take off the row with the wrong one.
+- Admin › Structure says where a rename of a report section stopped (before: the page said Saved, and only the log had it).
+- A row of the Details table that starts with a tab, or with a line separator, is saved as it was typed. It was an internal error.
+- Save on an empty section that you left empty writes nothing and keeps the sign-offs. The same holds for a section of the report and of a template.
+- A section added to a file whose text has no heading starts on a line of its own (before: its heading stood at the end of the last line).
+- An ID that is too long for the disk was an internal error on New engagement, New retest and over MCP. It is refused with the limit.
 - A backup restores whatever the attachments, scripts, evidence and engagements in it are called. If `yars restore` refused a backup of an earlier version because of a git folder outside `.git`, try it again with this version.
 - `yars backup` says why when a backup would not restore. Before, it always spoke of the server that is writing. **Download backup** in Admin › System looks at the names in the ZIP too: when a restore would refuse one, there is no download and the panel says which ([docs/deploy.md](docs/deploy.md#backup)).
 - Of two restores into the same new folder one now fails before it unpacks and leaves the other alone. Before, both wrote into the folder, and the one that failed could delete files of the other.
