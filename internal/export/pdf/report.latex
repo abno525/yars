@@ -24,12 +24,14 @@
 \usepackage[hidelinks]{hyperref}
 
 % ---------- fonts ----------
+% TeXOff: a pair such as << or ,, and a straight quote stay as they are typed.
+% fontspec makes other characters of them by default
 \IfFontExistsTF{IBMPlexSans-Regular.otf}{%
-  \setmainfont{IBMPlexSans}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]%
-  \setsansfont{IBMPlexSans}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]%
+  \setmainfont{IBMPlexSans}[Extension=.otf,Ligatures=TeXOff,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]%
+  \setsansfont{IBMPlexSans}[Extension=.otf,Ligatures=TeXOff,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic]%
 }{\IfFontExistsTF{texgyreheros-regular.otf}{%
-  \setmainfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]%
-  \setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]%
+  \setmainfont{texgyreheros}[Extension=.otf,Ligatures=TeXOff,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]%
+  \setsansfont{texgyreheros}[Extension=.otf,Ligatures=TeXOff,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]%
 }{}}
 \IfFontExistsTF{IBMPlexMono-Regular.otf}{%
   \setmonofont{IBMPlexMono}[Extension=.otf,UprightFont=*-Regular,BoldFont=*-Bold,ItalicFont=*-Italic,BoldItalicFont=*-BoldItalic,Scale=0.92]%

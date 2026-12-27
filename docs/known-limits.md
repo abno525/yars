@@ -178,6 +178,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | A long word in a brand's name can run off the cover of the PDF | A name breaks only between words. A word of about 30 letters fills the line; beside a classification of 40 characters, one of about 22. A logo takes the name's place. |
 | The classification `false`, in any case, prints nothing in the PDF, and `TRUE` prints `true` | pandoc takes those words for no and yes. The preview shows them as written. |
 | A letter that the PDF's font does not have is missing there, without an error | The font is IBM Plex when the server has it, else TeX Gyre Heros, which has no Cyrillic or Japanese. The preview shows every letter. |
+| On a server with neither IBM Plex nor TeX Gyre Heros the PDF prints some characters as others | A straight quote as a curly one, a backtick as a quote, and `<<`, `>>` and `,,` as one character each. Text in code is right. Install one of the two fonts ([deploy.md](deploy.md)). |
 | Deleting the brand `default` is not refused when engagements print it without naming it | Their reports have YARS's own cover from then on. Export › Brands says how many they are before it deletes it. Deleting a brand an engagement names is refused. |
 
 ## Webhooks and mail
