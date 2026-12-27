@@ -12,6 +12,7 @@ import (
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/rules"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // scriptFinds gives the rule scr a script that reports the results, a JSON
@@ -39,6 +40,17 @@ func openMessages(t *testing.T, s *Store, fd string) []string {
 	return out
 }
 
+// deniedWords are YARS's own words for what holds Sign off now, which count
+// the open results.
+func deniedWords(t *testing.T, s *Store, fd string) string {
+	t.Helper()
+	d, err := s.BlockingNow(eng, fd, workflow.Clear, uBob)
+	if err != nil || d == nil {
+		t.Fatalf("nothing holds Sign off: %v", err)
+	}
+	return d.Own
+}
+
 const (
 	noProof   = `{"message":"No proof of concept"}`
 	noVersion = `{"message":"No affected version"}`
@@ -60,6 +72,9 @@ func TestResultsWithoutAQuoteAreKeptApart(t *testing.T) {
 	}
 	if items, err := s.CheckItems(load(t, s, fd)); err != nil || len(items) != 2 {
 		t.Fatalf("listed %+v %v", items, err)
+	}
+	if got := deniedWords(t, s, fd); got != "cannot sign off: 2 open check results (scr)" {
+		t.Errorf("a refusal counts %q", got)
 	}
 	// named without its message it could be either
 	proof := Named{Rule: "scr", Target: "finding", Message: "No proof of concept"}
@@ -117,6 +132,9 @@ func TestBrokenRulesOfOneIDAreListed(t *testing.T) {
 	withRules(t, s, dir, "- id: x\n  regex_forbid: '(a'\n- id: x\n  regex_forbid: '(b'\n")
 	if got := openMessages(t, s, fd); len(got) != 2 {
 		t.Fatalf("open %q", got)
+	}
+	if got := deniedWords(t, s, fd); got != "cannot sign off: 2 open check results (x)" {
+		t.Errorf("a refusal counts %q", got)
 	}
 }
 
