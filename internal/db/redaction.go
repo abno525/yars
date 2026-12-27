@@ -48,19 +48,22 @@ func (d *DB) Unpurged(eng, fid string) (map[string]bool, error) {
 // MarkPurged records that the originals of name were purged and remembers
 // their blob ids, so a moved finding cannot bring them back.
 func (d *DB) MarkPurged(eng, fid, name string, blobs []string) error {
-	return d.Tx(func(tx *Tx) error {
-		now := tx.stamp()
-		if _, err := tx.Exec(`INSERT INTO redactions(eng, fid, name, at, by_user, purged_at) VALUES (?, ?, ?, ?, '', ?)
-			ON CONFLICT(eng, fid, name) DO UPDATE SET purged_at = excluded.purged_at`, eng, fid, name, now, now); err != nil {
+	return d.Tx(func(tx *Tx) error { return tx.MarkPurged(eng, fid, name, blobs) })
+}
+
+// MarkPurged is DB.MarkPurged in this transaction.
+func (tx *Tx) MarkPurged(eng, fid, name string, blobs []string) error {
+	now := tx.stamp()
+	if _, err := tx.Exec(`INSERT INTO redactions(eng, fid, name, at, by_user, purged_at) VALUES (?, ?, ?, ?, '', ?)
+		ON CONFLICT(eng, fid, name) DO UPDATE SET purged_at = excluded.purged_at`, eng, fid, name, now, now); err != nil {
+		return err
+	}
+	for _, b := range blobs {
+		if _, err := tx.Exec("INSERT OR IGNORE INTO purged_blobs(eng, blob, name, at) VALUES (?, ?, ?, ?)", eng, b, name, now); err != nil {
 			return err
 		}
-		for _, b := range blobs {
-			if _, err := tx.Exec("INSERT OR IGNORE INTO purged_blobs(eng, blob, name, at) VALUES (?, ?, ?, ?)", eng, b, name, now); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // AddPurgedBlobs remembers blob ids of name ahead of a purge (so nothing

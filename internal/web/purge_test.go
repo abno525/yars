@@ -230,6 +230,45 @@ func TestPurgeNotFinishedPage(t *testing.T) {
 	}
 }
 
+// A purge the server could not make says that the original is still there: git
+// rewrites no history over an uncommitted change, and a folder can refuse that
+// evidence leaves it.
+func TestPurgeFailedSaysOriginalIsThere(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root removes every file")
+	}
+	e := setup(t)
+	redacted(t, e)
+	e.addEvidence(t, "cap.pcap", fileWith(pcapHead, 5000))
+	failed := func(name string, form url.Values, want string) {
+		t.Helper()
+		rec := e.do(t, "dora", "POST", fpath+"/attachments/"+name+"/purge", form, nil)
+		if rec.Code != http.StatusInternalServerError || !strings.HasPrefix(rec.Body.String(), want+"\nRequest ") {
+			t.Errorf("%s: %d %.200q", name, rec.Code, rec.Body.String())
+		}
+	}
+	held := filepath.Join(e.dir, ".yars", "evidence", "acme")
+	if err := os.Chmod(held, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	failed("cap.pcap", evidencePurge, "Not purged: the file is still there")
+	if err := os.Chmod(held, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	md := filepath.Join(e.dir, "engagements", "acme", "findings", fdir, "finding.md")
+	b, err := os.ReadFile(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(md, append(b, "\nnot committed\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	failed("shot.png", url.Values{}, "Not purged: the original is still there")
+	if len(e.purged(t)) != 0 {
+		t.Errorf("audit: %+v", e.purged(t))
+	}
+}
+
 // retests makes rt1 and rt2, retests of the test finding, after shot.png
 // was uploaded; rt2 is archived.
 func retests(t *testing.T, e *env) {
