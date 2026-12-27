@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 
@@ -99,21 +98,147 @@ func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor)
 	return BodyHash(string(next)), err
 }
 
+// freeReportNames makes room for the new names of the report sections that ch
+// renames, in every engagement and before the list is saved: a rename that stops
+// later then leaves a section no text but its own. No new name is on the list
+// now (nameOfAnother), so no page shows a text under one, and a save that is
+// refused after some are deleted takes nothing off a page. What a section left
+// that was taken off the list is deleted, one commit each: git keeps it. Any
+// other text may be what a stopped rename left. It stays for the section that
+// had the name before, when that has no other text, and refuses the rename of
+// any other (PlaceError).
+func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
+	olds := renamedOlds(ch.Renames.Reports)
+	if len(olds) == 0 {
+		return nil
+	}
+	raw, err := s.readFile(configFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if BodyHash(string(raw)) != ch.Base { // as at the save: nothing goes for a stale page
+		return ErrConflict
+	}
+	ids, err := s.EngagementIDs()
+	if err != nil {
+		return err
+	}
+	// git is asked once, and only when there is such a text
+	lists := sync.OnceValues(func() ([][]string, error) { return s.reportLists(ch.Was.ReportSections) })
+	var left []struct{ eng, name string }
+	for _, id := range ids {
+		if _, err := s.Engagement(id); err != nil {
+			continue // not an engagement repository (as RenameReportSections)
+		}
+		for _, o := range olds {
+			n := ch.Renames.Reports[o]
+			text, err := s.ReportSection(id, n)
+			if err != nil {
+				return reportStop(id, err)
+			}
+			if ReportFile(o) == ReportFile(n) || SectionText(text) == "" {
+				continue
+			}
+			own, err := s.ReportSection(id, o)
+			if err != nil {
+				return reportStop(id, err)
+			}
+			l, err := lists()
+			if err != nil {
+				return err
+			}
+			switch removed, earlier := nameLeft(l, ReportFile(o), ReportFile(n)); {
+			case removed:
+				left = append(left, struct{ eng, name string }{id, n})
+			case !earlier || SectionText(own) != "":
+				return reportStop(id, stillHasText(n))
+			}
+		}
+	}
+	for _, x := range left {
+		unlock := s.LockEngagement(x.eng)
+		err := s.editFile(reportPath(x.eng, x.name), "report: delete the earlier "+x.name, a, func([]byte) ([]byte, error) { return nil, nil })
+		unlock()
+		if err != nil {
+			return reportStop(x.eng, err)
+		}
+	}
+	return nil
+}
+
+// reportStop is where a rename of report sections stops, and why.
+func reportStop(eng string, err error) error {
+	return &PlaceError{eng, "", fmt.Errorf("report sections: %w", err)}
+}
+
+// stillHasText refuses to rename a report section to name.
+func stillHasText(name string) error {
+	return fmt.Errorf("%w: %s still has text; add it as a row first", ErrInvalidValue, name)
+}
+
+// reportLists are the lists of report sections there have been, each as the
+// sections' files, newest first: now, which may be in no commit, those of
+// config.yaml's commits, and the default one, which held before the first.
+func (s *Store) reportLists(now []string) ([][]string, error) {
+	es, err := s.repo.LogFile(configFile)
+	if err != nil {
+		return nil, err
+	}
+	specs := make([]string, len(es))
+	for i, e := range es {
+		specs[i] = e.Hash + ":" + configFile
+	}
+	raws, err := s.repo.Blobs(specs)
+	if err != nil {
+		return nil, err
+	}
+	names := [][]string{now}
+	for _, raw := range append(raws, nil) { // nil: all defaults
+		// a version that is refused today counts when its names can be read
+		if c, _ := config.Parse(raw); len(c.ReportSections) > 0 {
+			names = append(names, c.ReportSections)
+		}
+	}
+	lists := make([][]string, len(names))
+	for i, l := range names {
+		for _, x := range l {
+			lists[i] = append(lists[i], ReportFile(x))
+		}
+	}
+	return lists, nil
+}
+
+// nameLeft is how name was last taken off the lists of reportLists. removed: no
+// name came onto the list in that save, so it was no rename. earlier: section
+// may have had the name, followed back through the names it had. A name that
+// came may stand for any that left in the same save: a list does not tell a
+// rename from a removal with an addition. A name on no list is neither.
+func nameLeft(lists [][]string, section, name string) (removed, earlier bool) {
+	less := func(a, b []string) []string {
+		return slices.DeleteFunc(slices.Clone(a), func(x string) bool { return slices.Contains(b, x) })
+	}
+	had := []string{section}
+	for i, older := range lists[1:] {
+		came, left := less(lists[i], older), less(older, lists[i])
+		renamed := slices.ContainsFunc(came, func(x string) bool { return slices.Contains(had, x) })
+		if slices.Contains(left, name) {
+			return len(came) == 0, renamed
+		}
+		if renamed {
+			had = append(had, left...)
+		}
+	}
+	return false, false
+}
+
 // RenameReportSections moves report-level text to the new names of renamed
 // sections (old → new) in every engagement, archived ones included, so the
-// Report tab and exports keep showing it. No new name was on the list before
-// (nameOfAnother), so a file that has one is what an earlier section left: no
-// page shows it, and it makes room. git keeps it. One commit per section
-// moved. An engagement where it fails does not stop the others: the error has
-// a PlaceError for each.
+// Report tab and exports keep showing it. Text under a new name is never
+// overwritten: freeReportNames has made room. One commit per section moved. An
+// engagement where it fails does not stop the others: the error has a PlaceError
+// for each.
 func (s *Store) RenameReportSections(renames map[string]string, a gitrepo.Author) error {
-	olds := make([]string, 0, len(renames))
-	back := map[string]func() (bool, error){} // git is asked once, and only when it matters
-	for o, n := range renames {
-		olds = append(olds, o)
-		back[o] = sync.OnceValues(func() (bool, error) { return s.cameFor(o, n) })
-	}
-	sort.Strings(olds)
+	olds := renamedOlds(renames)
 	ids, err := s.EngagementIDs()
 	if err != nil {
 		return err
@@ -126,8 +251,8 @@ func (s *Store) RenameReportSections(renames map[string]string, a gitrepo.Author
 		l := s.engLock(id)
 		l.Lock()
 		for _, o := range olds {
-			if err := s.renameReportSection(id, o, renames[o], a, back[o]); err != nil {
-				errs = append(errs, &PlaceError{id, "", fmt.Errorf("report sections: %w", err)})
+			if err := s.renameReportSection(id, o, renames[o], a); err != nil {
+				errs = append(errs, reportStop(id, err))
 			}
 		}
 		l.Unlock()
@@ -136,10 +261,8 @@ func (s *Store) RenameReportSections(renames map[string]string, a gitrepo.Author
 }
 
 // renameReportSection is RenameReportSections for section o of engagement eng,
-// whose lock the caller holds. Where o has no file, the text n has goes too,
-// unless this rename takes an earlier one back (back): then it is what that one
-// left here when it stopped, and it is shown again.
-func (s *Store) renameReportSection(eng, o, n string, a gitrepo.Author, back func() (bool, error)) error {
+// whose lock the caller holds. An empty o leaves n the text it has.
+func (s *Store) renameReportSection(eng, o, n string, a gitrepo.Author) error {
 	from, to := reportPath(eng, o), reportPath(eng, n)
 	if from == to {
 		return nil
@@ -152,27 +275,21 @@ func (s *Store) renameReportSection(eng, o, n string, a gitrepo.Author, back fun
 		return b, err
 	}
 	text, err := read(from)
-	if err != nil {
+	if err != nil || text == nil {
 		return err
 	}
 	old, err := read(to)
 	if err != nil {
 		return err
 	}
-	msg := "report: rename " + o + " to " + n
-	if text == nil {
-		if SectionText(string(old)) == "" {
-			return nil
+	next := text
+	if SectionText(string(old)) != "" {
+		if SectionText(string(text)) != "" {
+			return stillHasText(n)
 		}
-		if is, err := back(); err != nil || is {
-			return err
-		}
-		if err := s.root.Remove(to); err != nil {
-			return err
-		}
-		return s.commit(map[string][]byte{to: old}, msg, a, "")
+		next = old
 	}
-	if err := s.writeFile(to, text); err != nil {
+	if err := s.writeFile(to, next); err != nil {
 		return err
 	}
 	if err := s.root.Remove(from); err != nil {
@@ -183,36 +300,5 @@ func (s *Store) renameReportSection(eng, o, n string, a gitrepo.Author, back fun
 		}
 		return err
 	}
-	return s.commit(map[string][]byte{from: text, to: old}, msg, a, "")
-}
-
-// cameFor reports whether report section name last came onto the list of
-// config.yaml in a save that took other off it.
-func (s *Store) cameFor(name, other string) (bool, error) {
-	es, err := s.repo.LogFile(configFile)
-	if err != nil {
-		return false, err
-	}
-	specs := make([]string, len(es)) // newest first
-	for i, e := range es {
-		specs[i] = e.Hash + ":" + configFile
-	}
-	files, err := s.repo.Blobs(specs)
-	if err != nil {
-		return false, err
-	}
-	has := func(i int, name string) bool {
-		var b []byte // before the first commit: the defaults
-		if i < len(files) {
-			b = files[i]
-		}
-		c, _ := config.Parse(b) // the names count, also in a file that is refused today
-		return slices.ContainsFunc(c.ReportSections, func(x string) bool { return ReportFile(x) == ReportFile(name) })
-	}
-	for i := range files {
-		if has(i, name) && !has(i+1, name) {
-			return has(i+1, other) && !has(i, other), nil
-		}
-	}
-	return false, nil
+	return s.commit(map[string][]byte{from: text, to: old}, "report: rename "+o+" to "+n, a, "")
 }

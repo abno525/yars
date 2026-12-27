@@ -89,7 +89,7 @@ func nameOfAnother(ch StructureChange) error {
 		for _, o := range renamedOlds(l.renames) {
 			n := l.renames[o]
 			taken := func(x string) error {
-				return fmt.Errorf("%s: %q is still the name of another row; save that change first, then use the name", l.title, x)
+				return fmt.Errorf("%s: %q is still another row's name; save that change first", l.title, x)
 			}
 			if slices.ContainsFunc(l.was, func(x string) bool { return x != o && l.same(x, n) }) {
 				return taken(n)
@@ -106,9 +106,10 @@ func nameOfAnother(ch StructureChange) error {
 // rules that name a renamed section or details row in the same commit, and then
 // renames in every report, finding and template. Nothing is saved when a name
 // goes from one row to another (nameOfAnother), when one that is gone is still
-// used (NameInUse), when a rename would stop at a finding or a template
-// (PlaceError), or when config.yaml is another than Base (ErrConflict). A
-// rename that stops all the same leaves the structure saved (RenameStopped).
+// used (NameInUse), when a rename would stop at a finding, a template or a text
+// of the report (PlaceError), or when config.yaml is another than Base
+// (ErrConflict). A rename that stops all the same leaves the structure saved
+// (RenameStopped).
 func (s *Store) SaveStructure(ch StructureChange, who Actor) (saved StructureSaved, err error) {
 	if err := maySet(who, configFile); err != nil {
 		return saved, err
@@ -128,11 +129,14 @@ func (s *Store) SaveStructure(ch StructureChange, who Actor) (saved StructureSav
 			return saved, err
 		}
 	}
+	a := who.GitAuthor()
+	if err := s.freeReportNames(ch, a); err != nil {
+		return saved, err
+	}
 	loaded, n, err := s.writeStructure(ch, who)
 	if err != nil {
 		return saved, err
 	}
-	a := who.GitAuthor()
 	if n > 0 {
 		// counts only: a rule's ID and a section's name are the admin's text
 		s.Log().Info("structure: rule targets follow the rename", "user", a.Name, "rules", n)

@@ -452,7 +452,7 @@ func TestStructureNameOfAnotherRow(t *testing.T) {
 			for _, press := range []string{"Save", "Save again"} {
 				code, b := e.structPost(t, v, "save")
 				slot := between(b, `<span class="pstate error" title="`, "</span>")
-				if code != http.StatusBadRequest || !strings.Contains(slot, l.title+": &#34;") || !strings.Contains(slot, "&#34; is still the name of another row; save that change first") {
+				if code != http.StatusBadRequest || !strings.Contains(slot, l.title+": &#34;") || !strings.Contains(slot, "&#34; is still another row&#39;s name; save that change first") {
 					t.Fatalf("%s, %s, %s: %d %s", l.title, what, press, code, slot)
 				}
 				v = drawnStruct(t, b)
@@ -489,7 +489,7 @@ func TestStructureNameOfAnotherRowByButtons(t *testing.T) {
 		}
 		c.edit(v)
 		_, b := e.structPost(t, v, c.op)
-		if code, b := e.structPost(t, drawnStruct(t, b), "save"); code != http.StatusBadRequest || !strings.Contains(b, "is still the name of another row") {
+		if code, b := e.structPost(t, drawnStruct(t, b), "save"); code != http.StatusBadRequest || !strings.Contains(b, "is still another row&#39;s name") {
 			t.Errorf("%s: %d %s", what, code, between(b, `class="pstate error"`, "</span>"))
 		}
 	}
@@ -566,6 +566,39 @@ func TestStructureReportRenameStops(t *testing.T) {
 	}
 	if got := rename("dora", "Limitations", "Limits", both...); !strings.Contains(got, "engagements/acme: report sections: ") || !strings.Contains(got, "engagements/secret-client: report sections: ") {
 		t.Errorf("both stop, dora reads %s", got)
+	}
+
+	// the names they left cannot go to another row while the text is there
+	head := e.engHead(t)
+	for user, at := range map[string]string{"ann": "in another engagement: ", "dora": "engagements/secret-client: "} {
+		v := e.structForm()
+		retype(v, "report", "Executive summary", "Scope")
+		v.Set("op", "save")
+		rec := e.do(t, user, "POST", "/admin/structure", v, nil)
+		b := rec.Body.String()
+		got := between(b, `<span class="pstate error" title="`, "</span>")
+		if rec.Code != http.StatusBadRequest || !strings.Contains(got, at+"report sections: invalid value: Scope still has text; add it as a row first") || user == "ann" && strings.Contains(b, "secret-client") {
+			t.Errorf("%s gives Scope to another row: %d %s", user, rec.Code, got)
+		}
+	}
+	if e.engHead(t) != head {
+		t.Error("the refused save made a commit")
+	}
+	// as the message says: seen on the Report tab, then taken off, the name is free
+	v := e.structForm()
+	v.Set("new_report", "Scope")
+	e.structSave(t, v)
+	if b := e.do(t, "dora", "GET", "/e/secret-client/report", nil, nil).Body.String(); !strings.Contains(b, "The text of Scope.") {
+		t.Errorf("the Report tab:\n%s", between(b, `<div class="finding-main">`, "<aside"))
+	}
+	v = e.structForm()
+	dropRow(v, "report", "Scope")
+	e.structSave(t, v)
+	v = e.structForm()
+	retype(v, "report", "Executive summary", "Scope")
+	e.structSave(t, v)
+	if got, err := st.ReportSection("secret-client", "Scope"); err != nil || got != "" {
+		t.Errorf("Scope reads %q, %v", got, err)
 	}
 }
 
