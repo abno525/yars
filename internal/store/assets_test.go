@@ -285,6 +285,49 @@ func TestStoredPictureIsListedByItsBytes(t *testing.T) {
 	}
 }
 
+// A clone is checked out on Windows and macOS too: an upload gets no name that
+// is a device there or ends with a dot, and none that differs from another
+// file's in its capitals alone. A file that is there keeps its name.
+func TestAttachmentNamesOnEveryMachine(t *testing.T) {
+	for in, want := range map[string]string{
+		"aux.log": "file-aux.log", "Con.txt": "file-Con.txt", "nul": "file-nul", "PRN.tar.gz": "file-PRN.tar.gz", "COM1.txt": "file-COM1.txt", "lpt9.cfg": "file-lpt9.cfg",
+		"console.txt": "console.txt", "com10.txt": "com10.txt", "com.txt": "com.txt", "my-aux.log": "my-aux.log", "aux-2.log": "aux-2.log",
+		"report.": "report", "report...": "report", "a:b.txt": "a-b.txt", ".": "file", "...": "file",
+		strings.Repeat("a", 79) + ".b.c": strings.Repeat("a", 78) + ".c", strings.Repeat("a", 79) + "." + strings.Repeat("b", 20): strings.Repeat("a", 79),
+	} {
+		if got := SafeName(in); got != want {
+			t.Errorf("SafeName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	s, dir, fd := newFinding(t)
+	white, text := pngBytes(t, color.White), []byte("a log\n")
+	for _, name := range []string{"con.txt", "notes.", "OLD.txt"} {
+		attachFile(t, dir, fd, name, text)
+	}
+	for _, tc := range []struct {
+		upload string
+		data   []byte
+		want   string
+	}{
+		{"Shot.png", white, "Shot.png"},
+		{"shot.png", white, "shot-2.png"},
+		{"SHOT-2.PNG", white, "SHOT-2-2.PNG"},
+		{"old.TXT", text, "old-2.TXT"},
+		{"Cap.pcap", []byte(pcapHead), "Cap.pcap"},
+		{"cap.pcap", []byte(pcapHead), "cap-2.pcap"},
+		{"aux.png", white, "file-aux.png"},
+	} {
+		if got := addFile(t, s, fd, tc.upload, tc.data, m17Pen); got.Name != tc.want {
+			t.Errorf("%s: stored as %s, want %s", tc.upload, got.Name, tc.want)
+		}
+	}
+	for _, name := range []string{"con.txt", "notes.", "OLD.txt"} {
+		if b, err := s.ReadAttachment(eng, fd, "attachments/"+name); err != nil || !bytes.Equal(b, text) || attachment(t, s, fd, name).Size != int64(len(text)) {
+			t.Errorf("%s, which was there: %q %v", name, b, err)
+		}
+	}
+}
+
 // Merge copies every listed attachment, a pushed one over the web read cap
 // or with ".." in its name included.
 func TestMergeCopiesPushedAttachments(t *testing.T) {
@@ -327,6 +370,32 @@ func TestMergeRewritesExactLinks(t *testing.T) {
 	want := "![a](attachments/F-002-a.png) [log](attachments/a.png.txt) see attachments/F-002-a.png."
 	if !strings.Contains(impact, want) {
 		t.Fatalf("impact %q", impact)
+	}
+}
+
+// A file whose name differs from one of the target's, or from another of the
+// source, in its capitals alone gets another name, as one of the same name does.
+func TestMergeRenamesCapitals(t *testing.T) {
+	s, dir := withEngagement(t)
+	dst, _ := s.CreateFinding(eng, "Dst", alice)
+	src, _ := s.CreateFinding(eng, "Src", alice)
+	attachFile(t, dir, dst.Dir, "Shot.png", pngBytes(t, color.White))
+	for _, name := range []string{"shot.png", "Log.txt", "log.txt"} {
+		attachFile(t, dir, src.Dir, name, []byte(name))
+	}
+	s.UpdateSection(eng, src.Dir, "Impact", "![s](attachments/shot.png) [a](attachments/Log.txt) [b](attachments/log.txt)", "", alice)
+	if err := s.Merge(eng, src.Dir, dst.Dir, m17Dir); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := s.Finding(eng, dst.Dir)
+	impact, _ := d.F.Section("Impact")
+	if want := "![s](attachments/F-002-shot.png) [a](attachments/Log.txt) [b](attachments/F-002-log.txt)"; !strings.Contains(impact, want) {
+		t.Errorf("impact %q", impact)
+	}
+	for name, was := range map[string]string{"F-002-shot.png": "shot.png", "Log.txt": "Log.txt", "F-002-log.txt": "log.txt"} {
+		if b, err := s.ReadAttachment(eng, dst.Dir, "attachments/"+name); err != nil || string(b) != was {
+			t.Errorf("%s: %q %v", name, b, err)
+		}
 	}
 }
 

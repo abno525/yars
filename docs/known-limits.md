@@ -88,6 +88,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | The number of a finding deleted before the upgrade to 1.1 can come back | Only when nothing in the database names it: a draft without chat, reviewers, a check or a lead. A number deleted since is kept. |
 | A lead whose deleted finding's number went to another finding before the upgrade to 1.1 is linked to that one, and stays read-only | Nothing in the database tells the two findings apart. Write a new lead. |
 | A clone holds the pointers of evidence, not the files | Download them on the finding page ([git.md](git.md#evidence)). |
+| An attachment stored by an earlier version can have a name that Windows or macOS does not take | Such as `aux.log`, or `Shot.png` beside `shot.png`. YARS leaves it as it is. For a clone there, add the file again: it gets another name ([git.md](git.md#names-of-attached-files)). Then change the link in the text and delete the old file. |
 | Deleting a finding with the last pointer to an evidence file in the data folder leaves the file on the server, and no page can purge it | Purge it first, then delete the finding. The website and MCP refuse to delete the last pointer. An admin of the server can remove `.yars/evidence/<engagement>/<sha256>`; the hash is in the deleted pointer. |
 | A retest archived before the upgrade has its results in the database only | The website, exports and MCP on the server show them; a clone does not. Reopen the engagement to write them into the files. |
 

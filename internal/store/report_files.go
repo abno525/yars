@@ -83,8 +83,8 @@ func (s *Store) AddReportAttachment(eng, name string, data []byte, a Actor) (str
 	}
 	name = PictureName(SafeName(name), data)
 	err = s.reportFile(eng, a, "attach", func() (string, []byte, error) {
-		name = s.freeAttachment(reportAttachDir(eng), name)
-		return name, data, nil
+		name, err = s.freeAttachment(reportAttachDir(eng), name)
+		return name, data, err
 	}, nil)
 	if err != nil {
 		return "", err

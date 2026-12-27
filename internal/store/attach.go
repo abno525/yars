@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -144,9 +145,14 @@ func AttachmentType(data []byte) string {
 	return ""
 }
 
+// deviceName is a name that Windows keeps for a device, whatever ending it has:
+// a clone with such a file cannot be checked out there.
+var deviceName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)`)
+
 // SafeName turns an uploaded file name into an attachment name: its base
 // name with only letters, digits, dot, dash and underscore, starting with a
-// letter or digit, with no two dots in a row.
+// letter or digit, with no two dots in a row and none at the end, which
+// Windows drops. The name of a device gets file- before it.
 func SafeName(name string) string {
 	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
 		name = name[i+1:]
@@ -167,13 +173,16 @@ func SafeName(name string) string {
 			dash = true
 		}
 	}
-	out := strings.TrimLeft(b.String(), "-._")
+	out := strings.TrimRight(strings.TrimLeft(b.String(), "-._"), ".")
+	if deviceName.MatchString(out) {
+		out = "file-" + out
+	}
 	if len(out) > 80 {
 		ext := path.Ext(out)
 		if len(ext) > 10 {
 			ext = ""
 		}
-		out = out[:80-len(ext)] + ext
+		out = strings.TrimRight(out[:80-len(ext)], ".") + ext
 	}
 	if out == "" {
 		out = "file"
@@ -181,9 +190,9 @@ func SafeName(name string) string {
 	return out
 }
 
-// freeName is name, or name with -2, -3… before the extension, whichever
+// FreeName is name, or name with -2, -3… before the extension, whichever
 // taken does not hold.
-func freeName(name string, taken func(string) bool) string {
+func FreeName(name string, taken func(string) bool) string {
 	if !taken(name) {
 		return name
 	}

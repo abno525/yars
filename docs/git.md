@@ -257,13 +257,15 @@ The report sections share one folder of pictures, `report/attachments/`. A secti
 
 ### Names of attached files
 
-An added file keeps its name, but for these cases:
+An added file keeps its name, but for these cases. The last three are for clones on Windows and macOS.
 
 | Added | Stored as |
 |---|---|
 | `My shot (1).png`: other characters than `A` to `Z`, digits, `.`, `-` and `_` | `My-shot-1-.png` |
 | `photo.jfif`: a picture without the ending of its type | `photo.jpg` |
-| `shot.png`: a name that is taken | `shot-2.png` |
+| `Shot.png` beside `shot.png`: a name that is taken, in capitals or not | `Shot-2.png` |
+| `aux.log`: a name that Windows keeps for a device | `file-aux.log` |
+| `notes.`: a dot at the end | `notes` |
 
 This holds for the pictures of the report sections too. A file that an earlier version stored keeps its name.
 
