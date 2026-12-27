@@ -379,7 +379,11 @@ func (s *Server) historyRestore(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "that version can't be read", http.StatusBadRequest)
 		return
 	}
-	body, _ := old.Section(section)
+	body, had := old.Section(section)
+	if !had && !slices.Contains(s.sectionNames(ref.F), section) {
+		http.NotFound(w, r) // as every other address of a section
+		return
+	}
 	err = s.Store.UpdateSection(ref.EngID, ref.Dir, section, body, r.FormValue("base"), u)
 	if errors.Is(err, store.ErrConflict) {
 		r.URL.RawQuery = url.Values{"ev": {ev}}.Encode()
