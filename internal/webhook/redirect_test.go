@@ -57,3 +57,30 @@ func TestRedirectToAnotherHostRefused(t *testing.T) {
 		t.Fatalf("a redirect on the same host: %+v, %d requests", l[0], rc.count())
 	}
 }
+
+// An endpoint that answers the POST with 301, 302 or 303 has not taken the
+// event, whatever the page behind it answers: such a redirect is followed with
+// a GET that has no body. It is a failed try, and the delivery says why.
+func TestRedirectToAPageIsAFailedTry(t *testing.T) {
+	for _, code := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther} {
+		s, d, _ := newService(t)
+		page := &receiver{statuses: []int{200}}
+		mux := http.NewServeMux()
+		mux.HandleFunc("/hook", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/login", code) })
+		mux.Handle("/login", page)
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+		id, _, err := s.Create(srv.URL+"/hook", []string{store.EventStatus}, everything, "dora")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Handle(returned())
+		if _, err := s.RunDue(); err != nil {
+			t.Fatal(err)
+		}
+		want := "redirect to " + strings.TrimPrefix(srv.URL, "http://") + " refused: it turns the POST into a GET"
+		if l, _ := d.Deliveries(id, 1); l[0].State != db.DeliveryPending || l[0].Attempts != 1 || l[0].Error != want || page.count() != 0 {
+			t.Errorf("%d: delivery %+v, the page got %d requests", code, l[0], page.count())
+		}
+	}
+}

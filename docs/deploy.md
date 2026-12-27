@@ -211,7 +211,7 @@ YARS sends to a self-hosted Confluence or Jira (Data Center, Server) and to Atla
 | `confluence upload of F-003-shot.png failed: HTTP 404` | the size limit of attachments: Confluence answers a larger one so |
 | `redirect to <host> refused` | `base_url`: set it to the final address |
 
-A destination sends its key and the findings to its own address only. A redirect to another host, another port or from `https` to `http` is refused.
+A destination sends its key and the findings to its own address only. A redirect to another host, another port or from `https` to `http` is refused. So is one on the same address that turns a write into a GET (status 301, 302 or 303), as the text would not arrive: `redirect to <host> refused: it turns the PUT into a GET`.
 
 With the server's key of a Jira destination set, the server asks that Jira every 15 minutes for the status of the issues it made, also when nobody sends ([exporters.md](exporters.md#jira-status)). It asks only for issues that were sent.
 

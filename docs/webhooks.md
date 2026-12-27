@@ -131,9 +131,10 @@ The same event as Metadata:
 ## Delivery
 
 - A 2xx answer within 10 s counts as delivered; anything else is retried.
-- Each webhook has its own sender, and up to 8 webhooks are sent to at once. A slow or dead receiver holds its own deliveries, and another webhook's only when eight are slow at the same time ([known-limits.md](known-limits.md)). One webhook's deliveries go one after the other, oldest first.
+- Each webhook has its own sender, and up to 8 webhooks are sent to at once. A slow or dead receiver holds its own deliveries, and another webhook's only when eight are slow at the same time ([known-limits.md](known-limits.md)). One webhook's deliveries go one after the other.
+- A failed delivery does not hold back later ones: a retry, or a redelivery, can come after events that happened later. The payload's `at` is when the event happened, to the second, and is the same on every try. A receiver that keeps a finding's state orders the events by it.
 - A try under way when the server stops is cut and not counted; the delivery is sent after the start.
-- A redirect is followed only on the webhook's own scheme, host and port. A redirect to another host is refused and counts as a failed try: the delivery's error is `redirect to <host> refused`. Give the webhook the final URL.
+- A redirect is followed only on the webhook's own scheme, host and port. A redirect to another host is refused and counts as a failed try: the delivery's error is `redirect to <host> refused`. So is one with status 301, 302 or 303, also on the same address: it would be followed with a GET that has no body. The error is then `redirect to <host> refused: it turns the POST into a GET`. 307 and 308 keep the POST and are followed. Give the webhook the final URL, and let the receiver answer an event it took with a 2xx status, not with a redirect.
 - Retries wait 10 s, 20 s, 40 s and so on, doubling up to one hour. After 12 tries, about three and a half hours after the first, the delivery is given up.
 - A try without an HTTP answer says why in the delivery's Error: `timeout`, `DNS`, `connection refused`, `TLS` or `no answer`.
 - Each webhook shows its last delivery; **Redeliver** sends a delivery again.

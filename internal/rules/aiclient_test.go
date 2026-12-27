@@ -418,3 +418,25 @@ func TestAIFollowsNoRedirectToAnotherHost(t *testing.T) {
 		}
 	}
 }
+
+// A redirect that turns the question into a GET fails the check, also on the
+// provider's own address: whatever answers there was not asked.
+func TestAIFollowsNoRedirectWithoutTheQuestion(t *testing.T) {
+	var got atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			http.Redirect(w, r, "/moved"+r.URL.Path, http.StatusFound)
+			return
+		}
+		got.Add(1)
+		w.Write([]byte(hitReply("openai")))
+	}))
+	defer srv.Close()
+	r := aiRunner(t, "openai", srv.URL)
+	if vs := r.AI(context.Background(), acr, "title", "XSS here"); len(vs) != 1 || vs[0].Target != "ai" || got.Load() != 0 {
+		t.Fatalf("got %+v, %d requests without the question", vs, got.Load())
+	}
+	if _, err := r.Ping(context.Background()); err == nil || !strings.Contains(err.Error(), "it turns the POST into a GET") {
+		t.Fatalf("Test: %v", err)
+	}
+}

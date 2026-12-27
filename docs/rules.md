@@ -328,7 +328,7 @@ A model can still be talked into passing a text, and a text can make its call fa
 |---|---|
 | Time per question | 60 s, its tries included · 90 s for all questions of one rule in a Check · 90 s for all scripts and AI questions of a check that answers at once |
 | Tries per question | 3 · the wait is 1 s, then 2 s, or what the provider's `Retry-After` asks, up to 10 s · 1 for the questions of a check after one that failed with all its tries |
-| Redirects | followed on the provider's own address only |
+| Redirects | followed on the provider's own address only, and only with status 307 or 308: the others drop the question |
 | Reply | 4,096 tokens (Anthropic) · a reply cut at the model's limit is a failed check |
 | Fix with AI | 180 s per question · a reply of 8,192 tokens (Anthropic) |
 | OpenAI-compatible request | `temperature: 0` and a JSON `response_format` · a model that answers 400 is asked once more without both, and from then on without them until a restart |

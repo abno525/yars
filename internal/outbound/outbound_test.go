@@ -2,9 +2,54 @@ package outbound
 
 import (
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 )
+
+// A redirect on the same address is followed when the request arrives behind
+// it as it was sent. 301, 302 and 303 turn a write into a GET without its body:
+// that is an error, not the answer to the write.
+func TestRedirectKeepsTheRequest(t *testing.T) {
+	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"} {
+		for _, code := range []int{301, 302, 303, 307, 308} {
+			var got []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/a" {
+					http.Redirect(w, r, "/b?token=x", code)
+					return
+				}
+				b, _ := io.ReadAll(r.Body)
+				got = append(got, r.Method+" "+string(b))
+			}))
+			body, read := "the text", method == "GET" || method == "HEAD"
+			if read {
+				body = ""
+			}
+			req, _ := http.NewRequest(method, srv.URL+"/a", strings.NewReader(body))
+			resp, err := Client(5 * time.Second).Do(req)
+			if err == nil {
+				resp.Body.Close()
+			}
+			srv.Close()
+			if read || code > 303 {
+				if err != nil || !slices.Equal(got, []string{method + " " + body}) {
+					t.Errorf("%s %d: %v, behind the redirect arrived %q", method, code, err, got)
+				}
+				continue
+			}
+			want := "redirect to " + req.URL.Host + " refused: it turns the " + method + " into a GET"
+			var r *Refused
+			if !errors.As(err, &r) || r.Error() != want || len(got) != 0 {
+				t.Errorf("%s %d: %v, behind the redirect arrived %q", method, code, err, got)
+			}
+		}
+	}
+}
 
 // A redirect is followed only on the first request's scheme, host and port.
 func TestSameAddress(t *testing.T) {

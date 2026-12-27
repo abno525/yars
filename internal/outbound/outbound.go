@@ -13,14 +13,24 @@ import (
 	"time"
 )
 
-// Refused is the error of a redirect that leaves the first request's
-// address. It names the host only: a query string may carry a token.
-type Refused struct{ Host string }
+// Refused is the error of a redirect that is not followed: one that leaves the
+// first request's address, or one that turns its Method into a GET. It names
+// the host only: a query string may carry a token.
+type Refused struct {
+	Host   string
+	Method string // "" for a redirect to another address
+}
 
-func (e *Refused) Error() string { return "redirect to " + e.Host + " refused" }
+func (e *Refused) Error() string {
+	if e.Method != "" {
+		return "redirect to " + e.Host + " refused: it turns the " + e.Method + " into a GET"
+	}
+	return "redirect to " + e.Host + " refused"
+}
 
 // Client is an http.Client with the timeout that follows redirects only on
-// the address the request was made for (SameAddress).
+// the address the request was made for, and only as that request
+// (SameAddress).
 func Client(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, CheckRedirect: SameAddress}
 }
@@ -42,13 +52,21 @@ func origin(u *url.URL) string {
 
 // SameAddress is a CheckRedirect: it follows a redirect (ten at most, as
 // the standard client) only to the scheme, host and port of the first
-// request, and answers a *Refused for any other.
+// request, and answers a *Refused for any other. After 301, 302 and 303 the
+// standard client sends a GET without a body in place of a write: that is
+// refused too, or the answer to the GET would pass for the answer to the write.
 func SameAddress(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
-	if len(via) > 0 && origin(req.URL) != origin(via[0].URL) {
+	if len(via) == 0 {
+		return nil
+	}
+	if origin(req.URL) != origin(via[0].URL) {
 		return &Refused{Host: req.URL.Host}
+	}
+	if req.Method != via[0].Method {
+		return &Refused{Host: req.URL.Host, Method: via[0].Method}
 	}
 	return nil
 }
