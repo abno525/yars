@@ -150,10 +150,47 @@ func TestJiraLists(t *testing.T) {
 		"an item that is a table":    {"- | A | B |\n  |---|---|\n  | 1 | 2 |", "||A||B||\n|1|2|"},
 		"{code} in indented code":    {"    {code}\n    [~x]", "{noformat}\n{code}\n[~x]\n{noformat}"},
 		"a wide wrapped line":        {"text\n        - more", "text\n        \\- more"},
+		"an element in an item":      {"- a\n- <script>x()</script>\n- b", "* a\n* <script>x()</script>\n* b"},
+		"a name in angle brackets":   {"* <tenant>\n* b", "* <tenant>\n* b"},
+		"one in a list in a list":    {"- a\n  - <tenant>\n- b", "* a\n** <tenant>\n* b"},
+		"one under a number":         {"1. a\n   - <tenant>\n2. b", "1. a\n* <tenant>\n2. b"},
+		"one as a step":              {"1. a\n2. <tenant>\n3. b", "1. a\n2. <tenant>\n3. b"},
+		"steps that are lists":       {"1. - Open\n   - Log in\n\n2. - Send\n   - Look", "1.\n* Open\n* Log in\n\n2.\n* Send\n* Look"},
+		"without an empty line":      {"1. - Open\n   - Log in\n2. - Send", "1.\n* Open\n* Log in\n2.\n* Send"},
+		"from 3":                     {"3. - x\n4. - y", "3.\n* x\n4.\n* y"},
+		"numbers in a step from 3":   {"3. 1. x\n   2. y\n4. z", "3.\n1. x\n2. y\n4. z"},
+		"bullets that are numbers":   {"- 1. x\n- 1. y", "1. x\n1. y"},
+		"numbers without a gap":      {"1. 5. - x", "1.\n5.\n* x"},
+		"steps under their number":   {"1.\n   - x\n2.\n   y\n3. z", "1.\n* x\n2.\n   y\n3. z"},
+		"a step without text":        {"1. a\n2.\n3. c", "1. a\n2.\n3. c"},
+		"a bullet over its text":     {"1. a\n   - b\n   -\n     x\n2. c", "1. a\n* b\n   \\-\n     x\n2. c"},
+		"a step over its text":       {"1. a\n2.\n   x\n3. c", "1. a\n2.\n   x\n3. c"},
+		"a bullet without text":      {"1. a\n   - b\n   -\n2. c", "1. a\n* b\n   \\-\n2. c"},
 	} {
 		if got := mdToJira(c.md); got != c.want {
 			t.Errorf("%s:\n%q\ngot\n%q\nwant\n%q", name, c.md, got, c.want)
 		}
+	}
+}
+
+// Lists stand in each other up to 20 deep; the marks of a deeper one are text,
+// however many there are.
+func TestJiraListDepth(t *testing.T) {
+	for deep, typed := range map[int]string{20: "", 21: `\+ `, 60_000: `\+ ` + strings.Repeat("+ ", 59_979)} {
+		if got, want := mdToJira(strings.Repeat("+ ", deep)+"x"), strings.Repeat("*", 20)+" "+typed+"x"; got != want {
+			t.Errorf("%d lists on a line: %d bytes, want %d: %.60q", deep, len(got), len(want), got)
+		}
+	}
+	var lines []string
+	for i := range 22 {
+		lines = append(lines, strings.Repeat("  ", i)+"- x")
+	}
+	got := strings.Split(mdToJira(strings.Join(lines, "\n")), "\n")
+	if want := strings.Repeat("*", 20) + " x"; got[19] != want || got[20] != strings.Repeat("  ", 20)+`\- x` {
+		t.Errorf("a list on each line: %q", got[19:])
+	}
+	if got := mdToJira(strings.Repeat("1. ", 21) + "x"); got != strings.Repeat("1.\n", 19)+"1. 1. x" {
+		t.Errorf("21 numbers on a line: %q", got)
 	}
 }
 

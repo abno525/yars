@@ -171,8 +171,10 @@ jira:
 | a code block with another word, such as `http` | `{code}` without a language |
 | a code block that holds `{code` | `{noformat}` |
 | an indented code block | `{code}` without a language |
-| a list, also one in another | a Jira list · `#*` is a bullet under a number |
-| a numbered list that does not begin at 1, or has an empty line, code or a second paragraph between its items | its numbers as text, such as `2. Send it` · Jira counts by itself and would begin at 1 again |
+| a list, also one in another | a Jira list · `#*` is a bullet under a number · more than 20 lists deep the marks are text |
+| a numbered list that does not begin at 1, or has an empty line, code, an HTML element or a second paragraph between its items | its numbers as text, such as `2. Send it` · Jira counts by itself and would begin at 1 again |
+| a step without text, or one that begins with another list, as in `1. - Open` | the same · the number has a line of its own above that list |
+| a bullet that begins with a numbered list, as in `- 1. Open` | the number as text, without the bullet |
 | a line in a paragraph that begins with a number, such as `2021. Nobody` | text |
 | a quotation, `> said` | as typed |
 | a table | a Jira table · the line of dashes is left out |

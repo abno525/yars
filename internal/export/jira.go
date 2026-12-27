@@ -687,26 +687,36 @@ func quoted(n ast.Node) bool {
 	return false
 }
 
-// jiraItem is a line that begins a list item: what stands before its text in
-// Jira, and how many markers of Markdown that replaces ("- - x" has two).
-type jiraItem struct {
-	mark    string
-	markers int
-}
+// jiraDepth is how many lists of an issue stand in each other at most. The
+// markers of a deeper one are text.
+const jiraDepth = 20
 
-// jiraItems finds the lines of doc that begin a list item, by their offset. A
-// line of a paragraph can look like one: "2021. Nobody". The mark is a character
-// for each list the item is in, or its number, as text, where Jira would give it
-// another one.
-func jiraItems(doc ast.Node, src []byte) map[int]jiraItem {
-	out := map[int]jiraItem{}
+// jiraItems finds the lines of doc that begin a list item, by their offset, and
+// what stands in Jira for the markers of each, from the outer list to the inner:
+// "- - x" has two. A line of a paragraph can look like one: "2021. Nobody". A
+// mark is a character for each list the item is in, or its number, as text, where
+// Jira would give it another one. The lines of a quotation stay as typed.
+func jiraItems(doc ast.Node, src []byte) map[int][]string {
+	out := map[int][]string{}
 	marks := map[ast.Node]string{} // a list → its items' mark, none for one with numbers as text
+	depth := 0
 	ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		l, ok := n.(*ast.List)
-		if !ok || !entering || quoted(l) {
+		switch {
+		case n.Kind() == ast.KindBlockquote:
+			return ast.WalkSkipChildren, nil
+		case !ok:
+			return ast.WalkContinue, nil
+		case !entering:
+			depth--
 			return ast.WalkContinue, nil
 		}
-		numbers := l.IsOrdered() && !jiraCounts(l)
+		if depth++; depth > jiraDepth {
+			return ast.WalkSkipChildren, nil
+		}
+		// Jira would join a list that begins an item to the one of the item before
+		begins := l.PreviousSibling() == nil && l.Parent().Kind() == ast.KindListItem
+		numbers := l.IsOrdered() && (begins || !jiraCounts(l, src, depth))
 		if outer := marks[l.Parent().Parent()]; !l.IsOrdered() {
 			marks[l] = outer + "*"
 		} else if !numbers {
@@ -720,7 +730,7 @@ func jiraItems(doc ast.Node, src []byte) map[int]jiraItem {
 				num++
 			}
 			if at, ok := itemLine(item, src); ok {
-				out[at] = jiraItem{mark, out[at].markers + 1}
+				out[at] = append(out[at], mark)
 			}
 		}
 		return ast.WalkContinue, nil
@@ -740,21 +750,34 @@ func itemLine(item ast.Node, src []byte) (at int, ok bool) {
 		return 0, false
 	}
 	switch first.Kind() {
-	case ast.KindTextBlock, ast.KindParagraph, ast.KindHeading:
+	case ast.KindTextBlock, ast.KindParagraph, ast.KindHeading, ast.KindHTMLBlock: // "- <tenant>" is HTML
 		return lineStart(src, first.Lines().At(0).Start), true
 	}
 	return 0, false
 }
 
 // jiraCounts reports whether Jira numbers the list l as the finding does: it
-// counts from 1, and begins again after anything but another item.
-func jiraCounts(l *ast.List) bool {
+// counts from 1, and begins again after anything but another item with its text
+// behind its marker. depth is 1 for a list that is in no other, 2 for one in it.
+func jiraCounts(l *ast.List, src []byte, depth int) bool {
 	ok := true
 	ast.Walk(l, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			if n.Kind() == ast.KindList {
+				depth--
+			}
+			return ast.WalkContinue, nil
+		}
 		switch n := n.(type) {
 		case *ast.List:
-			ok = ok && n.IsTight && (!n.IsOrdered() || n.Start == 1)
+			ok = n.IsTight && (!n.IsOrdered() || n.Start == 1) && depth <= jiraDepth
+			depth++
 		case *ast.ListItem:
+			t, isText := n.FirstChild().(*ast.TextBlock)
+			if ok = isText && t.Lines().Len() > 0; ok {
+				at := t.Lines().At(0).Start
+				ok = len(bytes.TrimSpace(src[lineStart(src, at):at])) > 0 // else the marker has a line of its own
+			}
 		case *ast.TextBlock:
 			return ast.WalkSkipChildren, nil
 		default:
@@ -888,10 +911,22 @@ func jiraMarkup(md string, att jiraFiles) string {
 		prefix := ""
 		if m := mdHeading.FindStringSubmatch(line); m != nil {
 			prefix, line = fmt.Sprintf("h%d. ", max(len(m[1]), 3)), m[2] // below the section's h2
-		} else if it := items[at]; mdMarker.MatchString(line) { // else the marker has a line of its own
-			for range it.markers {
-				line = line[len(mdMarker.FindString(line)):]
-				prefix = it.mark + " "
+		} else {
+			marks := items[at]
+			for i := range marks {
+				m := mdMarker.FindString(line)
+				if m == "" { // the outer markers have lines of their own
+					marks = marks[len(marks)-i:]
+					break
+				}
+				line = line[len(m):]
+			}
+			for i, m := range marks {
+				if i == len(marks)-1 {
+					prefix = m + " "
+				} else if strings.Trim(m, "*#") != "" { // a number as text, which the inner mark has not
+					out = append(out, m)
+				}
 			}
 		}
 		out = append(out, prefix+jiraInline(line, att))
