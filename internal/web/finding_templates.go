@@ -461,6 +461,9 @@ func stripOf(ref store.FindingRef, on map[string]bool) []tplStrip {
 	if ids := m.References.Items(); len(ids) > 0 {
 		out = append(out, tplStrip{Key: "refs", Label: "Classification", Value: strings.Join(ids, ", "), On: on["refs"]})
 	}
+	if names := store.LinkedAttachments(ref.F); len(names) > 0 {
+		out = append(out, tplStrip{Key: "attachments", Label: "Attachments", Value: strings.Join(names, ", "), On: on["attachments"]})
+	}
 	return out
 }
 
@@ -483,7 +486,7 @@ func (s *Server) saveAsTemplateForm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.saveAsTemplatePage(w, r, http.StatusOK, ref, ref.F.Meta.Title, map[string]bool{"details": true}, "")
+	s.saveAsTemplatePage(w, r, http.StatusOK, ref, ref.F.Meta.Title, map[string]bool{"details": true, "attachments": true}, "")
 }
 
 // saveAsTemplate makes a new template from a finding: its sections,
@@ -545,6 +548,9 @@ func templateOf(ref store.FindingRef, title string, strip map[string]bool) (*fin
 	}
 	if strip["refs"] {
 		drop = append(drop, "references")
+	}
+	if strip["attachments"] {
+		store.UnlinkAttachments(f)
 	}
 	// a template takes no override: its vector sets its severity, and
 	// without one it keeps the severity the finding shows

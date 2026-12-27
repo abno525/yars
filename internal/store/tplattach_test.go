@@ -1,0 +1,42 @@
+package store
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/abno525/yars/internal/finding"
+)
+
+// What a text is without its attachments, and the names found in it.
+func TestUnlinkAttachments(t *testing.T) {
+	for what, c := range map[string]struct {
+		text, want string
+		names      []string
+	}{
+		"none":                 {"See [YARS](https://yars.example) and attachments/x.png.", "See [YARS](https://yars.example) and attachments/x.png.", nil},
+		"a picture alone":      {"One.\n\n![a](attachments/a.png)\n\nTwo.", "One.\n\nTwo.", []string{"a.png"}},
+		"two under each other": {"One.\n\n![a](attachments/a.png)\n![b](attachments/b.png)\n\nTwo.", "One.\n\nTwo.", []string{"a.png", "b.png"}},
+		"in a line":            {"The page ![a](attachments/a.png) shows it.", "The page shows it.", []string{"a.png"}},
+		"the last line":        {"One.\n\n![](attachments/a.png)", "One.", []string{"a.png"}},
+		"a link":               {"See [the \\[old\\] report](attachments/r.pdf \"scan\"), page 2.", "See the \\[old\\] report, page 2.", []string{"r.pdf"}},
+		"twice, escaped":       {"[a](attachments/my\\_a.txt) [b](<attachments/my_a.txt>)", "a b", []string{"my_a.txt"}},
+		"an outside address":   {"![a](https://yars.example/attachments/a.png)", "![a](https://yars.example/attachments/a.png)", nil},
+		"another folder":       {"![a](attachments/../a.png)", "![a](attachments/../a.png)", nil},
+	} {
+		f := finding.New("", "T", "", []string{"Impact", "Remediation"})
+		f.SetSection("Impact", c.text)
+		f.SetSection("Remediation", "Last.")
+		if got := LinkedAttachments(f); !slices.Equal(got, c.names) {
+			t.Errorf("%s: names %q, want %q", what, got, c.names)
+		}
+		UnlinkAttachments(f)
+		back, err := finding.Parse(f.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		impact, _ := back.Section("Impact")
+		if last, _ := back.Section("Remediation"); SectionText(impact) != c.want || SectionText(last) != "Last." {
+			t.Errorf("%s: %q and %q, want %q", what, SectionText(impact), SectionText(last), c.want)
+		}
+	}
+}
