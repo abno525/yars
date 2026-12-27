@@ -518,12 +518,12 @@ function yarsCalm(el) {
 }
 // yarsAsking: the dialog asks. A live refresh of a part whose buttons ask
 // (yarsAsks) waits for the answer, which may send what was pressed there: a
-// button that left the page sends nothing. One that was held (yarsHeld, by id)
+// button that left the page sends nothing. One that waits (yarsWaiting, by id)
 // is asked for again after it, unless the page is left.
-var yarsAsking = false, yarsHeld = [];
+var yarsAsking = false, yarsWaiting = [];
 var yarsAsks = ['workflow', 'attachments', 'chat-list'];
-function yarsHeldAgain() {
-  yarsHeld.splice(0).forEach(function (id) {
+function yarsWaitingAgain() {
+  yarsWaiting.splice(0).forEach(function (id) {
     var el = document.getElementById(id);
     if (el && !yarsLeaving) htmx.trigger(el, 'sse:resync');
   });
@@ -531,10 +531,10 @@ function yarsHeldAgain() {
 document.addEventListener('close', function (evt) {
   if (evt.target.id !== 'confirm') return;
   yarsAsking = false;
-  setTimeout(yarsHeldAgain, 0);
+  setTimeout(yarsWaitingAgain, 0);
 }, true); // close does not bubble
 document.addEventListener('htmx:afterRequest', function (evt) {
-  if (!yarsAsking && evt.detail.requestConfig && evt.detail.requestConfig.verb !== 'get') yarsHeldAgain();
+  if (!yarsAsking && evt.detail.requestConfig && evt.detail.requestConfig.verb !== 'get') yarsWaitingAgain();
 });
 
 // Comment buttons and confirm buttons are wired here (no inline handlers:
@@ -716,7 +716,7 @@ document.addEventListener('htmx:beforeSwap', function (evt) {
     (t.id === 'checks' && !!t.querySelector('details[open] .dismissrow:not([hidden])'));
   if (yarsAsks.indexOf(t.id) >= 0 && (yarsAsking || t.id === 'attachments' && t.querySelector('.htmx-request'))) {
     busy = true;
-    if (yarsHeld.indexOf(t.id) < 0) yarsHeld.push(t.id);
+    if (yarsWaiting.indexOf(t.id) < 0) yarsWaiting.push(t.id);
   }
   if (busy) evt.detail.shouldSwap = false;
 });
