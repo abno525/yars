@@ -231,6 +231,36 @@ func TestCommandsLeaveServersSchema(t *testing.T) {
 	}
 }
 
+// A database whose schema does not read may be an older one: beside a server a
+// command stops with the reason, and leaves it as it is.
+func TestCommandLeavesUnreadSchema(t *testing.T) {
+	dir := checkData(t)
+	olderSchema(t, dir)
+	defer func(f func(string) (*db.DB, error)) { openReadOnly = f }(openReadOnly)
+	openReadOnly = func(p string) (*db.DB, error) { // opened, and then nothing reads
+		d, err := db.OpenReadOnly(p)
+		if err == nil {
+			d.Close()
+		}
+		return d, err
+	}
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := yars(t, "", "users", "--data", dir); code == 0 || !strings.Contains(errOut, db.Path(dir)+": ") || !strings.Contains(errOut, "database is closed") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+	if v, err := db.SchemaOf(db.Path(dir)); err != nil || v != db.SchemaVersion-1 {
+		t.Errorf("the database has schema %d (%v)", v, err)
+	}
+	release()
+	// without a server the open itself says what is wrong, here nothing
+	if code, out, errOut := yars(t, "", "users", "--data", dir); code != 0 {
+		t.Errorf("without a server: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
 // Without a server the same command brings the database up to date and keeps
 // the copy of it, as before.
 func TestCommandMigratesWithoutServer(t *testing.T) {

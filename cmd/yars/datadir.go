@@ -326,22 +326,32 @@ func dataDB(dir string) (*db.DB, error) {
 	return d, nil
 }
 
+// openReadOnly opens a database to look at its schema (a test replaces it).
+var openReadOnly = db.OpenReadOnly
+
+// pendingSchema reads the schema of dir's database and how many migrations
+// this yars has for it, and changes nothing. A database that this yars cannot
+// use is an error, as one that does not read is.
+func pendingSchema(dir string) (version, pending int, err error) {
+	d, err := openReadOnly(db.Path(dir))
+	if err != nil {
+		return 0, 0, err
+	}
+	defer d.Close()
+	if version, pending, err = d.SchemaCheck(); err != nil {
+		return 0, 0, fmt.Errorf("%s: %w", db.Path(dir), err)
+	}
+	return version, pending, nil
+}
+
 // commandDB is dataDB for a command, which works beside a running server. It
 // never brings an older database up to date while a server holds the folder:
 // that server is an older yars, and would go on in a schema it does not know.
-// The lock is shared meanwhile, so none starts either.
+// The lock is shared meanwhile, so none starts either. A schema that does not
+// read counts as older.
 func commandDB(dir string) (*db.DB, error) {
-	version, pending := 0, 1 // unknown is taken as older
-	ro, readErr := db.OpenReadOnly(db.Path(dir))
-	if errors.Is(readErr, fs.ErrNotExist) {
-		return dataDB(dir)
-	}
-	if readErr == nil {
-		// one that this yars cannot use has none pending: dataDB says why
-		version, pending, _ = ro.SchemaCheck()
-		ro.Close()
-	}
-	if pending == 0 {
+	version, pending, readErr := pendingSchema(dir)
+	if errors.Is(readErr, fs.ErrNotExist) || readErr == nil && pending == 0 {
 		return dataDB(dir)
 	}
 	release, err := shareData(dir)
@@ -358,7 +368,7 @@ func commandDB(dir string) (*db.DB, error) {
 	case readErr != nil:
 		return nil, readErr
 	}
-	return nil, fmt.Errorf("a server runs on %s with an older database (schema %d, this yars writes %d): restart the server with this yars first, or run the command with the server's own", dir, version, db.SchemaVersion)
+	return nil, fmt.Errorf("a server runs on %s with an older database (schema %d, this yars writes %d): restart the server with this yars first, or run the command with the server's own; if the server is just starting, try again once it runs", dir, version, db.SchemaVersion)
 }
 
 // fileWorkflow is the workflow config.yaml in dir names, read through its
