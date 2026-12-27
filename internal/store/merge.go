@@ -30,9 +30,10 @@ var errMerge = &workflow.Denied{Reason: "only a director or a lead can merge fin
 // finders dst's (mergeFinders), all in one commit. Then, still under the
 // engagement's lock, src is withdrawn as a duplicate of dst with the reason
 // "merged into <dst ID>", and dst gets a merge event (mergedTx): until the commit
-// is made src stays in the report, and a stop between the two is ended by the
-// next start (Recover). Placeholders left in src's sections are to be filled
-// first (mergeFilled). A src with nothing to move makes no commit.
+// is made src stays in the report. A stop between the two is ended by the next
+// start (Recover), a write that failed by the next change of either finding
+// (endMerges). Placeholders left in src's sections are to be filled first
+// (mergeFilled). A src with nothing to move makes no commit.
 func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -62,8 +63,8 @@ func (s *Store) Merge(engID, srcDir, dstDir string, u config.User) error {
 	if err := s.writable(engID); err != nil {
 		return err
 	}
-	srcID, err := s.merge(engID, src.Dir, dst.Dir, u)
-	if err != nil {
+	srcID, err := s.merge(engID, src, dst.Dir, u)
+	if err != nil || srcID == "" {
 		return err
 	}
 	ev := userEvent(EventMerged, u, dst)
@@ -209,37 +210,107 @@ func relink(body string, renames map[string]string) string {
 	})
 }
 
+// writeMerged makes the database write of the merge m into dst (mergedTx), whose
+// source is src, and tells the pages. The caller holds the engagement's lock and
+// sends gone, the withdrawal of src, once it is released; it is empty for a
+// source that was withdrawn already.
+func (s *Store) writeMerged(src, dst FindingRef, oldHash, newHash string, m db.Merge) (gone Event, err error) {
+	eng, dstID := dst.EngID, dst.F.Meta.ID
+	var was db.State
+	var refused error
+	seq, err := s.db.TxForSeq(eng, func(tx *db.Tx) (err error) {
+		was, refused, err = mergedTx(tx, eng, dstID, oldHash, newHash, m)
+		return err
+	})
+	if err != nil || refused != nil {
+		return gone, cmpErr(err, refused)
+	}
+	for _, fid := range []string{m.Source, dstID} {
+		s.notify(Change{Eng: eng, Fid: fid, Kind: ChangeState, Seq: seq})
+	}
+	if workflow.Active(was.Status) {
+		applyState(&src.F.Meta, was, src.Full, s.Flow())
+		gone = userEvent(EventStatus, config.User{Username: m.User, Token: m.Token}, src)
+		gone.Action, gone.From, gone.To = string(workflow.Withdraw), src.F.Meta.Status, workflow.Withdrawn
+		gone.Reason, gone.WithdrawType, gone.DuplicateOf = mergedReason+dstID, workflow.Duplicate, dstID
+	}
+	return gone, nil
+}
+
+// endMerges makes the database write that a merge of the finding fid of eng, or
+// into it, still owes: its commit is made, and the write after it failed. It goes
+// before any other change of the two. The journal row counts only for the text
+// that the commit wrote, and a source that is still in the report could be merged
+// or moved a second time. The row of a merge that has no commit goes.
+//
+// The caller holds the engagement's lock and sends the events once it is
+// released. With any, a finding read before may be withdrawn now.
+func (s *Store) endMerges(eng, fid string) (told []Event, err error) {
+	if s.db == nil {
+		return nil, nil
+	}
+	rows, err := s.db.Intents()
+	if err != nil {
+		return nil, err
+	}
+	for _, in := range rows {
+		if in.Eng != eng || in.Kind != db.IntentMerge || !usableKind(in) || in.Fid != fid && in.Merge.Source != fid {
+			continue
+		}
+		dst, _, derr := s.read(eng, in.Fid, nil)
+		src, _, serr := s.read(eng, in.Merge.Source, nil)
+		bad := (*UnreadableError)(nil)
+		switch err := errors.Join(derr, serr); {
+		case errors.Is(err, ErrNotFound), errors.As(err, &bad):
+			continue // changed by hand: the next start says so
+		case err != nil:
+			return told, err
+		case dst.F.Meta.ID != in.Fid || src.F.Meta.ID != in.Merge.Source:
+			continue
+		}
+		landed, err := s.landed(dst, in)
+		if err != nil {
+			return told, err
+		}
+		if !landed {
+			if dst.Full != in.Old {
+				s.Log().Warn("merge: the target was changed outside YARS after the commit; the source is not withdrawn", "eng", eng, "finding", LogID(in.Merge.Source))
+			}
+			if err := s.db.DropIntentRow(in); err != nil {
+				return told, err
+			}
+			continue
+		}
+		gone, err := s.writeMerged(src, dst, in.Old, in.New, *in.Merge)
+		if den := (*workflow.Denied)(nil); errors.As(err, &den) {
+			continue // the target is withdrawn: the source stays in the report
+		}
+		if err != nil {
+			return told, err
+		}
+		if gone.Kind != "" {
+			told = append(told, gone)
+		}
+		merged := userEvent(EventMerged, config.User{Username: in.Merge.User, Token: in.Merge.Token}, dst)
+		merged.Source = in.Merge.Source
+		told = append(told, merged)
+	}
+	return told, nil
+}
+
 // merge is Merge's commit into dst and the database write that belongs to it
-// (mergedTx), both under the engagement's lock; the write is journaled before the
-// commit (db.Merge). It returns src's ID, and tells once the lock is released
-// what became of the two.
-func (s *Store) merge(engID, srcDir, dstDir string, u config.User) (string, error) {
+// (writeMerged), both under the engagement's lock; the write is journaled before
+// the commit (db.Merge). It returns src's ID, or "" when an earlier merge of the
+// two owed its write until now: that is made and told (endMerges), and nothing
+// else is left to do.
+func (s *Store) merge(engID string, src FindingRef, dstDir string, u config.User) (string, error) {
 	row := db.Merge{User: u.Username, Token: u.Token}
-	var src FindingRef
 	status := "" // the target's, as read
-	var gone Event
-	var told []Change
+	var told []Event
 	write := func(dst FindingRef, oldHash, newHash string) error {
-		var was db.State
-		var refused error
-		dstID := dst.F.Meta.ID
-		seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) (err error) {
-			was, refused, err = mergedTx(tx, engID, dstID, oldHash, newHash, row)
-			return err
-		})
-		if err != nil || refused != nil {
-			return cmpErr(err, refused)
-		}
-		for _, fid := range []string{row.Source, dstID} {
-			told = append(told, Change{Eng: engID, Fid: fid, Kind: ChangeState, Seq: seq})
-		}
-		if workflow.Active(was.Status) {
-			applyState(&src.F.Meta, was, src.Full, s.Flow())
-			gone = userEvent(EventStatus, u, src)
-			gone.Action, gone.From, gone.To = string(workflow.Withdraw), src.F.Meta.Status, workflow.Withdrawn
-			gone.Reason, gone.WithdrawType, gone.DuplicateOf = mergedReason+dstID, workflow.Duplicate, dstID
-		}
-		return nil
+		gone, err := s.writeMerged(src, dst, oldHash, newHash, row)
+		told = append(told, gone)
+		return err
 	}
 	_, ev, err := s.writeFinding(findingEdit{eng: engID, dir: dstDir, by: u.GitAuthor(),
 		files: func(dst FindingRef, _ []byte) (map[string][]byte, string, error) {
@@ -250,8 +321,17 @@ func (s *Store) merge(engID, srcDir, dstDir string, u config.User) (string, erro
 				return nil, "", err
 			}
 			var err error
-			if src, _, err = s.read(engID, srcDir, nil); err != nil {
+			if told, err = s.endMerges(engID, src.F.Meta.ID); err != nil { // of another target
 				return nil, "", err
+			}
+			if src, _, err = s.read(engID, src.Dir, nil); err != nil {
+				return nil, "", err
+			}
+			if err := s.notMoving(engID, src.F.Meta.ID); err != nil { // its text is in the new engagement too
+				return nil, "", err
+			}
+			if to, ok, err := s.mergedInto(src); err != nil || ok && to.Dir == dst.Dir {
+				return nil, "", err // Merge saw it in the report: writeFinding ended the merge
 			}
 			if err := s.mayMerge(src, dst, u); err != nil { // changed since Merge looked
 				return nil, "", err
@@ -275,15 +355,12 @@ func (s *Store) merge(engID, srcDir, dstDir string, u config.User) (string, erro
 		then: func(dst FindingRef, oldHash, newHash string) error {
 			err := write(dst, oldHash, newHash)
 			if den := (*workflow.Denied)(nil); err != nil && !errors.As(err, &den) {
-				s.Log().Error("merge: the source is not withdrawn; the next start does it", "eng", engID, "finding", LogID(row.Source), "err", err)
+				s.Log().Error("merge: the source is not withdrawn; the next change of one of the two does it, or the next start", "eng", engID, "finding", LogID(row.Source), "err", err)
 			}
 			return err
 		},
 	})
-	for _, c := range told {
-		s.notify(c)
-	}
-	for _, e := range []Event{gone, ev} {
+	for _, e := range append(told, ev) {
 		if e.Kind != "" {
 			s.Emit(e)
 		}

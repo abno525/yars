@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -165,6 +167,177 @@ func TestFailedMergeLeavesTheSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	isMerged(t, s, src, fd)
+}
+
+// A source whose move to another engagement waits for its end is not merged: its
+// text is there already, and the end of the move deletes this copy. One with
+// nothing to move, whose merge has no commit, is no exception.
+func TestMergeOfOneThatIsMoving(t *testing.T) {
+	for _, text := range []string{mergedText, ""} {
+		s, dir, fd := ready(t)
+		beside(t, s)
+		src := second(t, s, "Second")
+		if text != "" {
+			if err := s.UpdateSection(eng, src, "Impact", text, "", alice); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waiting(t, s, dir, src, false)()
+		before, head := stateOf(t, s, src), last(t, dir, "%H")
+		if err := s.Merge(eng, src, fd, uDora); !denied(err) || !errors.Is(err, ErrConflict) || err.Error() != "the finding was moved; reload the page" {
+			t.Errorf("with the text %q: %v", text, err)
+		}
+		if st := stateOf(t, s, src); !reflect.DeepEqual(st, before) || last(t, dir, "%H") != head || eventsOf(t, s, src)+eventsOf(t, s, fd) != 0 {
+			t.Errorf("with the text %q the source is %+v, was %+v", text, st, before)
+		}
+		moveTo(t, s, eng, src, "beta")
+		leftNothing(t, dir, eng, src)
+	}
+}
+
+// The commit of a merge is made and the database write after it fails, as on a
+// full disk: the source is still in the report and its text is in the target.
+// The next change of either makes that write first, whoever presses what: the
+// text is not moved a second time, and nothing is typed into a finding that is
+// about to leave the report. While the database refuses the write, so is the
+// change.
+func TestMergeWhoseWriteFailedIsEnded(t *testing.T) {
+	text := func(t *testing.T, s *Store, src string) {
+		t.Helper()
+		if err := s.UpdateSection(eng, src, "Impact", mergedText, "", alice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := func(t *testing.T, s *Store, src string) {
+		t.Helper()
+		if _, err := s.AddAttachment(eng, src, "proof.png", pngBytes(t, color.White), alice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		has  func(t *testing.T, s *Store, src string)
+		next func(s *Store, fd, src, third string) error
+		want string // the refusal ("": none)
+	}{
+		{"merged again", text, func(s *Store, fd, src, _ string) error { return s.Merge(eng, src, fd, uDora) }, ""},
+		{"merged again, a file alone", file, func(s *Store, fd, src, _ string) error { return s.Merge(eng, src, fd, uDora) }, ""},
+		{"the target edited", text, func(s *Store, fd, _, _ string) error {
+			return s.UpdateSection(eng, fd, "Description", "Edited.", "", uAlice)
+		}, ""},
+		{"the target gets a file", file, func(s *Store, fd, _, _ string) error {
+			_, err := s.AddAttachment(eng, fd, "more.png", pngBytes(t, color.Black), uAlice)
+			return err
+		}, ""},
+		{"the source edited", text, func(s *Store, _, src, _ string) error {
+			return s.UpdateSection(eng, src, "Description", "Edited.", "", uAlice)
+		}, "this finding is withdrawn"},
+		{"the source merged into another", text, func(s *Store, _, src, third string) error { return s.Merge(eng, src, third, uDora) }, "Withdraw is only possible in"},
+		{"the source moved", text, func(s *Store, _, src, _ string) error {
+			_, err := s.MoveFinding(eng, src, "beta", false, uDora)
+			return err
+		}, "withdrawn"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, dir, fd := ready(t)
+			beside(t, s)
+			src, third := second(t, s, "Second"), second(t, s, "Third")
+			c.has(t, s, src)
+			lg, out := logs.NewRecorder()
+			s.Logger = lg
+			if _, err := s.db.Exec("CREATE TRIGGER boom BEFORE INSERT ON chat BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Merge(eng, src, fd, uDora); err == nil || denied(err) {
+				t.Fatalf("merged: %v", err)
+			}
+			if len(out.With("merge: the source is not withdrawn; the next change of one of the two does it, or the next start")) != 1 {
+				t.Errorf("the log:\n%s", out.Text())
+			}
+			head := last(t, dir, "%H")
+			if err := c.next(s, fd, src, third); err == nil || denied(err) || last(t, dir, "%H") != head {
+				t.Errorf("with the database as it is: %v", err)
+			}
+			if m := load(t, s, src).F.Meta; m.Status != "draft" {
+				t.Errorf("the source is %s", m.Status)
+			}
+			if _, err := s.db.Exec("DROP TRIGGER boom"); err != nil {
+				t.Fatal(err)
+			}
+
+			rec := &recorder{}
+			s.OnEvent(rec.add)
+			if err := c.next(s, fd, src, third); (err == nil) != (c.want == "") || err != nil && (!denied(err) || !strings.Contains(err.Error(), c.want)) {
+				t.Errorf("afterwards: %v", err)
+			}
+			isMerged(t, s, src, fd)
+			atts, err := s.Attachments(eng, fd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files := 0
+			for _, a := range atts {
+				if strings.Contains(a.Name, "proof") {
+					files++
+				}
+			}
+			if n := inTarget(t, dir, fd, mergedText); n+files != 1 || inTarget(t, dir, third, mergedText) != 0 {
+				t.Errorf("the target has the text %d times and the file %d times", n, files)
+			}
+			// each is told once, as dora's
+			if e := rec.last(EventStatus); rec.count(EventStatus) != 1 || e.Actor != "dora" || e.Fid != "F-002" || e.From != "draft" || e.To != workflow.Withdrawn || e.DuplicateOf != "F-001" {
+				t.Errorf("%d withdrawals, the last %+v", rec.count(EventStatus), e)
+			}
+			if e := rec.last(EventMerged); rec.count(EventMerged) != 1 || e.Actor != "dora" || e.Fid != "F-001" || e.Source != "F-002" {
+				t.Errorf("%d merges, the last %+v", rec.count(EventMerged), e)
+			}
+			if ins, err := s.DB().Intents(); err != nil || len(ins) != 0 {
+				t.Errorf("journal %+v (%v)", ins, err)
+			}
+			if l := openMoves(t, s); len(l) != 0 {
+				t.Errorf("moves %+v", l)
+			}
+		})
+	}
+}
+
+// The row of a merge that has no commit goes with the next change, before a
+// later one can look like that merge.
+func TestRowOfAMergeWithoutCommitGoes(t *testing.T) {
+	s, dir, fd, src := toMerge(t)
+	now := ApprovalHash(rawFile(t, dir, fd))
+	if err := s.DB().PutIntent(db.Intent{Eng: eng, Fid: "F-001", Kind: db.IntentMerge, Old: now, New: now, Merge: &db.Merge{Source: "F-002", User: "dora", File: "proof.png"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddAttachment(eng, fd, "proof.png", pngBytes(t, color.White), uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateSection(eng, fd, "Impact", "Edited.", "", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if m := load(t, s, src).F.Meta; m.Status != "draft" || eventsOf(t, s, src)+eventsOf(t, s, fd) != 0 {
+		t.Errorf("the source is %s", m.Status)
+	}
+	if ins, err := s.DB().Intents(); err != nil || len(ins) != 0 {
+		t.Errorf("journal %+v (%v)", ins, err)
+	}
+
+	// one whose target has another text than before and after the commit goes
+	// too, and the log says that nobody withdrew the source
+	lg, out := logs.NewRecorder()
+	s.Logger = lg
+	if err := s.DB().PutIntent(db.Intent{Eng: eng, Fid: "F-001", Kind: db.IntentMerge, Old: now, New: ApprovalHash([]byte("other")), Merge: &db.Merge{Source: "F-002", User: "dora"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateSection(eng, src, "Description", "Edited.", "", uAlice); err != nil {
+		t.Fatal(err)
+	}
+	if ins, err := s.DB().Intents(); err != nil || len(ins) != 0 || load(t, s, src).F.Meta.Status != "draft" {
+		t.Errorf("journal %+v (%v)", ins, err)
+	}
+	if len(out.With("merge: the target was changed outside YARS after the commit; the source is not withdrawn")) != 1 {
+		t.Errorf("the log:\n%s", out.Text())
+	}
 }
 
 // A stop between a merge's commit and the withdrawal of its source: the text is

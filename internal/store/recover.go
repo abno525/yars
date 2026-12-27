@@ -98,6 +98,16 @@ func usableKind(in db.Intent) bool {
 	return false
 }
 
+// landed reports whether the commit of the journal row in was made: ref, its
+// finding, has the text of it.
+func (s *Store) landed(ref FindingRef, in db.Intent) (bool, error) {
+	if ref.Full != in.New || in.Old != in.New {
+		return ref.Full == in.New, nil
+	}
+	// a merge of attachments alone
+	return s.inHead(path.Join(attachDir(in.Eng, ref.Dir), in.Merge.File))
+}
+
 // replay handles one journal row, under its engagement's lock.
 func (s *Store) replay(in db.Intent) int {
 	eng, fid := shownEng(in.Eng), LogID(in.Fid)
@@ -122,13 +132,11 @@ func (s *Store) replay(in db.Intent) int {
 	if err != nil || ref.F.Meta.ID != in.Fid {
 		return unusable()
 	}
-	landed := ref.Full == in.New
-	if landed && in.Old == in.New { // a merge of attachments alone
-		if landed, err = s.inHead(path.Join(attachDir(in.Eng, ref.Dir), in.Merge.File)); err != nil {
-			// the row stays, as below
-			s.Log().Error("start: a journaled write is not made", "eng", eng, "finding", fid, "kind", in.Kind, "err", err)
-			return rowUnusable
-		}
+	landed, err := s.landed(ref, in)
+	if err != nil {
+		// the row stays, as below
+		s.Log().Error("start: a journaled write is not made", "eng", eng, "finding", fid, "kind", in.Kind, "err", err)
+		return rowUnusable
 	}
 	switch {
 	case landed:

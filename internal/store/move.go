@@ -309,6 +309,12 @@ func (s *Store) moveNew(engID, dir, to string, addTeam, all bool, u config.User)
 	}
 	var brought []Pointer
 	lerr := s.linkAll(ref, to, &brought)
+	var ended []Event // of a merge that owed its database write
+	defer func() {    // after the unlock
+		for _, ev := range ended {
+			s.Emit(ev)
+		}
+	}()
 	defer s.lockTwo(engID, to)()
 	keep := false // the row stays, and the bytes with it
 	defer func() {
@@ -324,6 +330,9 @@ func (s *Store) moveNew(engID, dir, to string, addTeam, all bool, u config.User)
 	} else if moving { // another request's, since OpenMove
 		keep = true
 		return mv, NotFinished(ref.F.Meta.ID)
+	}
+	if ended, err = s.endMerges(engID, ref.F.Meta.ID); err != nil {
+		return mv, err
 	}
 	ref, raw, err := s.read(engID, ref.Dir, nil)
 	if err != nil {

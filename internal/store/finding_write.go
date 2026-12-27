@@ -223,6 +223,12 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 	if !ValidID(e.eng) {
 		return FindingRef{}, Event{}, ErrNotFound
 	}
+	var ended []Event // of a merge that owed its database write
+	defer func() {    // after the unlock
+		for _, ev := range ended {
+			s.Emit(ev)
+		}
+	}()
 	l := s.engLock(e.eng)
 	l.Lock()
 	defer l.Unlock()
@@ -243,6 +249,14 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 	fid := ref.F.Meta.ID
 	if !e.archived {
 		if err := s.notMoving(e.eng, fid); err != nil { // before files, which can put evidence in place
+			return ref, Event{}, err
+		}
+	}
+	if ended, err = s.endMerges(e.eng, fid); err != nil {
+		return ref, Event{}, err
+	}
+	if len(ended) > 0 {
+		if ref, before, err = s.read(e.eng, e.dir, nil); err != nil {
 			return ref, Event{}, err
 		}
 	}
@@ -274,7 +288,7 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 		s.restore(prev, made)
 		return ref, Event{}, err
 	}
-	ended, err := s.endOwnDismissals(e.eng, fid, before, files[fp])
+	lifted, err := s.endOwnDismissals(e.eng, fid, before, files[fp])
 	if err != nil {
 		unjournal()
 		s.restore(prev, made)
@@ -291,7 +305,7 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 	var signed []db.Reviewer
 	if attach {
 		if voided, signed, err = takeSignOffs(s.db, e.eng, fid, ref.Full); err != nil {
-			s.putBackDismissals(e.eng, fid, ended)
+			s.putBackDismissals(e.eng, fid, lifted)
 			unjournal()
 			s.restore(prev, made)
 			return ref, Event{}, err
@@ -303,11 +317,11 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 		if berr := putBackSignOffs(s.db, e.eng, fid, signed); berr != nil {
 			s.Log().Error("the sign-offs dropped for a commit that failed are not put back", "eng", e.eng, "finding", LogID(fid), "err", berr)
 		}
-		s.putBackDismissals(e.eng, fid, ended)
+		s.putBackDismissals(e.eng, fid, lifted)
 		return ref, Event{}, err
 	}
 	committed = true
-	for _, d := range ended { // the row's place is not stored with its dismissal
+	for _, d := range lifted { // the row's place is not stored with its dismissal
 		s.audit(e.by.Name, "check.restore", e.eng+"/"+fid, d.Rule+" · "+d.Level+" · "+dismissedBy(d))
 	}
 	if s.afterCommit != nil {
