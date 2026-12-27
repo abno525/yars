@@ -97,10 +97,8 @@ func (s *Store) addSubmodule(id, msg string, a gitrepo.Author) error {
 	if err != nil {
 		// leave the main repo exactly as it was
 		s.repo.Unstage(paths)
-		if b == nil {
-			s.root.Remove(".gitmodules")
-		} else {
-			s.writeFile(".gitmodules", b)
+		if berr := s.undoFile(".gitmodules", b); berr != nil {
+			s.notTakenBack(berr, "eng", id)
 		}
 		return err
 	}

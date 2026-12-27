@@ -1,7 +1,9 @@
 package store
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"sort"
 	"strings"
 
@@ -18,16 +20,11 @@ func (s *Store) commit(prev map[string][]byte, msg string, a gitrepo.Author, cle
 	}
 	sort.Strings(paths)
 	restore := func(err error) error {
-		for _, p := range paths {
-			if prev[p] == nil {
-				s.root.Remove(p)
-			} else {
-				s.writeFile(p, prev[p])
-			}
-		}
+		var made []string
 		if cleanupDir != "" {
-			s.root.RemoveAll(cleanupDir)
+			made = append(made, cleanupDir)
 		}
+		s.restore(prev, made)
 		return err
 	}
 	// one commit, one repository: an engagement's (engagements/<id>/…) or
@@ -77,4 +74,49 @@ func (s *Store) inHead(p string) (bool, error) {
 	// not as an argument: git's error would name the file, and it can be logged
 	is, err := repo.Objects([]string{"HEAD:" + rel})
 	return err == nil && is[0].ID != "", err
+}
+
+// restore puts back files written before a failure (nil = did not exist), all of
+// one repository, and removes the folders made for them.
+func (s *Store) restore(prev map[string][]byte, made []string) {
+	var errs []error
+	at := ""
+	for p, b := range prev {
+		at = p
+		errs = append(errs, s.undoFile(p, b))
+	}
+	for _, d := range made {
+		at = d
+		errs = append(errs, s.root.RemoveAll(d))
+	}
+	err := errors.Join(errs...)
+	if err == nil {
+		return
+	}
+	var ids []any
+	if seg := strings.Split(at, "/"); len(seg) > 2 && seg[0] == "engagements" {
+		ids = append(ids, "eng", seg[1])
+		if seg[2] == "findings" && len(seg) > 3 {
+			ids = append(ids, "finding", LogID(seg[3]))
+		}
+	}
+	s.notTakenBack(err, ids...)
+}
+
+// notTakenBack logs that a save failed and a file could not be made what it was
+// either, as on a full disk: the page shows what is in no commit until the next
+// start puts the file back.
+func (s *Store) notTakenBack(err error, ids ...any) {
+	s.Log().Error("a save failed and what it wrote could not be taken back", append(ids, "err", pathless(err))...)
+}
+
+// undoFile makes the file p what it was, b (nil = did not exist).
+func (s *Store) undoFile(p string, b []byte) error {
+	if b != nil {
+		return s.writeFile(p, b)
+	}
+	if err := s.root.Remove(p); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }

@@ -141,14 +141,17 @@ func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) 
 	}
 	restore := func() {
 		s.repo.Unstage(paths)
+		var errs []error
 		for _, p := range paths {
 			b := prev[p]
-			if b.data == nil {
-				s.root.Remove(p)
-				continue
+			err := s.undoFile(p, b.data)
+			if err == nil && b.data != nil {
+				err = s.root.Chmod(p, b.mode)
 			}
-			s.writeFile(p, b.data)
-			s.root.Chmod(p, b.mode)
+			errs = append(errs, err)
+		}
+		if err := errors.Join(errs...); err != nil {
+			s.notTakenBack(err)
 		}
 	}
 	err = func() error {

@@ -153,7 +153,7 @@ func (s *Store) createLocked(engID, title string, who Actor, build func(id strin
 	}
 	rel := findingPath(engID, dir)
 	if err := s.writeFile(rel, f.Bytes()); err != nil {
-		s.root.RemoveAll(path.Join(fdir, dir)) // an empty folder would hold its number
+		s.restore(nil, []string{path.Join(fdir, dir)}) // an empty folder would hold its number
 		return FindingRef{}, err
 	}
 	if err := s.commit(map[string][]byte{rel: nil}, id+": create", who.GitAuthor(), path.Join(fdir, dir)); err != nil {
@@ -298,9 +298,7 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 		}
 	}
 	if err := s.commit(prev, fid+": "+msg, e.by, ""); err != nil {
-		for _, d := range made {
-			s.root.RemoveAll(d)
-		}
+		s.restore(nil, made)
 		unjournal()
 		if berr := putBackSignOffs(s.db, e.eng, fid, signed); berr != nil {
 			s.Log().Error("the sign-offs dropped for a commit that failed are not put back", "eng", e.eng, "finding", LogID(fid), "err", berr)
@@ -667,19 +665,4 @@ func (s *Store) writeFiles(files map[string][]byte) (prev map[string][]byte, mad
 		}
 	}
 	return prev, made, nil
-}
-
-// restore puts back files written before a failure (nil = did not exist)
-// and removes folders made for them.
-func (s *Store) restore(prev map[string][]byte, made []string) {
-	for p, b := range prev {
-		if b == nil {
-			s.root.Remove(p)
-		} else {
-			s.writeFile(p, b)
-		}
-	}
-	for _, d := range made {
-		s.root.RemoveAll(d)
-	}
 }
