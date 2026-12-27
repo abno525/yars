@@ -14,24 +14,29 @@
 // link then goes after a selection, not over it, the selection stays, and the
 // focus is taken from nothing that has it. After a click or a key in the box
 // since the file was added (yarsTyping) someone writes there: the link goes
-// below the line of the caret, and the caret stays where it is.
+// below the line of the caret, and the caret stays where it is. It waits for the
+// word an input method is writing there.
 function yarsInsert(form, text, late) {
   var ta = form && form.querySelector('textarea[name=body]');
   if (!ta) return;
+  if (late && ta === yarsComposing) {
+    ta.addEventListener('compositionend', function () { setTimeout(function () { yarsInsert(form, text, late); }, 0); }, {once: true});
+    return;
+  }
   var from = ta.selectionStart || 0, to = ta.selectionEnd || 0, v = ta.value;
   var typing = late && ta.yarsTyping;
   var s = late ? to : from, e = to;
   if (typing) s = e = v.indexOf('\n', to) + 1 || v.length; // the next line, or the end
   if (ta.yarsAfter && ta.yarsAfter.v === v) s = e = ta.yarsAfter.at;
   var pre = s > 0 && v.charAt(s - 1) !== '\n' || typing && s === to ? '\n' : '';
-  ta.value = v.slice(0, s) + pre + text + '\n' + v.slice(e);
+  var at = document.activeElement;
+  // the page stays at the file: the caret can be a long text away from it
+  if (!late || !at || at === document.body) ta.focus({preventScroll: true});
+  yarsPut(ta, s, e, pre + text + '\n');
   var end = s + pre.length + text.length + 1;
   var keep = late && (typing || from < to) && s >= to;
   ta.setSelectionRange(keep ? from : end, keep ? to : end);
   ta.yarsAfter = {v: ta.value, at: end};
-  var at = document.activeElement;
-  // the page stays at the file: the caret can be a long text away from it
-  if (!late || !at || at === document.body) ta.focus({preventScroll: true});
   form.classList.add('dirty');
   if (window.htmx) htmx.trigger(ta, 'keyup');
 }
@@ -48,10 +53,11 @@ var YARS_PICTURE_MAX = 10 * 1024 * 1024;
 // fetch cannot. It resolves to what yarsUpload reads of fetch's answer.
 // progress (null: not asked for) gets the part that is sent, 0 to 1, and null
 // once it ends, answered or not. yarsPosts are the requests under way; one that
-// yarsFilesStop ends is rejected with yarsStopped.
+// yarsFilesStop ends is rejected with yarsStopped. headers are the request's
+// own, by name.
 var yarsPosts = [];
 var yarsStopped = new Error('stopped');
-function yarsPost(url, fd, progress) {
+function yarsPost(url, fd, progress, headers) {
   return new Promise(function (resolve, reject) {
     var x = new XMLHttpRequest();
     var end = function () {
@@ -60,6 +66,7 @@ function yarsPost(url, fd, progress) {
     };
     x.open('POST', url);
     x.setRequestHeader('HX-Request', 'true');
+    Object.keys(headers).forEach(function (k) { x.setRequestHeader(k, headers[k]); });
     if (progress) x.upload.onprogress = function (evt) { if (evt.lengthComputable) progress(evt.loaded / evt.total); };
     x.onload = function () {
       end();
@@ -110,7 +117,7 @@ function yarsPercent(host, size, save) {
 function yarsUpload(host, url, blob, name, insert, say, save) {
   var fd = new FormData();
   fd.append('file', blob, name);
-  return yarsPost(url, fd, yarsPercent(host, blob.size, save)).then(function (r) {
+  return yarsPost(url, fd, yarsPercent(host, blob.size, save), yarsOpened(host)).then(function (r) {
     return r.text().then(function (t) {
       var why = t.trim() || 'Error ' + r.status;
       if (!r.ok && say) say(why);

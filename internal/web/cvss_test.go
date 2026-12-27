@@ -395,11 +395,11 @@ func TestCVSSReasonKeptWhenToggled(t *testing.T) {
 	// AC switched back to standard while a typed reason exists: kept in
 	// sight, in an optional box
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", vecForm(map[string]string{"AC": "L", "reason_AC": "typed text"}), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_AC" rows="2">typed text</textarea>`) || strings.Contains(b, `type="hidden" name="reason_AC"`) {
+	if !strings.Contains(b, `<textarea name="reason_AC" id="reason-AC" rows="2">typed text</textarea>`) || strings.Contains(b, `type="hidden" name="reason_AC"`) {
 		t.Fatalf("typed reason dropped:\n%s", b)
 	}
 	b = e.do(t, "alice", "POST", fpath+"/cvss/calc", vecForm(map[string]string{"AC": "H", "reason_AC": "typed text"}), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_AC" rows="2">typed text</textarea>`) {
+	if !strings.Contains(b, `<textarea name="reason_AC" id="reason-AC" rows="2">typed text</textarea>`) {
 		t.Fatalf("typed reason not restored:\n%s", b)
 	}
 }
@@ -425,16 +425,16 @@ func TestCVSSEditorReasonGoesWithItsValue(t *testing.T) {
 	const mark = `<input type="hidden" name="reasoncut_PR" value="1">`
 	// PR:L to PR:H, the page sends the stored words along
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", form(map[string]string{"PR": "H"}), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_PR" rows="2" aria-invalid="true" placeholder="Required"></textarea>`) || !strings.Contains(b, `<span class="pstate error" data-pstate>1 reason missing</span>`) || !strings.Contains(b, mark) {
+	if !strings.Contains(b, `<textarea name="reason_PR" id="reason-PR" rows="2" aria-invalid="true" placeholder="Required"></textarea>`) || !strings.Contains(b, `<span class="pstate error" data-pstate>1 reason missing</span>`) || !strings.Contains(b, mark) {
 		t.Fatalf("the old reason is offered for the new value:\n%s", between(b, `<div class="reasoning flush">`, "</form>"))
 	}
-	if !strings.Contains(b, `<textarea name="reason_AC" rows="2">race</textarea>`) {
+	if !strings.Contains(b, `<textarea name="reason_AC" id="reason-AC" rows="2">race</textarea>`) {
 		t.Fatal("the reason of a metric that did not change is gone")
 	}
 	// back to PR:L with the emptied field: the stored reason shows again
 	back := map[string]string{"reason_PR": "", "reasoncut_PR": "1"}
 	b = e.do(t, "alice", "POST", fpath+"/cvss/calc", form(back), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_PR" rows="2">low account</textarea>`) || strings.Contains(b, "reasoncut_PR") || strings.Contains(b, "missing</span>") {
+	if !strings.Contains(b, `<textarea name="reason_PR" id="reason-PR" rows="2">low account</textarea>`) || strings.Contains(b, "reasoncut_PR") || strings.Contains(b, "missing</span>") {
 		t.Fatalf("the stored reason did not come back:\n%s", between(b, `<div class="reasoning flush">`, "</form>"))
 	}
 	// and a Save from there keeps it
@@ -444,7 +444,7 @@ func TestCVSSEditorReasonGoesWithItsValue(t *testing.T) {
 	// words typed into the emptied field are the user's, also the same words
 	typed := map[string]string{"PR": "H", "reasoncut_PR": "1"}
 	b = e.do(t, "alice", "POST", fpath+"/cvss/calc", form(typed), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_PR" rows="2">low account</textarea>`) || !strings.Contains(b, mark) {
+	if !strings.Contains(b, `<textarea name="reason_PR" id="reason-PR" rows="2">low account</textarea>`) || !strings.Contains(b, mark) {
 		t.Fatalf("typed words were emptied:\n%s", between(b, `<div class="reasoning flush">`, "</form>"))
 	}
 	if rec := e.do(t, "alice", "POST", fpath+"/cvss", form(typed), nil); rec.Code != 200 || !strings.Contains(e.meta(t), "PR:H/") || !strings.Contains(e.meta(t), "PR: low account") {

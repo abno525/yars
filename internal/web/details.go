@@ -4,10 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
-	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/cvss"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/store"
@@ -26,6 +26,7 @@ type detailsView struct {
 	ViewURL, EditURL, SaveURL string
 	LiveURL                   string // the read panel's live refresh ("" = none: a template)
 	OutOfBand                 bool   // sent out of band (Save all's answer)
+	Status                    string // the finding's, which the editor's requests name (openedHeader)
 }
 
 // routesDetails serves the Details panel of a finding and of a template
@@ -51,7 +52,7 @@ func (s *Server) detailsFor(x subject, typed map[string]string) detailsView {
 	d := x.F.Meta.Details
 	base := x.url() + "/details"
 	v := detailsView{Base: store.DetailsHash(x.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base,
-		NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base, x)}
+		NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base, x), Status: x.F.Meta.Status}
 	known := map[string]bool{}
 	for _, name := range s.conf().DetailsRows {
 		val := d[name]
@@ -145,9 +146,17 @@ func (s *Server) detailsPart(x subject, form url.Values) detailsSaveForm {
 }
 
 // detailsRefused is the Details editor after a conflict: the rows the user
-// changed as typed, the others as they are now (x's).
+// changed as typed, the others as they are now (x's). What was typed in a row
+// that is not configured any more has no box: Other shows it, to be copied,
+// after the text that is stored under the name.
 func (s *Server) detailsRefused(x subject, d detailsSaveForm) detailsView {
 	v := s.detailsFor(x, d.values)
+	for name, typed := range d.values {
+		if typed = store.CleanRow(typed); typed != "" && typed != x.F.Meta.Details[name] && !slices.Contains(s.conf().DetailsRows, name) {
+			v.Other = append(v.Other, detailsRow{Name: name, Value: typed})
+		}
+	}
+	sort.SliceStable(v.Other, func(i, j int) bool { return v.Other[i].Name < v.Other[j].Name })
 	v.Error = x.changedText()
 	if d.gone {
 		// a row the editor showed is no longer configured
@@ -169,7 +178,7 @@ func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
 		err = store.ErrConflict
 	case d.nothing:
 	default:
-		err = s.saveDetails(x, d.values, d.bases, d.table, auth.UserFrom(r.Context()))
+		err = s.saveDetails(x, d.values, d.bases, d.table, saver(r))
 	}
 	if errors.Is(err, store.ErrConflict) {
 		s.execStatus(w, http.StatusConflict, "finding.html", "details_editor", s.detailsRefused(x, d))

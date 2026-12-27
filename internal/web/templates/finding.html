@@ -18,7 +18,7 @@
    so the crumbs and the meta line stay. No live trigger: a refresh never
    replaces what is typed; Save and Cancel bring the live head back */}}
 {{define "title_editor"}}
-<form class="titlecol editing" id="fhead" hx-post="{{.SaveURL}}" hx-target="#fhead" hx-swap="outerHTML" data-guard{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
+<form class="titlecol editing" id="fhead" hx-post="{{.SaveURL}}" hx-target="#fhead" hx-swap="outerHTML"{{template "opened" .Meta.Status}} data-guard{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
   {{template "fhead_crumbs" .}}
   <div class="titleedit">
     <input type="hidden" name="base" value="{{.Base}}">

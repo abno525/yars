@@ -63,7 +63,7 @@
 
 {{define "cvss_editor"}}
 <section class="panel editing cvss" id="cvss" data-kpanel{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
-  <form class="flush" hx-post="{{.SaveURL}}" hx-target="#cvss" hx-swap="outerHTML" data-draft-via="{{.CalcURL}}" data-guard{{if .Unsaved}} data-unsaved{{end}}>
+  <form class="flush" hx-post="{{.SaveURL}}" hx-target="#cvss" hx-swap="outerHTML"{{template "opened" .Status}} data-draft-via="{{.CalcURL}}" data-guard{{if .Unsaved}} data-unsaved{{end}}>
     <div class="panelhead">
       {{if .Switch}}<div class="verhead"><h2>CVSS</h2><div class="seg verseg" role="group" aria-label="CVSS version">{{range .Switch}}<button type="button" id="cvss-v{{slice . 0 1}}" aria-pressed="{{if eq . $.Version}}true{{else}}false{{end}}" hx-post="{{$.CalcURL}}" hx-include="closest form" hx-vals='{"to": "{{.}}"}' hx-target="#cvss" hx-swap="outerHTML" hx-sync="closest form:replace">{{.}}</button>{{end}}</div></div>{{else}}<h2>CVSS {{.Version}}</h2>{{end}}
       <div class="scorehead">
@@ -120,13 +120,13 @@
         {{if .Override}}
           <tr>
             <th scope="row"><span class="rname">Severity</span><span class="mchange">{{.Severity}}</span></th>
-            <td><textarea name="reason_severity" rows="2"{{if not .SevReason}} aria-invalid="true" placeholder="Required"{{end}}{{if .SevRefused}} autofocus{{end}}>{{.SevReason}}</textarea></td>
+            <td><textarea name="reason_severity" id="reason-severity" rows="2"{{if not .SevReason}} aria-invalid="true" placeholder="Required"{{end}}{{if .SevRefused}} autofocus{{end}}>{{.SevReason}}</textarea></td>
           </tr>
         {{end}}
         {{range .Metrics}}{{if .Row}}
           <tr>
             <th scope="row"><span class="rname">{{.Name}}</span><span class="mchange">{{.SelectedName}}</span></th>
-            <td><textarea name="reason_{{.Key}}" rows="2"{{if and .NonStandard (not .Reason)}} aria-invalid="true" placeholder="Required"{{end}}>{{.Reason}}</textarea></td>
+            <td><textarea name="reason_{{.Key}}" id="reason-{{.Key}}" rows="2"{{if and .NonStandard (not .Reason)}} aria-invalid="true" placeholder="Required"{{end}}>{{.Reason}}</textarea></td>
           </tr>
         {{end}}{{end}}
         </tbody>

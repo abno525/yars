@@ -132,7 +132,7 @@ func attachItemOf(base string, a store.Attachment) attachItem {
 // attachmentsPanel answers the finding page's Attachments panel alone (live
 // refreshes).
 func (s *Server) attachmentsPanel(w http.ResponseWriter, r *http.Request) {
-	ref, ok := s.findingRef(w, r)
+	ref, ok := s.partRef(w, r)
 	if !ok {
 		return
 	}
@@ -399,7 +399,10 @@ func (s *Server) attachmentAdd(w http.ResponseWriter, r *http.Request) {
 	var got store.Added
 	name, body, err := s.filePart(w, r, limit)
 	if err == nil {
-		got, err = s.Store.AddFileBy(ref.EngID, ref.Dir, name, body, func() (store.Actor, error) { return s.still(r, ref.EngID) })
+		got, err = s.Store.AddFileBy(ref.EngID, ref.Dir, name, body, func() (store.Actor, error) {
+			u, err := s.still(r, ref.EngID)
+			return openedAs(r, u), err
+		})
 	}
 	s.dropBody(w, r)
 	if err != nil {
@@ -429,7 +432,7 @@ func (s *Server) attachmentRedact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rd, err := s.Store.RedactAttachmentAt(ref.EngID, ref.Dir, r.PathValue("name"), r.URL.Query().Get("base"), data, auth.UserFrom(r.Context()))
+	rd, err := s.Store.RedactAttachmentAt(ref.EngID, ref.Dir, r.PathValue("name"), r.URL.Query().Get("base"), data, saver(r))
 	if errors.Is(err, store.ErrConflict) {
 		http.Error(w, "Changed since opened", http.StatusConflict)
 		return

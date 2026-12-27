@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -92,7 +91,7 @@ func (s *Server) titleSave(w http.ResponseWriter, r *http.Request) {
 	}
 	r.ParseForm()
 	t := titlePart(r.Form)
-	_, err := s.Store.UpdateTitleFrom(ref.EngID, ref.Dir, t.Title, t.Base, auth.UserFrom(r.Context()))
+	_, err := s.Store.UpdateTitleFrom(ref.EngID, ref.Dir, t.Title, t.Base, saver(r))
 	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidValue) {
 		h, status, err := s.titleRefused(r, ref, t, err)
 		if err != nil {

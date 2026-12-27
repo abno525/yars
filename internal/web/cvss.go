@@ -137,6 +137,7 @@ type cvssView struct {
 	// OutOfBand: the panel or editor is itself sent out of band (Save all's
 	// answer); OOB sends the severity along
 	OutOfBand bool
+	Status    string // the finding's, which the editor's requests name (openedHeader)
 }
 
 // allReasonsField is the editor's hidden field of the All reasons button.
@@ -248,6 +249,7 @@ func (s *Server) buildCVSS(x subject, sel cvss.Vector, reasons map[string]string
 		Base:    store.CVSSHash(m), RowBases: store.CVSSRowHashes(m), SevBase: store.SeverityHash(m), Severity: store.SeverityOf(m), Severities: cfg.Severities,
 		ViewURL: base + "/cvss", EditURL: base + "/cvss/edit", CalcURL: base + "/cvss/calc",
 		SaveURL: base + "/cvss", NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base+"/cvss", x), Tpl: x.Tpl != "",
+		Status: m.Status,
 	}
 	if x.Tpl == "" {
 		v.SeverityURL = base + "/severity"
@@ -922,7 +924,7 @@ func (s *Server) cvssSave(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if c.ch != nil {
-		err = s.saveCVSS(x, *c.ch, auth.UserFrom(r.Context()))
+		err = s.saveCVSS(x, *c.ch, saver(r))
 	}
 	switch {
 	case errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrInvalidValue):

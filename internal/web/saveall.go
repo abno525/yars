@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/store"
 )
 
@@ -238,7 +237,7 @@ func (s *Server) saveAll(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if len(parts) > 0 {
-		err = s.Store.EditParts(ref.EngID, ref.Dir, parts, auth.UserFrom(r.Context()))
+		err = s.Store.EditParts(ref.EngID, ref.Dir, parts, saver(r))
 	}
 	var refused store.PartErrors
 	if errors.As(err, &refused) {

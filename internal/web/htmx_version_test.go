@@ -65,7 +65,7 @@ func TestHtmxInternals(t *testing.T) {
 		// htmx:confirm's detail (app.js)
 		"htmx:confirm", "issueRequest", "question", "triggeringEvent",
 		// swaps and requests
-		"htmx:beforeSwap", "shouldSwap", "requestConfig", "htmx:beforeRequest", "htmx:afterRequest", "htmx:afterSwap", "htmx:afterSettle",
+		"htmx:beforeSwap", "shouldSwap", "requestConfig", "htmx:beforeRequest", "htmx:beforeSend", "htmx:afterRequest", "htmx:afterSwap", "htmx:afterSettle",
 		"htmx:responseError", "htmx:sendError", "htmx:load",
 		"htmx:pushedIntoHistory", "htmx:replacedInHistory", "htmx:historyRestore",
 		// attributes of the templates

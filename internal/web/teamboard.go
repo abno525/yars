@@ -669,6 +669,18 @@ func (s *Server) teamBoardAct(w http.ResponseWriter, r *http.Request) {
 		s.boardEditRefused(w, r, eng, num, fe) // the form again, with what was typed
 		return
 	}
+	// a reply or a reason was typed: a board in its place would take the text
+	// along (htmx swaps a 409), so the answer is the message alone
+	if what := map[string]string{"post": "not posted: ", "dismiss": "not dismissed: "}[r.PathValue("act")]; what != "" {
+		switch {
+		case errors.Is(err, store.ErrBoardStale):
+			http.Error(w, what+store.NoteID(num)+" was changed meanwhile", http.StatusUnprocessableEntity)
+			return
+		case errors.Is(err, store.ErrBoardLocked):
+			http.Error(w, what+store.NoteID(num)+" is a finding now", http.StatusUnprocessableEntity)
+			return
+		}
+	}
 	switch {
 	case err == nil:
 		var said func(*leadView)

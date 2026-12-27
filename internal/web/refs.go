@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/refs"
 	"github.com/abno525/yars/internal/store"
 )
@@ -26,6 +25,7 @@ type refsView struct {
 	ViewURL, EditURL, SaveURL string
 	LiveURL                   string // the read panel's live refresh ("" = none: a template)
 	OutOfBand                 bool   // sent out of band (Save all's answer)
+	Status                    string // the finding's, which the editor's requests name (openedHeader)
 }
 
 // maxEditorRefs is the longest list the editor opens on. A list of IDs has at
@@ -59,7 +59,8 @@ func (s *Server) refsFor(x subject) refsView {
 	base := x.url() + "/refs"
 	items := x.F.Meta.References.Items()
 	v := refsView{Base: store.ReferencesHash(x.F.Meta), ViewURL: base, EditURL: base + "/edit", SaveURL: base,
-		NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base, x), TooLong: !refsSendable(items)}
+		NoChat: x.noChat(), ReadOnly: s.archived(x), LiveURL: s.liveOf(base, x), TooLong: !refsSendable(items),
+		Status: x.F.Meta.Status}
 	for _, id := range items {
 		r, ok := refs.Of(id)
 		if !ok {
@@ -170,7 +171,7 @@ func (s *Server) refsPost(w http.ResponseWriter, r *http.Request) {
 		s.exec(w, "finding.html", "refs_editor", v)
 		return
 	}
-	err := s.saveRefs(x, e, auth.UserFrom(r.Context()))
+	err := s.saveRefs(x, e, saver(r))
 	switch {
 	case errors.Is(err, store.ErrConflict), errors.Is(err, store.ErrInvalidValue):
 		v, status := s.refsRefused(x, e, err)

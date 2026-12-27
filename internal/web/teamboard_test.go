@@ -220,16 +220,50 @@ func TestTeamBoardActions(t *testing.T) {
 	if err != nil || f.F.Meta.Author != "bob" || f.F.Meta.Severity != "high" || f.F.Meta.Title != "S3 listing" {
 		t.Fatalf("finding %+v %v", f.F.Meta, err)
 	}
-	// read only now: every change answers 409, the controls are disabled
-	for _, act := range []string{"post", "state", "dismiss", "severity", "finding"} {
+	// read only now: every change answers 409, or 422 where text would go with
+	// the old board (TestTeamBoardRefusedTextStays); the controls are disabled
+	for act, want := range map[string]int{"post": 422, "state": 409, "dismiss": 422, "severity": 409, "finding": 409} {
 		code, _ := post("alice", act, url.Values{"text": {"x"}, "from": {"confirmed"}, "to": {"open"}, "reason": {"r"}, "severity": {"low"}})
-		if code != http.StatusConflict {
-			t.Errorf("%s on a linked note: %d", act, code)
+		if code != want {
+			t.Errorf("%s on a linked note: %d, want %d", act, code, want)
 		}
 	}
 	b = e.do(t, "alice", "GET", "/e/acme/board?n=L-001", nil, nil).Body.String()
 	if !strings.Contains(b, `placeholder="Read-only"`) || strings.Contains(b, `hx-post="/e/acme/board/n/L-001/post"`) {
 		t.Fatal("linked note still editable")
+	}
+}
+
+// A reply or a reason that comes after the lead became a finding or was changed
+// is refused with a message and no board: htmx puts a 409 in the place of the
+// board, and the typed text would go with it. A 422 leaves it in its box.
+func TestTeamBoardRefusedTextStays(t *testing.T) {
+	e := setup(t)
+	e.lead(t, "alice", "Open redirect", "", "info")
+	if _, err := e.srv.Store.MakeFinding("acme", 1, wAlice); err != nil {
+		t.Fatal(err)
+	}
+	e.lead(t, "alice", "Weak TLS", "", "open")
+	if err := e.srv.Store.DismissNote("acme", 2, "open", "not in scope", wAlice); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path string
+		form url.Values
+		want string
+	}{
+		{"L-001/post", url.Values{"text": {"a long reply"}}, "not posted: L-001 is a finding now"},
+		{"L-001/dismiss", url.Values{"from": {"info"}, "reason": {"a long reason"}}, "not dismissed: L-001 is a finding now"},
+		{"L-002/dismiss", url.Values{"from": {"open"}, "reason": {"a long reason"}}, "not dismissed: L-002 was changed meanwhile"},
+	} {
+		rec := e.do(t, "bob", "POST", "/e/acme/board/n/"+c.path, c.form, hxReq)
+		if b := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusUnprocessableEntity || b != c.want {
+			t.Errorf("%s: %d %.90q, want 422 %q", c.path, rec.Code, b, c.want)
+		}
+	}
+	// a dismissed lead still takes a reply
+	if rec := e.do(t, "bob", "POST", "/e/acme/board/n/L-002/post", url.Values{"text": {"a reply"}}, hxReq); rec.Code != 200 {
+		t.Errorf("a reply to a dismissed lead: %d", rec.Code)
 	}
 }
 

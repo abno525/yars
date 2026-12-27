@@ -117,7 +117,7 @@ func TestTitleEditorGet(t *testing.T) {
 	}
 	ref, _ := e.srv.Store.Finding("acme", fdir)
 	tag := tagOf(b, "fhead")
-	if tag != `<form class="titlecol editing" id="fhead" hx-post="/e/acme/f/001/title" hx-target="#fhead" hx-swap="outerHTML" data-guard>` {
+	if tag != `<form class="titlecol editing" id="fhead" hx-post="/e/acme/f/001/title" hx-target="#fhead" hx-swap="outerHTML" hx-headers='{"X-Yars-Opened": "draft"}' data-guard>` {
 		t.Errorf("editor's tag: %s", tag)
 	}
 	for _, bad := range []string{"hx-trigger", "sse:", "data-sse", "<h1"} {

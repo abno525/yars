@@ -236,9 +236,14 @@ Restore in its place; an editor that keeps no draft has a slot there. */}}
       <button class="btn save sm w96" aria-keyshortcuts="Control+S">Save</button>
     </div>{{end}}
 
+{{/* opened is on the form of a finding's editor: the status the finding has while
+it is drawn, which each request of the editor names (openedHeader). A template
+and the report have none. */}}
+{{define "opened"}}{{with .}} hx-headers='{"X-Yars-Opened": "{{.}}"}'{{end}}{{end}}
+
 {{define "editor"}}
 <section class="panel editing{{if .Conflict}} conflict{{end}}" id="s-{{.Anchor}}" data-kpanel{{if .OutOfBand}} hx-swap-oob="true"{{end}}>
-  <form class="flush" hx-post="{{.SaveURL}}" hx-target="#s-{{.Anchor}}" hx-swap="outerHTML" data-guard{{if .Presence.URL}} data-presence="{{.Presence.URL}}"{{end}}>
+  <form class="flush" hx-post="{{.SaveURL}}" hx-target="#s-{{.Anchor}}" hx-swap="outerHTML"{{template "opened" .Status}} data-guard{{if .Presence.URL}} data-presence="{{.Presence.URL}}"{{end}}>
     <div class="panelhead sechead">
       <div class="panelname"><h2 title="{{.Name}}">{{.Name}}</h2>{{with .Tag}}<span class="tag off">{{.}}</span>{{end}}<span class="dirtydot" title="Unsaved"></span></div>
       <div class="panel-tools">

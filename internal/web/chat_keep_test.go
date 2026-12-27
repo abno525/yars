@@ -115,16 +115,8 @@ func TestChatSwapKeepsRepliesScript(t *testing.T) {
 			t.Errorf("app.js lacks %s", want)
 		}
 	}
-	// the hold on the chat list is for a live event's request: the user's own
-	// GET (Show older) swaps
-	i := strings.Index(js, "// Live refreshes must never wipe a half-typed reply or reason")
-	if i < 0 {
-		t.Fatal("no hold-off for live refreshes")
-	}
-	hold := js[i : i+strings.Index(js[i:], "\n});")]
-	for _, want := range []string{"evt.detail.requestConfig.verb !== 'get'", "t.id === 'chat-list' && !yarsLive(evt.detail.requestConfig.triggeringEvent)", "yarsAsks.indexOf(t.id) < 0", "t.id !== 'checks'"} {
-		if !strings.Contains(hold, want) {
-			t.Errorf("the hold-off lacks %q:\n%s", want, hold)
-		}
-	}
+	// only the list's own request may wait: the user's own GET (Show older)
+	// comes from its button, and swaps
+	hold := jsFunc(t, js, "// A part that fetched itself again is not swapped while in use.", "\n});")
+	wantAll(t, "the hold", hold, "if (cfg.elt === t && cfg.verb === 'get') {")
 }

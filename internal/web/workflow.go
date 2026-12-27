@@ -557,10 +557,23 @@ func (s *Server) wfGated(r *http.Request, ref store.FindingRef) (wfView, checksV
 	return wf, checks
 }
 
-// allowEdit answers 403 when the user may not change the finding's content.
+// openedHeader is the status the finding had when an editor was opened. Every
+// request of the editor has it (the template "opened"), and what a script sends
+// for one. A header, because allowEdit answers before a body is read.
+const openedHeader = "X-Yars-Opened"
+
+// allowEdit answers 403 when the user may not change the finding's content, or
+// when the finding was closed since the editor that asks was opened. The store
+// asks both again under its lock (saver); here they also keep Add row or a CVSS
+// pick from drawing that editor again with the status now. A GET opens an editor
+// anew (Take theirs, inside one).
 func (s *Server) allowEdit(w http.ResponseWriter, r *http.Request, ref store.FindingRef) bool {
 	if s.Store.Archived(ref.EngID) {
 		http.Error(w, store.ErrArchived.Error(), http.StatusForbidden)
+		return false
+	}
+	if err := store.ClosedSince(r.Header.Get(openedHeader), ref.F.Meta); err != nil && r.Method != http.MethodGet {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return false
 	}
 	if workflow.CanEdit(s.in(r, ref.EngID), ref.F.Meta) {
@@ -568,6 +581,18 @@ func (s *Server) allowEdit(w http.ResponseWriter, r *http.Request, ref store.Fin
 	}
 	http.Error(w, "this finding is "+ref.F.Meta.Status+"; only a director or a lead can edit it", http.StatusForbidden)
 	return false
+}
+
+// saver is the request's account for what an editor sends: the store refuses it
+// when the finding was closed since the editor was opened.
+func saver(r *http.Request) config.User {
+	return openedAs(r, auth.UserFrom(r.Context()))
+}
+
+// openedAs is u with the status the editor of r was opened in.
+func openedAs(r *http.Request, u config.User) config.User {
+	u.Opened = r.Header.Get(openedHeader)
+	return u
 }
 
 // wfBack sends the browser to the page to after a workflow action: 303 for
