@@ -65,6 +65,26 @@ func TestDetailsEditorPerRow(t *testing.T) {
 	}
 }
 
+// A row whose first line starts with a tab is saved as typed, by the editor's
+// Save and by Save all, and the editor opens with it again.
+func TestDetailsEditorKeepsATab(t *testing.T) {
+	e := setup(t)
+	for _, path := range []string{fshort + "/details", saveAll} {
+		want := "\tPOST " + path + "\n\tHost: app.example"
+		form := e.opened(t, "alice", "/details/edit")
+		form.Set("row:Location", strings.ReplaceAll(want, "\n", "\r\n"))
+		if path == saveAll {
+			form = allForm(sent{"details", form})
+		}
+		if rec := e.do(t, "alice", "POST", path, form, hxReq); rec.Code != http.StatusOK {
+			t.Errorf("%s: %d\n%s", path, rec.Code, rec.Body.String())
+		}
+		if got := e.opened(t, "alice", "/details/edit").Get("row:Location"); got != want {
+			t.Errorf("%s: the row reads %q, want %q", path, got, want)
+		}
+	}
+}
+
 // D14: the CVSS editor writes the vector only if the user changed it, and
 // reasons one by one: a reason set meanwhile stays.
 func TestCVSSEditorPerRow(t *testing.T) {

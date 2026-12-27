@@ -345,3 +345,31 @@ func TestOrderedMapMultiline(t *testing.T) {
 		t.Fatalf("multiline not literal:\n%s", out)
 	}
 }
+
+// A value of several lines reads back as it was written, whatever its first
+// line starts with.
+func TestOrderedMapValuesRoundTrip(t *testing.T) {
+	for _, v := range []string{
+		"\tx\ny", "\t\tx\ny", "\t\ny", " \tx\ny", "  x\ny", " \nx", "x\n\ty", "x\n  y", "x\ty\nz", "\n\tx\ny", "\n\n\u2028x", "x\n\u2028y", "\x1bx\ny",
+		"\u2028x\ny", "\u2029x\ny", "\u0085x\ny", "x\u2028y\nz", "x\ny\u2029", "x\u0085y\nz", " \u2028x\ny",
+		"\u00a0x\ny", "\ufeffx\ny", "\rx\ny", "x\ry\nz", "#x\ny", "- x\n- y", "---\nx", "\"x\ny", "x: y\nz: w",
+	} {
+		f, err := Parse([]byte(commented))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{"Location": v, "Cause": "after it"}
+		if err := f.SetMeta("details", OrderedMap([]string{"Location", "Cause"}, want)); err != nil {
+			t.Errorf("%q: %v", v, err)
+			continue
+		}
+		g, err := Parse(f.Bytes())
+		if err != nil {
+			t.Errorf("%q: %v", v, err)
+			continue
+		}
+		if b, _ := g.Section("Description"); !reflect.DeepEqual(g.Meta.Details, want) || g.Meta.Title != "SQLi" || b != "\nbody text\n" {
+			t.Errorf("%q reads back as %q:\n%s", v, g.Meta.Details, f.Bytes())
+		}
+	}
+}

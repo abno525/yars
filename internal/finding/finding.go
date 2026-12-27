@@ -386,12 +386,16 @@ func (f *Finding) MetaProblem() string {
 
 // OrderedMap builds a string mapping node with keys in the given order
 // (absent keys skipped), followed by remaining keys of m sorted. Multi-line
-// values use literal block style.
+// values use literal block style. One that starts with a tab or a line break
+// is quoted: YAML takes these at the start of a block for its indentation or
+// for a line of its own, and the value would not read back.
 func OrderedMap(keys []string, m map[string]string) *yaml.Node {
 	n := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 	add := func(k string) {
 		v := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: m[k]}
-		if strings.Contains(m[k], "\n") {
+		if strings.IndexAny(m[k], "\t\n\u2028\u2029") == 0 {
+			v.Style = yaml.DoubleQuotedStyle
+		} else if strings.Contains(m[k], "\n") {
 			v.Style = yaml.LiteralStyle
 		}
 		n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: k}, v)

@@ -102,6 +102,19 @@ func TestCreateFindingInOneCall(t *testing.T) {
 	}
 }
 
+// A Details row whose first line starts with a tab reads back as it was given.
+func TestDetailsRowStartsWithATab(t *testing.T) {
+	f := newFx(t)
+	want := map[string]any{"Location": "\tGET /login\n\tHost: app.example"}
+	f.ok(alice, "create_finding", newFinding("details", `{"Location": "\tGET /login\n\tHost: app.example"}`))
+	f.ok(alice, "set_field", map[string]any{"engagement": "acme", "finding": "F-001", "field": "details.Location", "value": want["Location"]})
+	for _, id := range []string{"F-001", "F-002"} {
+		if _, un, _ := f.read(id); !reflect.DeepEqual(un["details"], want) {
+			t.Errorf("%s: details %q", id, un["details"])
+		}
+	}
+}
+
 // Without a vector the severity is the one given, and an argument that is
 // empty is left out.
 func TestCreateFindingSomeOfIt(t *testing.T) {
