@@ -225,7 +225,7 @@ In the server's data folder, each export of the command has a row in History on 
 
 A Confluence destination with a `base_url` publishes through Confluence's REST API. From the website each finding gets a page of its own. `yars export` does the same for a single finding; several go on one page, with the report sections and their pictures. A later send updates the same page.
 
-The pictures become attachments of the page and show where they stand in the text. Each is named after its finding and file, for example `F-003-shot.png`, one of a report section `report~shot.png`. A send uploads only the pictures that are new or changed: the attachment's comment holds the file's SHA-256.
+The pictures become attachments of the page and show where they stand in the text. Each is named after its finding and file, for example `F-003-shot.png`, one of a report section `report~shot.png`. Of two pictures with one name the second gets a number, `F-003-shot-2.png`. A send uploads only the pictures that are new or changed: the attachment's comment holds the file's SHA-256.
 
 A picture that is no longer in the page's text is deleted from the page once the new text is written. This covers a picture taken out of a finding, a finding renumbered, and a finding no longer on a `yars export` page. Confluence Cloud moves it to the space's trash. Attachments added in Confluence by hand stay.
 

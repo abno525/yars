@@ -308,7 +308,7 @@ Activity says how many were listed: `pdf, 5 findings, 2 withdrawn`. They are not
 
 ## Attached files
 
-A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document. A Jira destination can send files to the issue ([Jira attachments](#jira-attachments)).
+A document (PDF, Word, HTML, Markdown, Confluence) names an attached file and does not hold it. A link to the file reads as its name: `r.pdf`, or `the report (r.pdf)` when the link has another text. Pictures shown in a section are in the document, whatever their names: the content says what is a picture. A text called `x.png` is none and shows as `[image removed: …]`. A Jira destination can send files to the issue ([Jira attachments](#jira-attachments)).
 
 Of the downloads, only **Full export** has the files. Its ZIP has two folders:
 

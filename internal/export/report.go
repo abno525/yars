@@ -427,14 +427,14 @@ func HTMLZip(in Input) (Result, error) {
 		data []byte
 	}
 	var imgs []img
-	used := map[string]bool{}
+	names := pictureNames{}
 	in.imageSrc = func(f *finding.Finding, rel, ct string, data []byte) string {
 		name := pictureName(f, rel)
 		if f != nil { // the ID as it is
 			name = f.Meta.ID + "-" + path.Base(rel)
 		}
-		if !used[name] {
-			used[name] = true
+		name, fresh := names.give(name, data)
+		if fresh {
 			imgs = append(imgs, img{name, data})
 		}
 		return "images/" + name

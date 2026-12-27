@@ -670,7 +670,7 @@ func TestConfluenceImageNamesPerFinding(t *testing.T) {
 		f.SetSection("Impact", "![shot](attachments/shot.png)")
 	}
 	in.Attachment = func(f *finding.Finding, rel string) ([]byte, bool) {
-		return []byte(f.Meta.ID), rel == "attachments/shot.png"
+		return append(pngBytes(), f.Meta.ID...), rel == "attachments/shot.png"
 	}
 	if _, err := r.Run(context.Background(), e, in); err != nil {
 		t.Fatal(err)
@@ -681,7 +681,7 @@ func TestConfluenceImageNamesPerFinding(t *testing.T) {
 	}
 	body := c.writes[len(c.writes)-1]
 	for _, id := range []string{"F-001", "F-002", "F-003"} {
-		if a := p.Attachments[id+"-shot.png"]; a == nil || string(a.Data) != id {
+		if a := p.Attachments[id+"-shot.png"]; a == nil || !bytes.Equal(a.Data, append(pngBytes(), id...)) {
 			t.Errorf("%s: %+v", id, a)
 		}
 		if strings.Count(body, `ri:filename="`+id+`-shot.png"`) != 1 {
