@@ -976,7 +976,7 @@ func (s *Server) panelSaying(w http.ResponseWriter, x subject, said string) {
 	v := s.cvssPanel(x)
 	v.OOB = true
 	v.Error = said
-	s.exec(w, "finding.html", "cvss_panel", v)
+	s.execSaved(w, x, "cvss_panel", v)
 }
 
 func (s *Server) severitySave(w http.ResponseWriter, r *http.Request) {

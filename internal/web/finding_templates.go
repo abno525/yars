@@ -94,6 +94,7 @@ type tplView struct {
 	Slug, Title, Error string
 	Used               int
 	Own                tplOwner
+	OOB                bool // the head sent along with a saved panel (execSaved)
 	Panels             []panel
 	// Save as template
 	Strip []tplStrip
@@ -226,22 +227,50 @@ func (s *Server) tplPanel(t store.Template, name string, edit bool) panel {
 	return p
 }
 
-func (s *Server) templateView(t store.Template, u config.User) (tplView, error) {
-	v := tplView{CanEdit: canEditTemplates(u), Slug: t.Slug, Title: t.F.Meta.Title}
+// templateHead is what the head of slug's page says: its versions, who made and
+// last edited it, and how often it is used.
+func (s *Server) templateHead(slug string) (tplView, error) {
+	v := tplView{Slug: slug}
 	use, err := s.Index.TemplateUse()
 	if err != nil {
 		return v, err
 	}
-	v.Used = use[t.Slug]
+	v.Used = use[slug]
 	hist, err := s.Store.TemplateHistories()
 	if err != nil {
 		return v, err
 	}
-	v.Own = ownerOf(hist[t.Slug], true)
+	v.Own = ownerOf(hist[slug], true)
+	return v, nil
+}
+
+func (s *Server) templateView(t store.Template, u config.User) (tplView, error) {
+	v, err := s.templateHead(t.Slug)
+	v.CanEdit, v.Title = canEditTemplates(u), t.F.Meta.Title
+	if err != nil {
+		return v, err
+	}
 	for _, n := range s.sectionNames(t.F) {
 		v.Panels = append(v.Panels, s.tplPanel(t, n, v.CanEdit))
 	}
 	return v, nil
+}
+
+// execSaved answers the read panel tmpl after a save of x. A template's save
+// is a new version, so the two parts of its page's head that name it go along,
+// out of band.
+func (s *Server) execSaved(w http.ResponseWriter, x subject, tmpl string, data any) {
+	all := []drawn{{tmpl, data}}
+	if x.Tpl != "" {
+		head, err := s.templateHead(x.Tpl)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		head.OOB = true
+		all = append(all, drawn{"tpl_ver", head}, drawn{"tpl_used", head})
+	}
+	s.execAll(w, http.StatusOK, "finding.html", all...)
 }
 
 // renderTemplate draws a template's page: the Template panel, then the
@@ -419,7 +448,7 @@ func (s *Server) templateSectionSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "template.html", "panel", s.tplPanel(t, name, true))
+	s.execSaved(w, ofTemplate(t), "panel", s.tplPanel(t, name, true))
 }
 
 // previewPlain renders Markdown for editors outside an engagement.

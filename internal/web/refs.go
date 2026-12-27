@@ -185,5 +185,5 @@ func (s *Server) refsPost(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "finding.html", "refs_panel", s.refsFor(x))
+	s.execSaved(w, x, "refs_panel", s.refsFor(x))
 }

@@ -192,5 +192,5 @@ func (s *Server) detailsSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "finding.html", "details_panel", s.detailsFor(x, nil))
+	s.execSaved(w, x, "details_panel", s.detailsFor(x, nil))
 }

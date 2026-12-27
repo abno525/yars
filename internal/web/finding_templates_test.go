@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +75,7 @@ func TestTemplateOwnerAndVersions(t *testing.T) {
 	if !regexp.MustCompile(`Used 0 · dora · ` + today).MatchString(p) {
 		t.Fatalf("template page lacks the last edit:\n%s", p)
 	}
-	for _, want := range []string{`<span class="idchip">v2</span>`, `<a class="btn secondary w128" href="/templates/sql-injection/history" aria-keyshortcuts="Shift+H">History</a>`, "Owner bob"} {
+	for _, want := range []string{`<span class="idchip" id="tpl-ver">v2</span>`, `<a class="btn secondary w128" href="/templates/sql-injection/history" aria-keyshortcuts="Shift+H">History</a>`, "Owner bob"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("template page lacks %q:\n%s", want, p)
 		}
@@ -101,6 +102,35 @@ func TestTemplateOwnerAndVersions(t *testing.T) {
 	e.do(t, "alice", "GET", "/templates", nil, nil)
 	if n := gitrepo.Spawned() - before; n != 0 {
 		t.Fatalf("%d git processes for the templates page", n)
+	}
+}
+
+// The version and the last edit in a template's head come with the answer to
+// each save of a part, which draws only its own panel.
+func TestTemplateHeadFollowsASave(t *testing.T) {
+	e := setup(t)
+	e.addTemplate(t, "hsts", "Missing HSTS header")
+	page := e.do(t, "alice", "GET", "/templates/hsts", nil, nil).Body.String()
+	wantAll(t, "the page", page, `<span class="idchip" id="tpl-ver">v1</span>`, `<span class="mono usedcount" id="tpl-used" title="hsts">Owner dora · Used 0 · dora · `)
+	for i, c := range []struct{ user, part, field, value string }{
+		{"alice", "/s/Description", "body", "Send HSTS."},
+		{"bob", "/details", "row:Location", "every response"},
+		{"alice", "/cvss", "paste", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"},
+		{"bob", "/refs", "ref_0", "CWE-319"},
+	} {
+		at := "/templates/hsts" + c.part
+		form := with(editorForm(e.do(t, c.user, "GET", at+"/edit", nil, hxReq).Body.String()), c.field, c.value)
+		rec := e.do(t, c.user, "POST", at, form, hxReq)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d\n%s", c.part, rec.Code, rec.Body.String())
+		}
+		wantAll(t, "the answer of "+c.part, rec.Body.String(), `<span class="idchip" id="tpl-ver" hx-swap-oob="true">v`+strconv.Itoa(i+2)+`</span>`,
+			`<span class="mono usedcount" id="tpl-used" hx-swap-oob="true" title="hsts">Owner dora · Used 0 · `+c.user+` · `)
+	}
+	// a finding has no such head
+	form := with(editorForm(e.do(t, "alice", "GET", fshort+"/refs/edit", nil, hxReq).Body.String()), "ref_0", "CWE-319")
+	if b := e.do(t, "alice", "POST", fshort+"/refs", form, hxReq).Body.String(); !strings.Contains(b, ">CWE-319</a>") || strings.Contains(b, "tpl-ver") {
+		t.Fatalf("a finding's panel:\n%s", b)
 	}
 }
 
