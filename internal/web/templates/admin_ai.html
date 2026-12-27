@@ -20,7 +20,7 @@
       </label>
     </div>
     <div class="pfoot flush">
-      <span class="pstate{{if or .Error (and .Test (not .Test.OK))}} error{{end}}" title="{{.Error}}{{with .Test}}{{.Error}}{{end}}">{{if .Error}}{{.Error}}{{else}}{{with .Test}}{{.At}} · {{if .OK}}{{.Took}}{{else}}{{.Error}}{{end}}{{end}}{{end}}</span>
+      {{if and .Saved (not .Error) (not .Test)}}<span class="pstate">Saved</span>{{else}}<span class="pstate{{if or .Error (and .Test (not .Test.OK))}} error{{end}}" title="{{.Error}}{{with .Test}}{{.Error}}{{end}}">{{if .Error}}{{.Error}}{{else}}{{with .Test}}{{.At}} · {{if .OK}}{{.Took}}{{else}}{{.Error}}{{end}}{{end}}{{end}}</span>{{end}}
       <button class="btn secondary w128" form="ai-test">Test</button>
       <button class="btn save w128">Save</button>
     </div>

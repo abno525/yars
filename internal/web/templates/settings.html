@@ -16,7 +16,7 @@
        The panels take the finding page's keys; Enter goes into one (data-kenter) */}}
   <div class="smain" data-keep-place>
     <form class="panel" id="account" data-kpanel data-kenter method="post" action="/settings/account">
-      <div class="panelhead"><h2>Account</h2><div class="actions"><span class="pstate error" title="{{.Settings.AccountErr}}">{{.Settings.AccountErr}}</span><button class="btn save sm w96">Save</button></div></div>
+      <div class="panelhead"><h2>Account</h2><div class="actions">{{if eq .Settings.Saved "account"}}<span class="pstate">Saved</span>{{else}}<span class="pstate error" title="{{.Settings.AccountErr}}">{{.Settings.AccountErr}}</span>{{end}}<button class="btn save sm w96">Save</button></div></div>
       <div class="fgrid two">
         <div class="field"><span class="flabel">Username</span><span class="fvalue" title="{{.User.Username}}">{{.User.Username}}</span></div>
         {{if simple}}<div class="field"><span class="flabel">Access</span><span class="fvalue tags">{{if .User.IsAdmin}}<span class="tag adminflag">admin</span>{{else}}<span class="muted">—</span>{{end}}</span></div>
@@ -26,7 +26,7 @@
     </form>
 
     <form class="panel" id="prefs" data-kpanel data-kenter method="post" action="/settings/prefs">
-      <div class="panelhead"><h2>Preferences</h2><button class="btn save sm w96">Save</button></div>
+      <div class="panelhead"><h2>Preferences</h2><div class="actions"><span class="pstate">{{if eq .Settings.Saved "prefs"}}Saved{{end}}</span><button class="btn save sm w96">Save</button></div></div>
       <div class="frows flush">
         <div class="frow"><span class="flabel">Theme</span>
           <div class="seg n3" role="radiogroup" aria-label="Theme">{{range .Settings.Themes}}<label><input type="radio" name="theme" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</div>
@@ -38,7 +38,7 @@
     </form>
 
     <form class="panel" id="password" data-kpanel data-kenter method="post" action="/settings/password">
-      <div class="panelhead"><h2>Password</h2><div class="actions"><span class="pstate error" title="{{.Settings.PasswordErr}}">{{.Settings.PasswordErr}}</span><button class="btn save sm w96">Change</button></div></div>
+      <div class="panelhead"><h2>Password</h2><div class="actions">{{if eq .Settings.Saved "password"}}<span class="pstate">Saved</span>{{else}}<span class="pstate error" title="{{.Settings.PasswordErr}}">{{.Settings.PasswordErr}}</span>{{end}}<button class="btn save sm w96">Change</button></div></div>
       <div class="fgrid three">
         <label class="field">Current<input type="password" name="current" autocomplete="current-password" required></label>
         <label class="field">New<input type="password" name="new" autocomplete="new-password" minlength="{{minPassword}}" required></label>
@@ -115,7 +115,7 @@
     </section>
 
     <form class="panel" id="notifications" data-kpanel data-kenter method="post" action="/settings/notifications">
-      <div class="panelhead"><h2>Notifications</h2><button class="btn save sm w96">Save</button></div>
+      <div class="panelhead"><h2>Notifications</h2><div class="actions"><span class="pstate">{{if eq .Settings.Saved "notifications"}}Saved{{end}}</span><button class="btn save sm w96">Save</button></div></div>
       <table class="table stable notifytable">
         <thead><tr><th>Event</th>{{range .Settings.Channels}}<th class="c-ch">{{.Label}}</th>{{end}}</tr></thead>
         <tbody>

@@ -30,6 +30,7 @@ type aiAdmin struct {
 	Rules                    []option // Value = rule id, Label = level
 	PriceIn, PriceOut        string   // per million tokens ("" = no price)
 	Limit                    string   // the spend limit over 30 days, in the prices' unit ("" = none)
+	Saved                    bool     // a save led here
 }
 
 type aiTestResult struct {
@@ -92,7 +93,7 @@ func (s *Server) aiPage(w http.ResponseWriter, r *http.Request, status int, errM
 		stored, key := s.aiStored()
 		conf := s.conf().AI
 		eff := rules.AIOver(conf, stored)
-		v := aiAdmin{BaseURL: eff.BaseURL, Model: eff.Model, EnvName: eff.APIKeyEnv, Error: errMsg, Test: s.aiTest.Load()}
+		v := aiAdmin{BaseURL: eff.BaseURL, Model: eff.Model, EnvName: eff.APIKeyEnv, Error: errMsg, Test: s.aiTest.Load(), Saved: s.justSaved(r) != ""}
 		d := s.Store.DB()
 		v.PriceIn, _ = d.Setting(db.AIPriceInKey)
 		v.PriceOut, _ = d.Setting(db.AIPriceOutKey)
@@ -187,7 +188,7 @@ func (s *Server) aiSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.aiTest.Store(nil) // a new setting is untested
-	http.Redirect(w, r, "/admin/ai", http.StatusSeeOther)
+	s.backSaved(w, r, "/admin/ai", "ai")
 }
 
 // aiTestRun asks the provider in use for a minimal reply and shows how it

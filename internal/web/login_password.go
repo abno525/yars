@@ -91,10 +91,13 @@ func (s *Server) passwordSet(w http.ResponseWriter, r *http.Request) {
 // signInAgain gives this browser a new session after u stored a password of
 // their own (its hash), which ended every session. It asks for no code: u is
 // the account as the request found it, signed in. One that was changed
-// meanwhile (an admin's reset) gets none and is sent to the login.
-func (s *Server) signInAgain(w http.ResponseWriter, u config.User, hash string) {
+// meanwhile (an admin's reset) gets none ("") and is sent to the login.
+func (s *Server) signInAgain(w http.ResponseWriter, u config.User, hash string) (session string) {
 	u.PasswordHash = hash
-	if tok, err := s.Auth.StartSession(u); err == nil {
-		s.Auth.SetCookie(w, tok)
+	tok, err := s.Auth.StartSession(u)
+	if err != nil {
+		return ""
 	}
+	s.Auth.SetCookie(w, tok)
+	return tok
 }
