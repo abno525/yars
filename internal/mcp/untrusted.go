@@ -17,8 +17,9 @@ import (
 // under a key named "untrusted", in the object it belongs to: an agent reads
 // it as data. What the server says itself and what the agent sends back
 // (ids, folder names, the configured section and details row names, hashes,
-// bases, statuses, allowed_actions) stays outside it. A section name the
-// configuration does not name is a heading written by hand: under the key.
+// bases, statuses, allowed_actions without the messages of check results)
+// stays outside it. A section name the configuration does not name is a heading
+// written by hand: under the key.
 // JSON's own string encoding keeps a text inside its field; no text is marked
 // inside the string.
 

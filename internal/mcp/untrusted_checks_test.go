@@ -51,6 +51,31 @@ func under(v any) map[string]any {
 	return un
 }
 
+// heldBack checks that u's read_finding lists act as closed and that u's
+// transition refuses it, both with own and with the messages under untrusted.
+func (f *fx) heldBack(u config.User, act, own string, messages ...string) {
+	f.t.Helper()
+	rf, _ := f.parted(u, "read_finding", f001())
+	acts, _ := rf["allowed_actions"].([]any)
+	i := slices.IndexFunc(acts, func(x any) bool { return x.(map[string]any)["action"] == act })
+	if i < 0 {
+		f.t.Fatalf("%s is not listed: %v", act, acts)
+	}
+	m, isErr := f.parted(u, "transition", f001("action", act))
+	if !isErr || m["code"] != "not_allowed" || m["message"] != "not allowed: "+own {
+		f.t.Errorf("%s refused: %v\nwant %s", act, m, own)
+	}
+	if a := acts[i].(map[string]any); a["enabled"] != false || a["reason"] != own {
+		f.t.Errorf("%s listed: %v\nwant %s", act, a, own)
+	}
+	for _, x := range []any{acts[i], m} {
+		detail, _ := under(x)["detail"].(string)
+		if detail != strings.Join(messages, "\n") {
+			f.t.Errorf("%s: detail %q, want %q", act, detail, messages)
+		}
+	}
+}
+
 // titleScript prints a result whose message, and one whose target, is the
 // finding's title.
 const titleScript = `#!/bin/sh
@@ -83,41 +108,17 @@ func TestResultsOfRulesAreUntrusted(t *testing.T) {
 	f.ok(alice, "set_field", f001("field", "reviewers", "value", "bob"))
 	f.ok(alice, "set_field", f001("field", "severity", "value", "high"))
 
-	// held: u's read_finding lists the action as closed, and u's transition
-	// refuses it, both with own and with the messages under untrusted
-	held := func(u config.User, act, own string, messages ...string) {
-		t.Helper()
-		rf, _ := f.parted(u, "read_finding", f001())
-		acts, _ := rf["allowed_actions"].([]any)
-		i := slices.IndexFunc(acts, func(x any) bool { return x.(map[string]any)["action"] == act })
-		if i < 0 {
-			t.Fatalf("%s is not listed: %v", act, acts)
-		}
-		m, isErr := f.parted(u, "transition", f001("action", act))
-		if !isErr || m["code"] != "not_allowed" || m["message"] != "not allowed: "+own {
-			t.Errorf("%s refused: %v\nwant %s", act, m, own)
-		}
-		if a := acts[i].(map[string]any); a["enabled"] != false || a["reason"] != own {
-			t.Errorf("%s listed: %v\nwant %s", act, a, own)
-		}
-		for _, x := range []any{acts[i], m} {
-			detail, _ := under(x)["detail"].(string)
-			if detail != strings.Join(messages, "\n") {
-				t.Errorf("%s: detail %q, want %q", act, detail, messages)
-			}
-		}
-	}
-	held(alice, "submit", "cannot submit for verification: 1 open check result (no-sql)", planted+" (says the rule)")
+	f.heldBack(alice, "submit", "cannot submit for verification: 1 open check result (no-sql)", planted+" (says the rule)")
 
 	title := planted + " in login"
 	f.ok(alice, "set_field", f001("field", "title", "value", title))
 	f.ok(alice, "transition", f001("action", "submit"))
 	// one message stands for both places of the rule, and the count is of the
 	// results
-	held(bob, "clear", "cannot sign off: run check first: no check run yet; 2 open check results (todo)", "Finish this (warning)")
+	f.heldBack(bob, "clear", "cannot sign off: run check first: no check run yet; 2 open check results (todo)", "Finish this (warning)")
 	f.ok(alice, "start_check", f001())
 	f.s.Store.WaitChecks()
-	held(bob, "clear", "cannot sign off: 4 open check results (todo, echo)",
+	f.heldBack(bob, "clear", "cannot sign off: 4 open check results (todo, echo)",
 		"Finish this (warning)", "Rewrite the title: "+title+" (warning)", "look here (warning)")
 
 	// the results: a place that YARS names outside, any other under untrusted
@@ -163,6 +164,17 @@ func TestResultsOfRulesAreUntrusted(t *testing.T) {
 		}
 	}
 	f.ok(bob, "dismiss_check", f001("rule", "todo", "quote", "TODO", "target", "section:"+planted, "reason", "a word of theirs"))
+}
+
+// The simple workflow's complete is listed and refused the same way.
+func TestSimpleResultsOfRulesAreUntrusted(t *testing.T) {
+	f := newSimpleFx(t)
+	withRuleFiles(t, f, "- id: no-sql\n  target: title\n  regex_forbid: 'SQL'\n  message: "+planted+" (says the rule)\n", nil)
+	f.ok(anna, "set_field", f001("field", "severity", "value", "high"))
+	f.heldBack(ben, "complete", "cannot complete: run check first: no check run yet; 1 open check result (no-sql)", planted+" (says the rule)")
+	f.ok(anna, "start_check", f001())
+	f.s.Store.WaitChecks()
+	f.heldBack(ben, "complete", "cannot complete: 1 open check result (no-sql)", planted+" (says the rule)")
 }
 
 // restartedWithRules is f's server started again, with its rules.
