@@ -55,6 +55,17 @@ func shareData(dir string) (release func(), err error) {
 	return takeLock(dir, func(f *os.File) error { return tryLock(f, unix.LOCK_SH) })
 }
 
+// serverHolds reports whether a server holds the data folder's lock. It makes
+// no lock file, and has the lock shared for a moment only.
+func serverHolds(dir string) bool {
+	f, err := os.Open(dataLockPath(dir))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return tryLock(f, unix.LOCK_SH) == unix.EWOULDBLOCK
+}
+
 // takeLock opens the lock file of dir and takes the lock with lock.
 func takeLock(dir string, lock func(*os.File) error) (release func(), err error) {
 	f, err := os.OpenFile(dataLockPath(dir), os.O_RDWR|os.O_CREATE, 0o600)

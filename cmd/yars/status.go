@@ -123,7 +123,7 @@ func cmdStatus(args []string, out io.Writer) error {
 func readStatus(dataDir string) (web.Status, error) {
 	path := statusSocket(dataDir)
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-		return web.Status{}, fmt.Errorf("no server is running on %s", dataDir)
+		return web.Status{}, noAnswer(dataDir)
 	}
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -137,7 +137,7 @@ func readStatus(dataDir string) (web.Status, error) {
 		}
 		// no socket, or one a killed server left behind
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
-			return web.Status{}, fmt.Errorf("no server is running on %s", dataDir)
+			return web.Status{}, noAnswer(dataDir)
 		}
 		return web.Status{}, fmt.Errorf("the server on %s does not answer", dataDir)
 	}
@@ -147,6 +147,17 @@ func readStatus(dataDir string) (web.Status, error) {
 		return web.Status{}, fmt.Errorf("the server on %s gave no status", dataDir)
 	}
 	return st, nil
+}
+
+// noAnswer is why no server listens on the status socket of dataDir: none
+// runs, or the one that does has no socket. It opens the socket late in its
+// start and closes it first in its stop, and runs without one that it cannot
+// open (startStatus).
+func noAnswer(dataDir string) error {
+	if serverHolds(dataDir) {
+		return fmt.Errorf("a server runs on %s without its status socket: it is starting or stopping, or its log says why the socket is not opened", dataDir)
+	}
+	return fmt.Errorf("no server is running on %s", dataDir)
 }
 
 // span shows milliseconds for a person: ms and s when short, then minutes,

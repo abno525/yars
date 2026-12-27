@@ -8,3 +8,6 @@ func lockData(dir string) (release func(), err error) { return func() {}, nil }
 
 // shareData takes none either: whoever asks looks at the status socket too.
 func shareData(dir string) (release func(), err error) { return func() {}, nil }
+
+// serverHolds knows of no server without the lock.
+func serverHolds(dir string) bool { return false }

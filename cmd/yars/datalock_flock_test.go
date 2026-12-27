@@ -253,6 +253,32 @@ func TestCommandMigratesWithoutServer(t *testing.T) {
 	release()
 }
 
+// A server without its status socket still runs: it is starting or stopping, or
+// it could not open the socket. yars status says so, and makes no file.
+func TestStatusOfServerWithoutSocket(t *testing.T) {
+	dir := checkData(t)
+	before := tree(t, dir)
+	if code, out, errOut := yars(t, "", "status", "--data", dir); code != 1 || out != "" || errOut != "yars: no server is running on "+dir+"\n" {
+		t.Errorf("without a server: exit %d %q %q", code, out, errOut)
+	}
+	if after := tree(t, dir); after != before {
+		t.Errorf("the folder changed:\n%s", treeDiff(before, after))
+	}
+	release, err := lockData(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "yars: a server runs on " + dir + " without its status socket: it is starting or stopping, or its log says why the socket is not opened\n"
+	if code, out, errOut := yars(t, "", "status", "--data", dir); code != 1 || out != "" || errOut != want {
+		t.Errorf("with a server: exit %d %q %q", code, out, errOut)
+	}
+	release()
+	// the lock file stays, and is no sign of a server
+	if _, _, errOut := yars(t, "", "status", "--data", dir); errOut != "yars: no server is running on "+dir+"\n" {
+		t.Errorf("after the server: %q", errOut)
+	}
+}
+
 // A start waits while a command brings the database up to date: that is no
 // other server.
 func TestLockDataWaitsForCommand(t *testing.T) {

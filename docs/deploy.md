@@ -835,7 +835,7 @@ Test a filter before you rely on it: `fail2ban-regex systemd-journal /etc/fail2b
 sudo -u yars yars status --data /srv/yars
 ```
 
-It prints the version, the schema, the uptime, the log level, the checks running and queued, the webhook deliveries waiting, the mails waiting or being sent, the open event streams, the repository locks, and the last 200 warnings and errors. It asks the running server over a socket in the data folder (`.yars/status.sock`) that only the service account opens: run it as that account. It needs no password, and it answers when the database is locked.
+It prints the version, the schema, the uptime, the log level, the checks running and queued, the webhook deliveries waiting, the mails waiting or being sent, the open event streams, the repository locks, and the last 200 warnings and errors. It asks the running server over a socket in the data folder (`.yars/status.sock`) that only the service account opens: run it as that account. It needs no password, and it answers when the database is locked. A server that is starting or stopping has no socket, and neither has one that could not open it, for example because the path of the data folder is too long (about 85 characters). `yars status` then says that a server runs without its status socket, and the log has the reason.
 
 Admin › System shows the same in **Current state** and **Log**. The 200 lines are kept in memory: they are lost at a restart, and the journal has every line.
 
