@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -187,12 +188,12 @@ func (s *Server) templateCreate(w http.ResponseWriter, r *http.Request) {
 	if s.denyTemplates(w, u) {
 		return
 	}
-	title := strings.TrimSpace(r.FormValue("title"))
-	if title == "" || strings.ContainsAny(title, "\r\n") {
-		http.Error(w, "a template needs a one-line title", http.StatusBadRequest)
+	title := r.FormValue("title")
+	slug, err := s.Store.CreateTemplate(title, s.Store.NewTemplate(title), u)
+	if errors.Is(err, store.ErrInvalidValue) {
+		http.Error(w, store.Refusal(err), http.StatusBadRequest)
 		return
 	}
-	slug, err := s.Store.CreateTemplate(s.Store.NewTemplate(title), u)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -326,43 +327,34 @@ func (s *Server) templateSaveMeta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slug := r.PathValue("slug")
-	title := strings.TrimSpace(r.FormValue("title"))
-	sev, picked := r.FormValue("severity"), r.Form.Has("severity")
-	var bad string
-	switch {
-	case title == "" || strings.ContainsAny(title, "\r\n"):
-		bad = "Title: one line"
-	case sev != "" && !slices.Contains(s.conf().Severities, sev):
-		bad = "Severity: unknown " + sev
+	title := r.FormValue("title")
+	var sev *string // nil: the form shows no severity to pick, the template's stays
+	if r.Form.Has("severity") {
+		v := r.FormValue("severity")
+		sev = &v
 	}
-	if bad == "" {
-		err := s.Store.SaveTemplate(slug, u, func(cur *finding.Finding) (*finding.Finding, error) {
-			if cur == nil {
-				return nil, store.ErrNotFound
+	refuse := func(why string) {
+		s.renderTemplate(w, r, http.StatusBadRequest, slug, func(p *page) {
+			p.Tpl.Title, p.Tpl.Error = title, why
+			if sev != nil && !p.CVSS.HasStored {
+				p.CVSS.Severity = *sev
 			}
-			if !picked {
-				// the form shows no severity to pick: the template's stays
-				sev = cur.Meta.Severity
-			}
-			sev = cvss.Derive(cur.Meta.CVSS, sev)
-			if err := cur.SetMeta("title", title); err != nil {
-				return nil, err
-			}
-			return cur, cur.SetMeta("severity", sev)
 		})
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		http.Redirect(w, r, "/templates/"+slug, http.StatusSeeOther)
+	}
+	if sev != nil && *sev != "" && !slices.Contains(s.conf().Severities, *sev) {
+		refuse("Severity: unknown " + *sev)
 		return
 	}
-	s.renderTemplate(w, r, http.StatusBadRequest, slug, func(p *page) {
-		p.Tpl.Title, p.Tpl.Error = title, bad
-		if picked && !p.CVSS.HasStored {
-			p.CVSS.Severity = sev
-		}
-	})
+	err := s.Store.UpdateTemplateHead(slug, &title, sev, u)
+	if errors.Is(err, store.ErrInvalidValue) {
+		refuse(store.Refusal(err))
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/templates/"+slug, http.StatusSeeOther)
 }
 
 func (s *Server) templateDelete(w http.ResponseWriter, r *http.Request) {
@@ -502,14 +494,10 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.ParseForm()
-	title := strings.TrimSpace(r.FormValue("title"))
+	title := store.CleanTitle(r.FormValue("title"))
 	on := map[string]bool{}
 	for _, k := range r.PostForm["strip"] {
 		on[k] = true
-	}
-	if title == "" || strings.ContainsAny(title, "\r\n") {
-		s.saveAsTemplatePage(w, r, http.StatusBadRequest, ref, title, on, "Title: one line")
-		return
 	}
 	all, err := s.Store.Templates()
 	if err != nil {
@@ -522,12 +510,16 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	f, err := templateOf(ref, title, on)
+	f, err := templateOf(ref, on)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	slug, err := s.Store.CreateTemplate(f, u)
+	slug, err := s.Store.CreateTemplate(title, f, u)
+	if errors.Is(err, store.ErrInvalidValue) {
+		s.saveAsTemplatePage(w, r, http.StatusBadRequest, ref, title, on, store.Refusal(err))
+		return
+	}
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -535,9 +527,9 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/templates/"+slug, http.StatusSeeOther)
 }
 
-// templateOf is the finding ref as a new template called title, without what
-// strip names (stripOf).
-func templateOf(ref store.FindingRef, title string, strip map[string]bool) (*finding.Finding, error) {
+// templateOf is the finding ref as a new template, without what strip names
+// (stripOf).
+func templateOf(ref store.FindingRef, strip map[string]bool) (*finding.Finding, error) {
 	f, err := finding.Parse(ref.F.Bytes())
 	if err != nil {
 		return nil, err
@@ -569,7 +561,7 @@ func templateOf(ref store.FindingRef, title string, strip map[string]bool) (*fin
 			return nil, err
 		}
 	}
-	return f, f.SetMeta("title", title)
+	return f, nil
 }
 
 // pickerView is the template picker of the new finding page: the rows

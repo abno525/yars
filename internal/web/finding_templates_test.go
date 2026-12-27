@@ -221,7 +221,7 @@ func TestTemplateEdit(t *testing.T) {
 	if rec := e.do(t, "dora", "POST", "/templates/hsts", url.Values{"title": {"x"}, "severity": {"huge"}}, nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad severity %d", rec.Code)
 	}
-	if rec := e.do(t, "dora", "POST", "/templates/hsts", url.Values{"title": {""}}, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Title: one line") {
+	if rec := e.do(t, "dora", "POST", "/templates/hsts", url.Values{"title": {""}}, nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), titleRule) {
 		t.Fatalf("no title %d", rec.Code)
 	}
 	if rec := e.do(t, "dora", "POST", "/templates/hsts/delete", nil, nil); rec.Code != http.StatusSeeOther {

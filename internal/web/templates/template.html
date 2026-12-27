@@ -15,7 +15,7 @@
 <form class="panel" method="post" action="/templates/{{$t.Slug}}" data-guard data-nodraft{{if $t.Error}} data-unsaved{{end}}>
   <div class="panelhead"><h2>Template</h2><span class="pstate error" title="{{$t.Error}}">{{$t.Error}}</span></div>
   <div class="fgrid tplmeta">
-    <label class="field">Title<input name="title" value="{{$t.Title}}" required></label>
+    <label class="field">Title<input name="title" value="{{$t.Title}}" required maxlength="200"></label>
     {{template "tpl_sev" .CVSS}}
     {{template "tpl_score" .CVSS}}
   </div>

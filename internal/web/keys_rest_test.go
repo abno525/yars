@@ -30,7 +30,7 @@ func TestSettingsTokenKeys(t *testing.T) {
 func TestTemplatesKeys(t *testing.T) {
 	e := setup(t)
 	wantAll(t, "/templates", e.do(t, "dora", "GET", "/templates", nil, nil).Body.String(),
-		`<input class="w360" name="title" placeholder="Title" aria-label="New template title" required aria-keyshortcuts="N">`,
+		`<input class="w360" name="title" placeholder="Title" aria-label="New template title" required maxlength="200" aria-keyshortcuts="N">`,
 		`<input type="search" id="tpl-q" class="w360" name="q"`, `<table class="table stable tpltable" data-arrows>`)
 	wantAll(t, "keys.js", script(t, "keys.js"), "yarsSearchFocus('#fq, #sq, #tb-q, #tpl-q')")
 }
