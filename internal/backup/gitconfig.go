@@ -156,11 +156,20 @@ func gitAlias(seg string) bool {
 // must be the only place git finds one. When a .git folder is no
 // repository, git takes the folder it runs in as the git folder if that
 // holds HEAD, objects and refs, with the config and the hooks beside them,
-// and looks in the folders above otherwise.
+// and looks in the folders above otherwise. YARS runs git in the data folder
+// and in engagements/<id>, so those two and engagements are where git looks
+// (gitLooksIn). Anywhere else the three names are data: attachments, scripts
+// and evidence can have them.
 type gitLayout struct {
 	dotGit map[string]bool            // .git folders, by path
 	head   map[string]bool            // those that hold a file HEAD
-	bare   map[string]map[string]bool // outside .git: folder -> which of head, objects, refs it holds, both as fold reads them
+	bare   map[string]map[string]bool // where git looks: folder -> which of head, objects, refs it holds, both as fold reads them
+}
+
+// gitLooksIn reports whether git, run where YARS runs it, may look for a
+// repository in the folder with these path segments (as fold reads them).
+func gitLooksIn(folder []string) bool {
+	return len(folder) == 0 || len(folder) <= 2 && folder[0] == "engagements"
 }
 
 // note records the ZIP entry name (dir: a folder).
@@ -184,7 +193,14 @@ func (l *gitLayout) note(name string, dir bool) {
 		folded[i] = fold(seg)
 	}
 	for i, seg := range folded {
+		if !gitLooksIn(folded[:i]) {
+			break
+		}
 		if seg != "head" && seg != "objects" && seg != "refs" {
+			continue
+		}
+		// HEAD is a file to git: an engagement with this ID is none
+		if seg == "head" && (dir || i < len(folded)-1) {
 			continue
 		}
 		d := strings.Join(folded[:i], "/")
@@ -196,8 +212,8 @@ func (l *gitLayout) note(name string, dir bool) {
 }
 
 // refuse is why the ZIP is not restored: a .git folder without HEAD, or a
-// folder outside .git that git would take as a git folder. The first by
-// name, so the message is the same each time.
+// folder outside .git where git looks and that it would take as a git folder.
+// The first by name, so the message is the same each time.
 func (l *gitLayout) refuse() error {
 	var bad []string
 	for p := range l.dotGit {

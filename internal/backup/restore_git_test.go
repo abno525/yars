@@ -10,7 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/seal"
+	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/testgit"
 )
 
@@ -511,6 +514,111 @@ func TestRestoreRefusesGitFolderOutsideDotGit(t *testing.T) {
 				t.Fatalf("err %v", err)
 			}
 			gone(t, dest)
+		})
+	}
+}
+
+// git looks in the folder of the engagements too, and takes executable files
+// for objects and refs: refused as well.
+func TestRestoreRefusesGitFolderWhereGitLooks(t *testing.T) {
+	dir, d, st := dataFolder(t, "acme")
+	good := backupFile(t, dir, d, st)
+	for name, c := range map[string]struct {
+		where string
+		more  map[string]string // rezip gives a file mode 0755
+	}{
+		"in the folder of the engagements": {"engagements", map[string]string{"engagements/HEAD": "", "engagements/objects/": "", "engagements/refs/": ""}},
+		"the same in another case":         {"engagements", map[string]string{"Engagements/Head": "", "Engagements/OBJECTS/x": "", "Engagements/Refs/x": ""}},
+		"objects and refs are files":       {"engagements/acme", map[string]string{"engagements/acme/HEAD": "", "engagements/acme/objects": "", "engagements/acme/refs": ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dest := filepath.Join(t.TempDir(), "restored")
+			_, err := Restore(rezip(t, good, func(name string) string { return name }, c.more), dest)
+			if err == nil || !strings.Contains(err.Error(), c.where+": a git folder outside .git") {
+				t.Fatalf("err %v", err)
+			}
+			gone(t, dest)
+		})
+	}
+}
+
+// Files and folders named HEAD, objects and refs are data like any other where
+// git does not look for a repository: the attachments of a finding, scripts,
+// evidence. So are engagements with these IDs, whose HEAD is a folder. A backup
+// with them restores, encrypted or not.
+func TestRestoreTakesDataWithGitsNames(t *testing.T) {
+	names := []string{"HEAD", "objects", "refs"}
+	attach := func(body string, names ...string) func(*testing.T, *store.Store) {
+		return func(t *testing.T, st *store.Store) {
+			for _, n := range names {
+				if got, err := st.AddFile("acme", "F-001", n, strings.NewReader(body), alice); err != nil || got.Name != n {
+					t.Fatalf("%s: %+v %v", n, got, err)
+				}
+			}
+		}
+	}
+	scripts := func(folder string) func(*testing.T, *store.Store) {
+		boss := config.User{Username: "boss", Role: "director", IsAdmin: true}
+		return func(t *testing.T, st *store.Store) {
+			for _, n := range names {
+				if err := st.EditSettings("add "+n, boss, func(func(string) ([]byte, error)) ([]store.SettingsFile, error) {
+					return []store.SettingsFile{{Path: folder + n, Data: []byte("#!/bin/sh\necho '[]'\n"), Exec: true}}, nil
+				}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	for name, add := range map[string]func(*testing.T, *store.Store){
+		"attachments":                 attach("a text\n", names...),
+		"attachments in another case": attach("a text\n", "head", "Objects", "REFS"),
+		"evidence of a finding":       attach("%PDF-1.7\nx\n", names...),
+		"rule scripts":                scripts(".yars/rules/"),
+		"scripts of a destination":    scripts(".yars/exporters/"),
+		"engagements with evidence": func(t *testing.T, st *store.Store) {
+			for _, id := range names {
+				if err := st.CreateEngagement(store.Engagement{ID: id, Name: id}, alice); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := st.CreateFinding(id, "SQL injection", alice); err != nil {
+					t.Fatal(err)
+				}
+				attachPcap(t, st, id, 5000)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, d, st := dataFolder(t, "acme")
+			add(t, st)
+			// what is there under these names, outside git's own folders
+			var want []string
+			if err := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+				if err == nil && e.Name() == ".git" {
+					return fs.SkipDir
+				}
+				switch strings.ToLower(e.Name()) {
+				case "head", "objects", "refs":
+					rel, _ := filepath.Rel(dir, p)
+					want = append(want, rel)
+				}
+				return err
+			}); err != nil || len(want) < 3 {
+				t.Fatalf("made %v %v", want, err)
+			}
+			k := newKey(t)
+			plain := backupFile(t, dir, d, st)
+			for form, p := range map[string]string{"plain": plain, "encrypted": sealFile(t, plain, k)} {
+				dest := filepath.Join(t.TempDir(), "restored")
+				if rep, err := RestoreSealed(p, dest, []seal.Identity{k}); err != nil || !rep.PointInTime {
+					t.Errorf("%s: %+v %v", form, rep, err)
+					continue
+				}
+				for _, rel := range want {
+					if _, err := os.Lstat(filepath.Join(dest, rel)); err != nil {
+						t.Errorf("%s: %v", form, err)
+					}
+				}
+			}
 		})
 	}
 }
