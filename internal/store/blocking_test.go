@@ -73,4 +73,12 @@ func TestDeniedByTellsMessagesApart(t *testing.T) {
 		d.Own != "cannot submit for verification: 1 open check result (t)" || d.Theirs != "no SQL in titles" {
 		t.Errorf("Transition refused with %+v (%v)", d, err)
 	}
+
+	// a rule file that does not load is named, and what the parser says is apart
+	withRules(t, s, dir, "- id: [\n")
+	d = nil
+	if err := s.Transition(eng, fd, workflow.Submit, "", uAlice); !errors.As(err, &d) ||
+		d.Own != "cannot submit for verification: 1 open check result (rules/style.yaml)" || !strings.HasPrefix(d.Theirs, "rule invalid (style.yaml): ") {
+		t.Errorf("a broken rule file: refused with %+v (%v)", d, err)
+	}
 }

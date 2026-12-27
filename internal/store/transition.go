@@ -245,7 +245,8 @@ func deniedBy(act workflow.Action, held []hold) *workflow.Denied {
 	for _, h := range held {
 		if h.of != nil {
 			results[[3]string{h.of.Rule, h.of.Target, h.of.Quote}] = true
-			if h.of.Rule != "" && !slices.Contains(by, h.of.Rule) {
+			// a rule file that does not load stands in place of a rule
+			if !slices.Contains(by, h.of.Rule) {
 				by = append(by, h.of.Rule)
 			}
 		}
@@ -266,10 +267,7 @@ func deniedBy(act workflow.Action, held []hold) *workflow.Denied {
 		if n := len(results); n > 1 {
 			what = fmt.Sprintf("%d open check results", n)
 		}
-		if len(by) > 0 { // a rule file that cannot be read has no rule to name
-			what += " (" + strings.Join(by, ", ") + ")"
-		}
-		own = append(own, what)
+		own = append(own, what+" ("+strings.Join(by, ", ")+")")
 		d.Own, d.Theirs = cannot+strings.Join(own, "; "), strings.Join(theirs, "\n")
 	}
 	return d
