@@ -72,12 +72,15 @@ func (e SectionEdit) check(*Store) error {
 }
 
 func (e SectionEdit) apply(_ *Store, f *finding.Finding) (string, error) {
-	cur, ok := f.Section(e.Name)
+	cur, _ := f.Section(e.Name)
 	if e.Base != "" && BodyHash(cur) != e.Base {
 		return "", ErrConflict
 	}
-	// the text it has, in another layout (a file written by hand): nothing to write
-	if !ok || SectionText(cur) != SectionText(e.Body) {
+	// the text it has, in another layout (a file written by hand): nothing to
+	// write. A section the file lacks is stored empty (the page shows it as
+	// "—"), so an empty text is its value too, though writing it would add the
+	// heading.
+	if SectionText(cur) != SectionText(e.Body) {
 		f.SetSection(e.Name, e.Body)
 	}
 	return "edit " + e.Name, nil
@@ -287,15 +290,8 @@ func (s *Store) EditParts(engID, dir string, parts []Part, a Actor) error {
 }
 
 // unchangedBy reports whether p, written over any value, leaves f's file as
-// it is: its value is the one stored. A section the file lacks is stored
-// empty (the page shows it as "—"), so an empty text is its value too, though
-// writing it would add the heading.
+// it is: its value is the one stored.
 func unchangedBy(s *Store, f *finding.Finding, p Part) bool {
-	if e, ok := p.(SectionEdit); ok {
-		if _, has := f.Section(e.Name); !has && SectionText(e.Body) == "" {
-			return true
-		}
-	}
 	g, err := finding.Parse(f.Bytes())
 	if err != nil {
 		return false

@@ -65,21 +65,35 @@ func ReportText(body string) string {
 // the engagement's repo. A non-empty base must be BodyHash of the stored
 // body, else ErrConflict. An account has to be on the team (onTeam).
 func (s *Store) UpdateReportSection(eng, name, body, base string, who Actor) error {
+	_, err := s.UpdateReportSectionBase(eng, name, body, base, who)
+	return err
+}
+
+// UpdateReportSectionBase is UpdateReportSection returning the new base: of
+// the text as it was written, not read again.
+func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor) (string, error) {
 	if err := s.onTeam(who, eng); err != nil {
-		return err
+		return "", err
 	}
 	if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
-		return fmt.Errorf("%w: invalid section name %q", ErrInvalidBody, name)
+		return "", fmt.Errorf("%w: invalid section name %q", ErrInvalidBody, name)
 	}
 	if err := finding.ValidateBody(body); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidBody, err)
+		return "", fmt.Errorf("%w: %v", ErrInvalidBody, err)
 	}
-	return s.editEngFile(eng, reportPath(eng, name), "report: edit "+name, who.GitAuthor(), func(prev []byte) ([]byte, error) {
+	next := []byte(ReportText(body))
+	err := s.editEngFile(eng, reportPath(eng, name), "report: edit "+name, who.GitAuthor(), func(prev []byte) ([]byte, error) {
 		if base != "" && BodyHash(string(prev)) != base {
 			return nil, ErrConflict
 		}
-		return []byte(ReportText(body)), nil
+		// the text it has, or none for a section nobody wrote yet: nothing to
+		// write, as for a finding's section
+		if SectionText(string(prev)) == SectionText(body) {
+			next = prev
+		}
+		return next, nil
 	})
+	return BodyHash(string(next)), err
 }
 
 // RenameReportSections moves report-level text to the new names of renamed

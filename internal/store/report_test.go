@@ -41,6 +41,44 @@ func TestReportSections(t *testing.T) {
 	}
 }
 
+// Save on an unchanged report section writes nothing: one that nobody wrote yet
+// gets no file, and one written by hand keeps its layout.
+func TestReportSectionUnchangedIsNoop(t *testing.T) {
+	s, dir := withEngagement(t)
+	ed := filepath.Join(dir, "engagements", eng)
+	if err := os.MkdirAll(filepath.Join(ed, "report"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ed, "report", "scope.md"), []byte("\nThe web portal."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, ed, "add", "report/scope.md")
+	git(t, ed, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "by hand")
+	head := last(t, dir, "%H")
+	for _, c := range [][2]string{{"Methodology", ""}, {"Methodology", "\r\n"}, {"Scope", "The web portal.\r\n"}} {
+		read, err := s.ReportSection(eng, c[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UpdateReportSection(eng, c[0], c[1], BodyHash(read), alice); err != nil {
+			t.Fatal(err)
+		}
+		if got := last(t, dir, "%H"); got != head {
+			t.Fatalf("%q in %s made the commit %q", c[1], c[0], last(t, dir, "%s"))
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(ed, "report", "methodology.md")); !os.IsNotExist(err) {
+		t.Errorf("a file for the empty section: %v", err)
+	}
+	// a text that is emptied is a change
+	if err := s.UpdateReportSection(eng, "Scope", "", "", alice); err != nil {
+		t.Fatal(err)
+	}
+	if got := last(t, dir, "%s"); got != "report: edit Scope" {
+		t.Errorf("commit %q", got)
+	}
+}
+
 // Report sections whose names slug alike (no Latin letters, a long shared
 // prefix) get files of their own; plain names keep their slug.
 func TestReportFileNames(t *testing.T) {

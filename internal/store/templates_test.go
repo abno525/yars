@@ -70,6 +70,24 @@ func TestTemplateSectionConflict(t *testing.T) {
 	}
 }
 
+// Save on an unchanged section of a template makes no version of it, also on
+// one that the file lacks and the page shows empty.
+func TestTemplateSectionUnchangedIsNoop(t *testing.T) {
+	s, dir := withEngagement(t)
+	newTemplate(t, s, "hsts", "HSTS")
+	head := mainLast(t, dir, "%H")
+	for section, body := range map[string]string{"Proof": "\r\n", "Description": "The server does not send HSTS."} {
+		tp, _ := s.Template("hsts")
+		read, _ := tp.F.Section(section)
+		if err := s.UpdateTemplateSection("hsts", section, body, BodyHash(read), alice); err != nil {
+			t.Fatal(err)
+		}
+		if mainLast(t, dir, "%H") != head {
+			t.Fatalf("%s made the commit %q", section, mainLast(t, dir, "%s"))
+		}
+	}
+}
+
 // A template's details rows are written as a finding's: per row against
 // each row's base, or against the whole table's; a stale base is a
 // conflict that writes nothing. Each write is one commit of the template.

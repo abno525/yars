@@ -120,14 +120,14 @@ func updateReportSection(s *Server, ctx context.Context, u config.User, a args) 
 	if valid := s.conf().ReportSections; !slices.Contains(valid, name) {
 		return "", invalid("unknown report section %q; valid sections: %s", name, strings.Join(valid, ", "))
 	}
-	err := s.Store.UpdateReportSection(a.str("engagement"), name, body, a.str("base"), u)
+	// the base is of the text as it was written, not read again: another save
+	// may be there by now, and its base would let the caller write over it
+	base, err := s.Store.UpdateReportSectionBase(a.str("engagement"), name, body, a.str("base"), u)
 	if errors.Is(err, store.ErrConflict) {
 		return "", refuse("conflict", "the section changed since you read it; read_report again and retry")
 	}
 	if err != nil {
 		return "", err
 	}
-	// of the text as it was written, not read again: another save may be
-	// there by now, and its base would let the caller write over it
-	return okBase("updated "+name, store.BodyHash(store.ReportText(body)))
+	return okBase("updated "+name, base)
 }

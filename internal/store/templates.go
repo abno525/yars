@@ -119,24 +119,20 @@ func (s *Store) SaveTemplate(slug string, a Actor, edit func(cur *finding.Findin
 	}, nil)
 }
 
-// UpdateTemplateSection replaces one section of a template; a non-empty
-// base must be BodyHash of the section's current body (else ErrConflict).
+// UpdateTemplateSection replaces one section of a template as UpdateSection
+// does a finding's; a non-empty base must be BodyHash of the section's current
+// body (else ErrConflict).
 func (s *Store) UpdateTemplateSection(slug, section, body, base string, a Actor) error {
-	if section == "" || section != strings.TrimSpace(section) || strings.ContainsAny(section, "\r\n") || strings.HasPrefix(section, "#") {
-		return fmt.Errorf("%w: invalid section name %q", ErrInvalidBody, section)
-	}
-	if err := finding.ValidateBody(body); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidBody, err)
+	e := SectionEdit{Name: section, Body: body, Base: base}
+	if err := e.check(s); err != nil {
+		return err
 	}
 	return s.SaveTemplate(slug, a, func(cur *finding.Finding) (*finding.Finding, error) {
 		if cur == nil {
 			return nil, ErrNotFound
 		}
-		if old, _ := cur.Section(section); base != "" && BodyHash(old) != base {
-			return nil, ErrConflict
-		}
-		cur.SetSection(section, body)
-		return cur, nil
+		_, err := e.apply(s, cur)
+		return cur, err
 	})
 }
 

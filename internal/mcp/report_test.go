@@ -161,6 +161,25 @@ func TestUpdateReportSection(t *testing.T) {
 	}
 }
 
+// The text a section has already, or none for one that nobody wrote, makes no
+// commit, and the answer's base is that of the text as it stands.
+func TestUpdateReportSectionUnchanged(t *testing.T) {
+	f := newFx(t)
+	f.ok(bob, "update_report_section", scope())
+	head := f.lastCommit()
+	for section, body := range map[string]string{"Scope": "\nThe shop.\n\n", "Methodology": ""} {
+		m := object(t, "update", f.ok(alice, "update_report_section", scope("section", section, "body", body)))
+		if got := f.lastCommit(); got != head {
+			t.Errorf("%s made the commit %q", section, got)
+		}
+		if secs, _ := f.report("acme"); m["base"] != secs[section].Base {
+			t.Errorf("%s: base %v, read_report gives %s", section, m["base"], secs[section].Base)
+		}
+		f.ok(bob, "update_report_section", scope("section", section, "body", body+"More.", "base", m["base"].(string)))
+		head = f.lastCommit()
+	}
+}
+
 // A token needs edit; its write is marked with its number.
 func TestUpdateReportSectionToken(t *testing.T) {
 	f := newFx(t)

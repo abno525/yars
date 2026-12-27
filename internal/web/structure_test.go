@@ -16,6 +16,7 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/testgit"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // structForm is the structure form as the page fills it from cfg.
@@ -151,6 +152,33 @@ func TestStructureSave(t *testing.T) {
 	e.srv.Store.CreateFinding("acme", "XSS", e.authorOf(wAlice))
 	if b := e.do(t, "alice", "GET", "/e/acme/f/002", nil, nil).Body.String(); !strings.Contains(b, "<h2>Steps to reproduce</h2>") {
 		t.Fatal("new section not on new finding")
+	}
+}
+
+// A section added on the page is empty in a finding and in a report made
+// before: Save on it as its editor opened writes nothing, so a sign-off stays.
+func TestStructureAddedSectionSavedEmpty(t *testing.T) {
+	e := setup(t)
+	e.toVerification(t)
+	if err := e.srv.Store.Transition("acme", fdir, workflow.Clear, "", wBob); err != nil {
+		t.Fatal(err)
+	}
+	v := e.structForm()
+	v["section"] = append(v["section"], "Proof")
+	v["report"] = append(v["report"], "Tools")
+	e.structSave(t, v)
+	head := e.engHead(t)
+	for _, p := range []string{fshort + "/s/Proof", "/e/acme/report/s/Tools"} {
+		ed := e.do(t, "alice", "GET", p+"/edit", nil, hxReq)
+		if rec := e.do(t, "alice", "POST", p, editorForm(ed.Body.String()), hxReq); ed.Code != http.StatusOK || rec.Code != http.StatusOK {
+			t.Fatalf("%s: opened %d, saved %d\n%s", p, ed.Code, rec.Code, rec.Body.String())
+		}
+		if e.engHead(t) != head {
+			t.Fatalf("%s made the commit %q", p, e.lastCommit(t))
+		}
+	}
+	if ref, err := e.srv.Store.Finding("acme", fdir); err != nil || !slices.Equal(ref.F.Meta.ClearedBy, []string{"bob"}) {
+		t.Errorf("signed off by %q, %v", ref.F.Meta.ClearedBy, err)
 	}
 }
 
