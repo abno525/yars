@@ -13,9 +13,9 @@ import (
 )
 
 // Command is a program that ends with ctx, and all it started with it; run it
-// with Run. Its pipes are closed wait after that. A Ctrl-C in a terminal does not reach it, as
-// it is in a process group of its own: a command of yars that runs one has to
-// end ctx then.
+// with Run. Its pipes are closed wait after that. A Ctrl-C in a terminal does
+// not reach it, as it is in a process group of its own: a command of yars that
+// runs one has to end ctx then.
 func Command(ctx context.Context, wait time.Duration, path string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = wait
