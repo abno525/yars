@@ -15,7 +15,7 @@ statuses: [complete, reported]
 mark_reported: false
 ```
 
-**Upload script** in the editor of the destination puts the file there and makes it executable; Save takes both. The form takes 2 MB at most. A new file takes the place of the old one, which is deleted when no other destination names it, and so is the script of a destination you delete. The script runs on the server as the account of the service, so only directors (in the simple workflow, every account) may upload one. **Upload template** does the same for the template of a pandoc destination.
+**Upload script** in the editor of the destination puts the file there and makes it executable; Save takes both. The form takes 2 MB at most. A new file takes the place of the old one, which is deleted when no other destination names it, and so is the script of a destination you delete. A file of the same name as the destination's own replaces it, for every destination that names it. The name of another destination's file is refused: `sum.sh is used by: totals`. The script runs on the server as the account of the service, so only directors (in the simple workflow, every account) may upload one. **Upload template** does the same for the template of a pandoc destination.
 
 ### stdin
 

@@ -3,8 +3,8 @@ package export
 import (
 	"errors"
 	"io/fs"
+	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -195,7 +195,7 @@ func (e Exporter) ownFile() string {
 
 // SaveExporter writes ex as u, a director, in place of prev or as a new
 // exporter (nil), and own, when it is not nil, as the script or the template ex
-// names. A file that prev named and no exporter names any more goes in the same
+// names: over the file prev named, but over no other exporter's. A file that prev named and no exporter names any more goes in the same
 // commit. Where a service sends the keys and the findings is an admin's
 // (NeedsAdmin). A *Refused says why ex cannot be saved.
 func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u config.User) error {
@@ -223,6 +223,11 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u co
 		}
 		files := []store.SettingsFile{{Path: file, Data: data}}
 		if own != nil {
+			if prev == nil || prev.ownFile() != name { // its own file is its to renew, also a shared one
+				if err := freeFile(st, ex, read); err != nil {
+					return nil, err
+				}
+			}
 			files = append(files, store.SettingsFile{Path: exportersRel + name, Data: own, Exec: ex.Type == "script"})
 		}
 		if prev != nil && prev.ownFile() != name {
@@ -255,6 +260,36 @@ func DeleteExporter(st *store.Store, id string, who store.Actor) error {
 	}, nil)
 }
 
+// fileUsers are the other exporters that name the file ex brings along. errs is
+// not empty when one does not read, which may name it too.
+func fileUsers(st *store.Store, ex Exporter) (ids []string, errs []error) {
+	all, errs := Load(filepath.Join(st.Repo().Dir, filepath.FromSlash(exportersRel)))
+	for _, o := range all {
+		if o.ID != ex.ID && path.Clean(o.ownFile()) == ex.ownFile() {
+			ids = append(ids, o.ID)
+		}
+	}
+	return ids, errs
+}
+
+// freeFile refuses (a *Refused) the file ex brings along when its name is that
+// of another exporter's file, or may be because one does not read.
+func freeFile(st *store.Store, ex Exporter, read func(string) ([]byte, error)) error {
+	users, errs := fileUsers(st, ex)
+	if len(users) > 0 {
+		return &Refused{ex.ownFile() + " is used by: " + store.FirstUses(users)}
+	}
+	if len(errs) == 0 {
+		return nil
+	}
+	if _, err := read(exportersRel + ex.ownFile()); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return &Refused{errs[0].Error()}
+}
+
 // dropOwnFile adds the removal of the file ex brought along to files. It stays
 // when another exporter names it, or may name it because it does not read, and
 // when it is in no commit: git refuses to remove a file it never had.
@@ -263,8 +298,7 @@ func dropOwnFile(st *store.Store, ex Exporter, files []store.SettingsFile) []sto
 	if !store.ValidID(name) || strings.HasSuffix(name, ".yaml") {
 		return files // also a path that leaves the folder
 	}
-	all, errs := Load(filepath.Join(st.Repo().Dir, filepath.FromSlash(exportersRel)))
-	if len(errs) > 0 || slices.ContainsFunc(all, func(o Exporter) bool { return o.ID != ex.ID && o.ownFile() == name }) {
+	if users, errs := fileUsers(st, ex); len(errs) > 0 || len(users) > 0 {
 		return files
 	}
 	if _, err := st.Repo().Show("HEAD", exportersRel+name); err != nil {
