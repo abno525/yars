@@ -56,22 +56,29 @@ func (r Rule) more(n int) Violation {
 	if n > MaxCounted {
 		n, msg = MaxCounted+1, fmt.Sprintf("and more than %d more", MaxCounted)
 	}
-	return Violation{Rule: r.ID, Level: r.Level, Message: msg, Target: moreTarget + strconv.Itoa(n)}
+	return Violation{Rule: r.ID, Level: r.Level, Message: msg, Target: moreTarget + strconv.Itoa(n), One: true}
 }
 
 // cutRows keeps the first MaxPerRule of vs and counts the rows after them.
-// A violation with the place and the quote of one before it is the same
-// row (the checks table lists one for them), not one more.
+// A violation with the place and the quote of one before it, or without a
+// quote its message, is the same row (the checks table lists one for them),
+// not one more.
 func cutRows(vs []Violation) (shown []Violation, rest int) {
 	if len(vs) <= MaxPerRule {
 		return vs, 0
 	}
-	seen := map[[2]string]bool{}
+	key := func(v Violation) [3]string {
+		if v.Quote == "" {
+			return [3]string{v.Target, "", v.Message}
+		}
+		return [3]string{v.Target, v.Quote}
+	}
+	seen := map[[3]string]bool{}
 	for _, v := range vs[:MaxPerRule] {
-		seen[[2]string{v.Target, v.Quote}] = true
+		seen[key(v)] = true
 	}
 	for _, v := range vs[MaxPerRule:] {
-		if k := [2]string{v.Target, v.Quote}; !seen[k] {
+		if k := key(v); !seen[k] {
 			seen[k] = true
 			rest++
 		}
@@ -130,6 +137,11 @@ type Violation struct {
 	// same wording more than once in the same place (those are one row); 0
 	// for one match and for every other kind of rule (Matches).
 	Count int `json:"-"`
+	// One is set on a row without a quote when its rule has no other such row
+	// in that place: a pattern's, a built-in check's and the counting row.
+	// Without it the message tells the row from the others (a script, an AI
+	// rule, a rule file with a mistake).
+	One bool `json:"-"`
 }
 
 // Matches is how many matches the row stands for: 1 or more.
@@ -618,6 +630,9 @@ func (s *Set) RunWith(ctx context.Context, d Doc, cfg config.Config, kinds Kind,
 		switch { // RunsFor has left out what kinds and slow do not run
 		case r.re != nil || r.Check != "":
 			vs = r.fast(d, cfg, memo)
+			for i := range vs {
+				vs[i].One = vs[i].Quote == ""
+			}
 		case r.Script != "":
 			vs = slow.Script(rctx, r, d)
 		case r.AI != "":

@@ -40,19 +40,24 @@ type CheckStatus struct {
 
 // ViolationHash identifies a violation of a rule for dismissals and
 // comments: where it is and its quote, so that one dismissal covers one
-// result row only (db.ViolationHash).
+// result row only (db.ViolationHash; ResultOf for one without a quote).
 func ViolationHash(target, quote string) string { return db.ViolationHash(target, quote) }
 
 // ResultOf is v as a check run stores it, with the key of its row: what a
 // dismissal is looked up by (db.Covering).
 func ResultOf(v rules.Violation) db.CheckResult {
-	return db.CheckResult{Rule: v.Rule, Level: v.Level, Message: v.Message, Target: v.Target, Quote: v.Quote,
-		QuoteHash: ViolationHash(v.Target, v.Quote), Matches: v.Matches()}
+	key := ViolationHash(v.Target, v.Quote)
+	if v.Quote == "" && !v.One {
+		key = db.SaidHash(v.Target, v.Message)
+	}
+	return db.CheckResult{Rule: v.Rule, Level: v.Level, Message: v.Message, Target: v.Target, Quote: v.Quote, QuoteHash: key, Matches: v.Matches()}
 }
 
-// storedViolation is the result r as its rule reported it.
+// storedViolation is the result r as its rule reported it: ResultOf gives it
+// the key it has.
 func storedViolation(r db.CheckResult) rules.Violation {
-	return rules.Violation{Rule: r.Rule, Level: r.Level, Message: r.Message, Target: r.Target, Quote: r.Quote, Count: rules.CountOf(r.Matches)}
+	return rules.Violation{Rule: r.Rule, Level: r.Level, Message: r.Message, Target: r.Target, Quote: r.Quote, Count: rules.CountOf(r.Matches),
+		One: r.Quote == "" && r.QuoteHash == ViolationHash(r.Target, "")}
 }
 
 func checkKey(eng, fid string) string { return eng + "/" + fid }

@@ -22,7 +22,7 @@ import (
 type checkRow struct {
 	N                                  int // row number (ids of its reason form)
 	Rule, Level, Message, Quote, Where string
-	Target                             string // identifies it with Rule and Quote
+	Target                             string // identifies it with Rule and Quote, or without a quote Message
 	CanDismiss                         bool
 	By, At, Reason                     string // dismissed rows: who, when and why
 	// Covers is how many matches a dismissed row's dismissal covers; "—" for
@@ -261,7 +261,7 @@ func (s *Server) checksFor(r *http.Request, ref store.FindingRef) checksView {
 	for _, x := range st.Steps {
 		stepped[x.Rule] = true
 	}
-	seen := map[string]bool{} // rule, place and quote: one row each
+	seen := map[string]bool{} // rule, level and key (store.ResultOf): one row each
 	for n, it := range items {
 		notice := it.Target == "rules" || it.Target == "ai"
 		if notice && stepped[it.Rule] {
@@ -474,7 +474,7 @@ func (s *Server) checksRetry(w http.ResponseWriter, r *http.Request) {
 	s.checksStarted(w, r, ref)
 }
 
-// checksDismiss dismisses (on) or restores the violation (rule, quote) and
+// checksDismiss dismisses (on) or restores the violation the row names and
 // answers the panel. One the store has no such result for (the text was
 // corrected meanwhile) is 400 with the panel as it is now and the store's words
 // in it: htmx puts the answer in the panel's place. Without a reason it is 400,
@@ -486,7 +486,7 @@ func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 			return
 		}
 		u := auth.UserFrom(r.Context())
-		rule, target, quote := r.FormValue("rule"), r.FormValue("target"), r.FormValue("quote")
+		it := store.Named{Rule: r.FormValue("rule"), Target: r.FormValue("target"), Quote: r.FormValue("quote"), Message: r.FormValue("message")}
 		var err error
 		if on {
 			reason := strings.TrimSpace(r.FormValue("reason"))
@@ -494,9 +494,9 @@ func (s *Server) checksDismiss(on bool) http.HandlerFunc {
 				checksRefused(w, r, fmt.Errorf("%w: Reason is required", store.ErrInvalidValue))
 				return
 			}
-			err = s.Store.DismissWhy(ref.EngID, ref.Dir, rule, target, quote, reason, u)
+			err = s.Store.DismissNamed(ref.EngID, ref.Dir, it, reason, u)
 		} else {
-			err = s.Store.Undismiss(ref.EngID, ref.Dir, rule, target, quote, u)
+			err = s.Store.RestoreNamed(ref.EngID, ref.Dir, it, u)
 		}
 		if errors.Is(err, store.ErrInvalidValue) {
 			v := s.checksFor(r, ref)

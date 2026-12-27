@@ -506,13 +506,13 @@ func (tx *Tx) RetargetResults(eng, fid, from, to string) error {
 		return nil
 	}
 	type row struct {
-		id              int64
-		rule, quote, qh string
+		id                       int64
+		rule, message, quote, qh string
 	}
 	all, err := list(tx, func(r scanner) (x row, err error) {
-		err = r.Scan(&x.id, &x.rule, &x.quote, &x.qh)
+		err = r.Scan(&x.id, &x.rule, &x.message, &x.quote, &x.qh)
 		return x, err
-	}, `SELECT r.rowid, r.rule, r.quote, r.quote_hash FROM check_results r JOIN check_runs c ON c.id = r.run_id
+	}, `SELECT r.rowid, r.rule, r.message, r.quote, r.quote_hash FROM check_results r JOIN check_runs c ON c.id = r.run_id
 		WHERE c.eng = ? AND c.fid = ? AND r.target = ?`, eng, fid, from)
 	if err != nil || len(all) == 0 {
 		return err
@@ -520,8 +520,13 @@ func (tx *Tx) RetargetResults(eng, fid, from, to string) error {
 	tx.touch(eng)
 	for _, x := range all {
 		now := x.qh
-		if x.qh == ViolationHash(from, x.quote) { // keyed by its place, as every row since v14
+		switch x.qh { // keyed by its place, as every row since v14
+		case ViolationHash(from, x.quote):
 			now = ViolationHash(to, x.quote)
+		case SaidHash(from, x.message):
+			now = SaidHash(to, x.message)
+		}
+		if now != x.qh {
 			if _, err := tx.Exec("UPDATE OR IGNORE dismissals SET quote_hash = ? WHERE eng = ? AND fid = ? AND rule = ? AND quote_hash = ?", now, eng, fid, x.rule, x.qh); err != nil {
 				return err
 			}

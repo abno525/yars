@@ -332,11 +332,15 @@ func (rn *Runner) Ping(ctx context.Context) (time.Duration, error) {
 // and messages as Rule.v cuts them), so a long one is not kept whole. More
 // is how many violations that leaves out.
 func (res aiResult) shown() aiResult {
-	// a quote given again is the row of the first (cutRows)
+	// a quote given again is the row of the first, and so is a message without
+	// one (cutRows)
 	res.More = 0
 	seen := map[string]bool{}
 	for i, x := range res.Violations {
 		q := quote(x.Quote)
+		if q == "" {
+			q = "\x00" + cutMessage(x.Message)
+		}
 		if i >= MaxPerRule && !seen[q] && res.More <= MaxCounted {
 			res.More++
 		}

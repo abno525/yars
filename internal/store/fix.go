@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -616,6 +617,7 @@ func (s *Store) acceptFix(ctx context.Context, ref FindingRef, part fixPart, old
 		}
 		found = sc.CheckWith(ctx, after, rules.Hooks{Only: v.Rule})
 	}
+	now := hitsIn(found, v.Target, body)
 	for _, x := range found {
 		switch {
 		case x.Rule != v.Rule:
@@ -623,43 +625,71 @@ func (s *Store) acceptFix(ctx context.Context, ref FindingRef, part fixPart, old
 			return "the rule could not run on the new text"
 		case same(x):
 			return "the rule still finds the problem"
-		case x.Target == v.Target && !before.had(x):
-			return "the rule finds a new problem (" + x.Quote + ")"
+		case x.Target == v.Target && !before.had(x, now):
+			return "the rule finds a new problem (" + cmp.Or(x.Quote, x.Message) + ")"
 		}
 	}
+	now = hitsIn(fastAfter, v.Target, body)
 	for _, x := range fastAfter {
-		if x.Level == "error" && x.Target == v.Target && !fast.had(x) {
+		if x.Level == "error" && x.Target == v.Target && !fast.had(x, now) {
 			return "the change brings a new error (" + x.Rule + ": " + x.Message + ")"
 		}
 	}
 	return ""
 }
 
-// hits is what the rules found in one part before a fix.
+// hits is what the rules found, before a fix or after it, seen from the part
+// that is fixed.
 type hits struct {
-	text string          // the part's, squashed
-	rows map[string]bool // rule and quote of each listed one
-	cut  map[string]bool // the rules that found more than they list (rules.More)
+	text  string          // the part's, squashed
+	rows  map[string]bool // each listed one in the part (hitKey)
+	cut   map[string]bool // the rules that found more than they list (rules.More)
+	count map[string]int  // how many each rule found, in every part
 }
 
 func hitsIn(vs []rules.Violation, target, text string) hits {
-	h := hits{squash(text), map[string]bool{}, map[string]bool{}}
+	h := hits{squash(text), map[string]bool{}, map[string]bool{}, map[string]int{}}
+	seen := map[string]bool{}
 	for _, x := range vs {
-		if _, more := rules.More(x); more {
+		if n, more := rules.More(x); more {
 			h.cut[x.Rule] = true
-		} else if x.Target == target {
-			h.rows[x.Rule+"\x00"+squash(x.Quote)] = true
+			h.count[x.Rule] += n
+			continue
+		}
+		if k := hitKey(x) + "\x00" + x.Target; !seen[k] {
+			seen[k] = true
+			h.count[x.Rule]++
+		}
+		if x.Target == target {
+			h.rows[hitKey(x)] = true
 		}
 	}
 	return h
 }
 
+// hitKey tells the hits in one part apart: by the quote, or the message of one
+// without (ResultOf).
+func hitKey(x rules.Violation) string {
+	if q := squash(x.Quote); q != "" {
+		return x.Rule + "\x00" + q
+	}
+	return x.Rule + "\x00\x00" + x.Message
+}
+
 // had reports whether x, found after the fix, was there before it: it was
 // listed, or its rule found more than it lists and x's quote was in the text. A
 // fix that takes one of the listed ones away brings the next one into the list.
-func (h hits) had(x rules.Violation) bool {
-	q := squash(x.Quote)
-	return h.rows[x.Rule+"\x00"+q] || h.cut[x.Rule] && q != "" && strings.Contains(h.text, strings.TrimSuffix(q, "…"))
+// One without a quote that says something else than before, such as another
+// number, is not new either while its rule finds less than it did: after says
+// what the rules find now.
+func (h hits) had(x rules.Violation, after hits) bool {
+	if h.rows[hitKey(x)] {
+		return true
+	}
+	if q := squash(x.Quote); q != "" {
+		return h.cut[x.Rule] && strings.Contains(h.text, strings.TrimSuffix(q, "…"))
+	}
+	return after.count[x.Rule] < h.count[x.Rule]
 }
 
 // fixWrite writes the AI's text of part (a section's body, the title, one

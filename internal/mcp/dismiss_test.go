@@ -205,6 +205,39 @@ func TestDismissedWarningBecomesAnError(t *testing.T) {
 	}
 }
 
+// Two results of a script without a quote are named by their message, as
+// get_check_results gives it.
+func TestDismissCheckByMessage(t *testing.T) {
+	f := newFx(t)
+	withRuleFiles(t, f, "- id: scr\n  level: warning\n  script: two.sh\n", map[string]string{
+		"two.sh": "#!/bin/sh\ncat >/dev/null\necho '[{\"message\":\"No proof of concept\"},{\"message\":\"No affected version\"}]'\n"})
+	f.ok(alice, "start_check", f001())
+	f.s.Store.WaitChecks()
+	// marked says of each result whether it is dismissed, by its message
+	marked := func() map[any]bool {
+		t.Helper()
+		out := map[any]bool{}
+		m, _ := f.parted(alice, "get_check_results", f001())
+		l, _ := m["results"].([]any)
+		for _, x := range l {
+			out[under(x)["message"]] = x.(map[string]any)["dismissed"] == true
+		}
+		return out
+	}
+	for _, tool := range []string{"dismiss_check", "restore_check"} {
+		text, isErr := f.call(alice, tool, f001("rule", "scr", "reason", "x"))
+		refused(t, tool, text, isErr, "invalid", "scr has 2 results without a quote there; name the message")
+	}
+	f.ok(alice, "dismiss_check", f001("rule", "scr", "message", "No affected version", "reason", "all are"))
+	if got := marked(); len(got) != 2 || !got["No affected version"] || got["No proof of concept"] {
+		t.Fatalf("dismissed: %v", got)
+	}
+	f.ok(alice, "restore_check", f001("rule", "scr", "target", "finding", "message", "No affected version"))
+	if got := marked(); len(got) != 2 || got["No affected version"] || got["No proof of concept"] {
+		t.Fatalf("restored: %v", got)
+	}
+}
+
 // An error on one's own finding is another person's to dismiss, a
 // director's too.
 func TestDismissOwnError(t *testing.T) {

@@ -308,7 +308,7 @@ func stepOutcome(run int64, r rules.Rule, vs []rules.Violation) db.CheckStep {
 				x.State, x.Message = db.StepFailed, v.Message
 			}
 		default:
-			if k := v.Level + "\x00" + ViolationHash(v.Target, v.Quote); !rows[k] {
+			if k := v.Level + "\x00" + ResultOf(v).QuoteHash; !rows[k] {
 				rows[k] = true
 				x.Hits++
 				// the row that counts the results not shown stands for them
@@ -547,13 +547,34 @@ func knownThreads(tx *db.Tx, eng, fid string, threads map[string]*chat.Thread) (
 	if err != nil {
 		return nil, err
 	}
+	of := resultOfThread(refs)
 	out := map[string]string{}
 	for _, r := range refs {
-		if t := threads[r.Thread]; t != nil {
+		if t := threads[r.Thread]; t != nil && of[r.Thread] == db.DismissKey(r.Rule, r.QuoteHash) {
 			out[threadKey(r.Rule, r.QuoteHash, t.Root.Section)] = r.Thread
 		}
 	}
 	return out, nil
+}
+
+// threadResults is resultOfThread of the finding's threads.
+func threadResults(tx *db.Tx, eng, fid string) (map[string]string, error) {
+	refs, err := tx.CheckThreadRefs(eng, fid)
+	if err != nil {
+		return nil, err
+	}
+	return resultOfThread(refs), nil
+}
+
+// resultOfThread is the result (db.DismissKey) each thread stands for: the one
+// it was given to last. Runs of older versions gave one thread to everything a
+// rule said about a place without a quote.
+func resultOfThread(refs []db.CheckThreadRef) map[string]string {
+	of := map[string]string{}
+	for _, r := range refs {
+		of[r.Thread] = db.DismissKey(r.Rule, r.QuoteHash)
+	}
+	return of
 }
 
 // finishCheck stores the results of run id and keeps the chat in step. Only
@@ -611,23 +632,25 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 	}
 	// a dismissal made before they were per row covers the rows of its
 	// quote this run finds: each gets its own copy, and the old one ends,
-	// so the same wording put in another place later counts
+	// so the same wording put in another place later counts. One made for a
+	// place alone, when messages did not tell results without a quote apart,
+	// goes to the first of them: older versions showed no other
 	ended := map[string]db.Dismissal{}
 	for _, v := range vs {
-		if notice(v) || v.Quote == "" {
+		r := ResultOf(v)
+		lk, own := db.DismissKey(v.Rule, db.EarlierHash(r)), db.DismissKey(v.Rule, r.QuoteHash)
+		old, ok := dismissed[lk]
+		if notice(v) || lk == own || !ok {
 			continue
 		}
-		lk := db.DismissKey(v.Rule, db.LegacyHash(v.Quote))
-		old, ok := dismissed[lk]
-		if !ok {
+		if _, given := ended[lk]; given && v.Quote == "" {
 			continue
 		}
 		ended[lk] = old
-		own := db.DismissKey(v.Rule, ViolationHash(v.Target, v.Quote))
 		if _, has := dismissed[own]; has {
 			continue
 		}
-		old.QuoteHash = ViolationHash(v.Target, v.Quote)
+		old.QuoteHash = r.QuoteHash
 		if err := tx.Dismiss(old); err != nil {
 			return err
 		}
@@ -645,7 +668,7 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 		if notice(v) {
 			continue
 		}
-		own := db.DismissKey(v.Rule, ViolationHash(v.Target, v.Quote))
+		own := db.DismissKey(v.Rule, ResultOf(v).QuoteHash)
 		if d, ok := dismissed[own]; ok && d.Covers == 0 {
 			d.Covers = v.Matches()
 			if err := tx.Dismiss(d); err != nil {
@@ -661,7 +684,7 @@ func finishCheck(tx *db.Tx, id int64, eng, fid string, vs []rules.Violation) err
 	}
 	found := map[string]string{} // threadKey -> thread given in this run
 	results := make([]db.CheckResult, 0, len(vs))
-	stored := map[string]bool{} // rule, place and quote: one row each
+	stored := map[string]bool{} // rule and key (ResultOf): one row each
 	for _, v := range vs {
 		r := ResultOf(v)
 		row := db.DismissKey(r.Rule, r.QuoteHash) + "\x00" + r.Level
