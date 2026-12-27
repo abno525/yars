@@ -27,7 +27,8 @@ const lintPoll = 100 * time.Millisecond
 // LintWait allow. When the run is not finished by then it lists nothing and
 // says the run's state: get_check_results reads it later. A run someone
 // cancelled meanwhile (Store.CancelRun) lists nothing either, with the state
-// cancelled.
+// cancelled. When the finding or the rules changed after the run began, the
+// results are of what it read then: stale says so, as get_check_results does.
 func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config.User) (string, error) {
 	run, err := s.Store.StartCheck(ref.EngID, ref.Dir, u)
 	if err != nil {
@@ -62,6 +63,7 @@ func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config
 		Next    string      `json:"next"`
 		RunID   int64       `json:"run_id"`
 		State   string      `json:"state"`
+		Stale   bool        `json:"stale,omitempty"`
 		Message string      `json:"message,omitempty"`
 	}{Items: []violation{}, RunID: run.ID, State: run.State}
 	if !st.HasRun || st.Run.ID < run.ID {
@@ -84,9 +86,12 @@ func (s *Server) lintByCheck(ctx context.Context, ref store.FindingRef, u config
 		}
 		out.Items = append(out.Items, m)
 	}
-	if st.HasRun && st.Run.Error != "" {
+	switch out.Stale = st.Stale; {
+	case st.HasRun && st.Run.Error != "":
 		// a run that was cut off (the server stopped, say): its state says so
 		out.Message = "the check run ended early: " + st.Run.Error
+	case st.Stale:
+		out.Message = "the finding or the rules changed since this check run began: call lint_finding again to check them as they are"
 	}
 	return ok(out)
 }

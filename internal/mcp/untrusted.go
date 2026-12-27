@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"context"
 	"slices"
 
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
@@ -111,6 +113,24 @@ type violation struct {
 		Message string `json:"message"`
 		Quote   string `json:"quote,omitempty"`
 	} `json:"untrusted"`
+}
+
+// fastViolations are the results of the pattern and built-in rules on ref now,
+// the dismissed ones marked: they no longer block submit or approve.
+func (s *Server) fastViolations(ctx context.Context, ref store.FindingRef) ([]violation, error) {
+	ds, err := s.Store.Dismissals(ref.EngID, ref.F.Meta.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []violation{}
+	for _, v := range s.Rules.Lint(ctx, ref.F, rules.Fast) {
+		m := violationOf(v)
+		if d, ok := db.Covering(ds, v.Rule, v.Target, v.Quote, v.Matches()); ok {
+			m.Dismissed, m.DismissedBy = true, d.By
+		}
+		out = append(out, m)
+	}
+	return out, nil
 }
 
 func violationOf(v rules.Violation) violation {

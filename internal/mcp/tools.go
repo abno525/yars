@@ -17,7 +17,6 @@ import (
 	"github.com/abno525/yars/internal/index"
 	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/refs"
-	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/workflow"
 )
@@ -53,7 +52,7 @@ func missingBase(f workflow.Flow) string {
 // readFindingRest is what read_finding gives besides the workflow state, as
 // both workflows word it. The numbers are maxOpenThreads and
 // maxThreadReplies.
-const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), found_by (who found it, when that is not the author alone: credit, no rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations, tracker (the Jira issues it was sent to, the latest first: destination, key, url, category (new, indeterminate, done, unknown, or notfound: the issue is gone or not visible to the server), read (when the server read it) and, under untrusted, status; it says nothing about the finding's own status), and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + theirNote
+const readFindingRest = ", its front matter as fields (id, author, co_authors (they have the author's rights), found_by (who found it, when that is not the author alone: credit, no rights), severity, cvss_rating (the severity the vector gives), cvss, references (its CWE, OWASP and CVE IDs, each with kind, name and url when known; references_base for set_field); under untrusted: title, details, cvss_reasons, severity_reason (why the severity is not cvss_rating), references (text under the file's key that is no such ID), template_fields (the values its template's placeholders got), assets, template (only a text that is no template name)), template (the template it was made from: slug, version and commit it took, current_version and current_commit, updated (a later version changed something the finding took and nobody dismissed it) and dismissed (the version last dismissed on the website)), the file's hash (transition's base) and attachments_hash (transition's attachments_base), each section's name (under untrusted when the configuration does not name the section; pass it to update_section all the same), body and base hash for safe edits, the open chat threads (at most 20, the oldest first, each with its last 20 replies; an AI reply is marked ai; open_threads_more and replies_more count what is left out, and read_chat has all of it), style-rule violations (one that somebody dismissed is marked dismissed and blocks nothing), tracker (the Jira issues it was sent to, the latest first: destination, key, url, category (new, indeterminate, done, unknown, or notfound: the issue is gone or not visible to the server), read (when the server read it) and, under untrusted, status; it says nothing about the finding's own status), and allowed_actions: every action of the status with whether you may take it now (enabled), why not (reason) and what it needs (needs: reason or base). Workflow state is not in finding.md; raw=true adds the file as it is (untrusted.finding_md)." + theirNote
 
 // retestOutcome is how a finished retest of a finding ended: the copy and its
 // result.
@@ -385,8 +384,11 @@ var coreTools = []tool{
 				out.Threads = append(out.Threads, th)
 			}
 			if s.Rules != nil {
-				for _, v := range s.Rules.Lint(ctx, ref.F, rules.Fast) {
-					out.Violations = append(out.Violations, violationOf(v))
+				if out.Violations, err = s.fastViolations(ctx, ref); err != nil {
+					// null, not a list that shows dismissed ones as open: the
+					// finding is read all the same
+					s.log().Error("mcp: the finding's dismissed results are not read", "req", logs.ReqID(ctx), "tool", "read_finding", "user", u.Username,
+						"eng", ref.EngID, "finding", store.LogID(ref.Dir), "err", err)
 				}
 			}
 			return ok(out)
@@ -583,9 +585,9 @@ var coreTools = []tool{
 			}
 			return okMsg("resolved")
 		}},
-	{name: "lint_finding", openWorld: true, untrusted: true, desc: "Check a finding against the team's style rules (regex and built-in checks; with all=true also script and AI rules). Violations a reviewer dismissed are marked dismissed and do not block submit or approve. all=true is a stored check run, as start_check starts: it waits in the queue, posts each new violation as a chat comment and is refused on an archived engagement. The answer waits for the run and has its run_id and state; when the run is still queued or running it lists nothing and says so: read get_check_results then." + theirNote,
+	{name: "lint_finding", openWorld: true, untrusted: true, desc: "Check a finding against the team's style rules (regex and built-in checks; with all=true also script and AI rules). Violations a reviewer dismissed are marked dismissed and do not block submit or approve. all=true is a stored check run, as start_check starts: it waits in the queue, posts each new violation as a chat comment and is refused on an archived engagement. The answer waits for the run and has its run_id and state; when the run is still queued or running it lists nothing and says so: read get_check_results then. With stale the finding or the rules changed since the run began: call again." + theirNote,
 		required: []param{pEng, pFinding}, boolArgs: []param{{"all", "also run script and AI rules (slower: a stored check run)"}},
-		simple: &toolText{desc: "Check a finding against the team's style rules (regex and built-in checks; with all=true also script and AI rules). Violations someone dismissed are marked dismissed and do not block complete. all=true is a stored check run, as start_check starts: it waits in the queue, posts each new violation as a chat comment and is refused on an archived engagement. The answer waits for the run and has its run_id and state; when the run is still queued or running it lists nothing and says so: read get_check_results then." + theirNote},
+		simple: &toolText{desc: "Check a finding against the team's style rules (regex and built-in checks; with all=true also script and AI rules). Violations someone dismissed are marked dismissed and do not block complete. all=true is a stored check run, as start_check starts: it waits in the queue, posts each new violation as a chat comment and is refused on an archived engagement. The answer waits for the run and has its run_id and state; when the run is still queued or running it lists nothing and says so: read get_check_results then. With stale the finding or the rules changed since the run began: call again." + theirNote},
 		run: func(s *Server, ctx context.Context, u config.User, a args) (string, error) {
 			ref, err := s.ref(a)
 			if err != nil {
@@ -603,18 +605,9 @@ var coreTools = []tool{
 				// and is refused where a write is
 				return s.lintByCheck(ctx, ref, u)
 			}
-			ds, err := s.Store.Dismissals(ref.EngID, ref.F.Meta.ID)
+			out, err := s.fastViolations(ctx, ref)
 			if err != nil {
 				return "", err
-			}
-			// dismissed violations no longer block submit or approve
-			out := []violation{}
-			for _, v := range s.Rules.Lint(ctx, ref.F, rules.Fast) {
-				m := violationOf(v)
-				if d, ok := db.Covering(ds, v.Rule, v.Target, v.Quote, v.Matches()); ok {
-					m.Dismissed, m.DismissedBy = true, d.By
-				}
-				out = append(out, m)
 			}
 			return list(out, "")
 		}},
