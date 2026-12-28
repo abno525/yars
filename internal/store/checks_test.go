@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/abno525/yars/internal/chat"
+	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/rules"
@@ -383,6 +385,51 @@ func TestCheckInterruptedRunFails(t *testing.T) {
 	st, err := s.CheckStatus(eng, fd)
 	if err != nil || st.Running || st.Run.State != db.RunFailed || st.Run.Error != "interrupted" {
 		t.Fatalf("status %+v %v", st, err)
+	}
+}
+
+// The write asks for the right again: of the account as it is then, not as the
+// request found it.
+func TestDismissAsTheAccountIsNow(t *testing.T) {
+	s, dir, fd := ready(t)
+	withRules(t, s, dir, checkRules)
+	accounts(t, s, []config.User{uAlice, uDora}, "alice")
+	checked(t, s, fd)
+	fid := load(t, s, fd).F.Meta.ID
+	dismissed := func() int {
+		t.Helper()
+		ds, err := s.Dismissals(eng, fid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(ds)
+	}
+	dismiss := func() error { return s.Dismiss(eng, fd, "no-sql", "SQL", uBob) }
+	restore := func() error { return s.Undismiss(eng, fd, "no-sql", "title", "SQL", uBob) }
+	for _, c := range []struct {
+		what     string
+		do, undo func() error
+	}{
+		{"no reviewer any more", func() error { return s.SetAccountRole("bob", "pentester", uAdmin) },
+			func() error { return s.SetAccountRole("bob", "reviewer", uAdmin) }},
+		{"disabled", func() error { return s.SetAccountDisabled("bob", true, uAdmin) },
+			func() error { return s.SetAccountDisabled("bob", false, uAdmin) }},
+	} {
+		if err := c.do(); err != nil {
+			t.Fatal(err)
+		}
+		if err := dismiss(); !denied(err) || dismissed() != 0 {
+			t.Errorf("%s: dismissed: %v, %d", c.what, err, dismissed())
+		}
+		if err := errors.Join(c.undo(), dismiss(), c.do()); err != nil {
+			t.Fatal(err)
+		}
+		if err := restore(); !denied(err) || dismissed() != 1 {
+			t.Errorf("%s: restored: %v, %d", c.what, err, dismissed())
+		}
+		if err := errors.Join(c.undo(), restore()); err != nil || dismissed() != 0 {
+			t.Fatal(err, dismissed())
+		}
 	}
 }
 

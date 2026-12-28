@@ -101,6 +101,14 @@ func OpenForTemplate(m finding.Meta) bool {
 	return (m.Status == "draft" || m.Status == "verification") && m.Retest == nil
 }
 
+var errDismissTemplate = &workflow.Denied{Reason: "only the author, a director or a lead can dismiss a template version while the finding may be edited"}
+
+// dismissesTemplate reports whether u, with the role it has on the team, may
+// dismiss a version of the template of the finding m.
+func dismissesTemplate(u config.User, m finding.Meta) bool {
+	return (m.IsAuthor(u.Username) || workflow.AtLeast(u, "director")) && workflow.CanEdit(u, m)
+}
+
 // DismissTemplate takes the mark of the template's version commit off the
 // finding, for everybody, until a later version changes what it takes. It
 // writes no commit, so sign-offs stay, and no line in the chat or the audit
@@ -121,9 +129,8 @@ func (s *Store) DismissTemplate(engID, dir, commit string, u config.User) error 
 		return err
 	}
 	m := ref.F.Meta
-	u = s.In(u, engID)
-	if (!m.IsAuthor(u.Username) && !workflow.AtLeast(u, "director")) || !workflow.CanEdit(u, m) {
-		return &workflow.Denied{Reason: "only the author, a director or a lead can dismiss a template version while the finding may be edited"}
+	if !dismissesTemplate(s.In(u, engID), m) {
+		return errDismissTemplate
 	}
 	if !OpenForTemplate(m) {
 		return &workflow.Denied{Reason: "a template version is dismissed on a draft or a finding in verification"}
@@ -150,6 +157,12 @@ func (s *Store) DismissTemplate(engID, dir, commit string, u config.User) error 
 	written := false
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
 		written = false
+		// asked again: the versions were read since
+		if now, err := s.teamTx(tx, u, engID); err != nil {
+			return err
+		} else if !dismissesTemplate(now, m) {
+			return errDismissTemplate
+		}
 		if err := openIn(tx, engID, m.ID); err != nil {
 			return err
 		}

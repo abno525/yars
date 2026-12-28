@@ -993,6 +993,9 @@ var noRoleAsked = map[string]string{
 	"CreateRetestWith": "it makes an engagement: the account's role",
 	"DeleteEngagement": "nothing brings it back: the account's role",
 	"MoveTargets":      "InEach gives it the role of each engagement",
+
+	"mayNotDismiss":     "dismissRefusal and mayDismissTx give it the role",
+	"dismissesTemplate": "DismissTemplate gives it the role, twice",
 }
 
 // Every function here that asks what a role may names In, or what reads it again

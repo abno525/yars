@@ -28,7 +28,11 @@ func (s *Store) CanDismiss(u config.User, eng string, m finding.Meta, level stri
 // too; the simple workflow, where a team can be one person, keeps it the
 // author's.
 func (s *Store) dismissRefusal(u config.User, eng string, m finding.Meta, level string) string {
-	u = s.In(u, eng)
+	return s.mayNotDismiss(s.In(u, eng), m, level)
+}
+
+// mayNotDismiss is dismissRefusal of u with the role it has on the team.
+func (s *Store) mayNotDismiss(u config.User, m finding.Meta, level string) string {
 	switch {
 	case !workflow.CanEdit(u, m) && level != "error":
 		return "only someone who may edit the finding can dismiss a warning"
@@ -38,6 +42,19 @@ func (s *Store) dismissRefusal(u config.User, eng string, m finding.Meta, level 
 		return "an error on your own finding is dismissed by another reviewer, a director or a lead"
 	}
 	return ""
+}
+
+// mayDismissTx asks dismissRefusal again in the transaction that dismisses or
+// restores: the check of the finding before it can have waited.
+func (s *Store) mayDismissTx(tx *db.Tx, u config.User, eng string, m finding.Meta, level string) error {
+	now, err := s.teamTx(tx, u, eng)
+	if err != nil {
+		return err
+	}
+	if why := s.mayNotDismiss(now, m, level); why != "" {
+		return &workflow.Denied{Reason: why}
+	}
+	return nil
 }
 
 // Named names a result of a finding's checks as the lists give it. Target may
@@ -104,6 +121,9 @@ func (s *Store) DismissNamed(engID, dir string, n Named, reason string, u config
 	var resolved []Event
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
 		resolved = nil
+		if err := s.mayDismissTx(tx, u, engID, ref.F.Meta, r.Level); err != nil {
+			return err
+		}
 		if err := openIn(tx, engID, fid); err != nil {
 			return err
 		}
@@ -378,6 +398,9 @@ func (s *Store) RestoreNamed(engID, dir string, n Named, u config.User) error {
 		return &workflow.Denied{Reason: why}
 	}
 	seq, err := s.db.TxForSeq(engID, func(tx *db.Tx) error {
+		if err := s.mayDismissTx(tx, u, engID, ref.F.Meta, d.Level); err != nil {
+			return err
+		}
 		if err := openIn(tx, engID, fid); err != nil {
 			return err
 		}
