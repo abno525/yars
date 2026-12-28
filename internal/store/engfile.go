@@ -31,9 +31,9 @@ func (s *Store) editEngFile(eng, rel, msg string, who Actor, edit func(prev []by
 
 // editFile changes one file, rel, with one commit. edit turns what the file
 // holds (nil: there is none) into what it is to hold (nil: none). What stays
-// the same is no commit, and a commit that fails puts the file back and
-// removes the folders made for it. The caller holds the lock of rel's
-// repository.
+// the same is no commit, unless the file is in none yet (a stop came before it),
+// and a commit that fails puts the file back and removes the folders made for
+// it. The caller holds the lock of rel's repository.
 func (s *Store) editFile(rel, msg string, a gitrepo.Author, edit func(prev []byte) (next []byte, err error)) error {
 	prev, err := s.readFile(rel)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -45,9 +45,15 @@ func (s *Store) editFile(rel, msg string, a gitrepo.Author, edit func(prev []byt
 	if err != nil {
 		return err
 	}
+	same := (next == nil) == (prev == nil) && bytes.Equal(next, prev)
+	if same && prev != nil {
+		if same, err = s.inHead(rel); err != nil {
+			return err
+		}
+	}
 	var made []string // the inner one first
 	switch {
-	case (next == nil) == (prev == nil) && bytes.Equal(next, prev):
+	case same:
 		return nil
 	case next == nil:
 		err = s.root.Remove(rel)

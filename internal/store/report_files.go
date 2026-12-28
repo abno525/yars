@@ -152,7 +152,15 @@ func (s *Store) reportFile(eng string, a Actor, verb string, fn func() (name str
 	if err != nil || name == "" {
 		return err
 	}
-	err = s.editFile(path.Join(reportAttachDir(eng), name), "report: "+verb+" "+name, a.GitAuthor(), func([]byte) ([]byte, error) { return data, nil })
+	rel := path.Join(reportAttachDir(eng), name)
+	if data == nil {
+		if in, err := s.inHead(rel); err != nil {
+			return err
+		} else if !in { // a stop left it before its commit: git has nothing to remove
+			return s.root.Remove(rel)
+		}
+	}
+	err = s.editFile(rel, "report: "+verb+" "+name, a.GitAuthor(), func([]byte) ([]byte, error) { return data, nil })
 	if err != nil && undo != nil {
 		undo()
 	}

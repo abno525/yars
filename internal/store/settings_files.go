@@ -50,14 +50,14 @@ func maySet(who Actor, p string) error {
 	return nil
 }
 
-// EditSettings changes settings in the main repo with one commit as who
-// (maySet, of the account as it is under the main repo's lock). fn reads the current files (read returns an
-// fs.ErrNotExist error for a missing one) and returns the files to write.
-// check, when not nil, runs once they are written and before the commit; if
-// it or the commit fails, every file is restored and nothing is committed.
-// Files that are already as fn returns them (bytes, being there, exec bit)
-// are no commit and no error; check still runs. fn's and check's errors are
-// returned unchanged. The audit log gets msg's first line.
+// EditSettings changes settings in the main repo with one commit as who (maySet,
+// of the account as it is under the main repo's lock). fn reads the current files
+// (read returns an fs.ErrNotExist error for a missing one) and returns the files
+// to write. check, when not nil, runs once they are written and before the
+// commit; if it or the commit fails, every file is restored and nothing is
+// committed. Files that are already as fn returns them (bytes, being there, exec
+// bit) and in git are no commit and no error; check still runs. fn's and check's
+// errors are returned unchanged. The audit log gets msg's first line.
 func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) ([]byte, error)) ([]SettingsFile, error), check func() error) error {
 	a := who.GitAuthor()
 	if s.rootErr != nil {
@@ -123,6 +123,12 @@ func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) 
 		case b.data == nil, !bytes.Equal(f.Data, b.data), f.Exec != (b.mode&0o100 != 0):
 			// written, a file loses an exec bit that f does not ask for
 			changed = true
+		case !changed: // unless a stop left it before its commit, or somebody put it there
+			in, err := s.inHead(f.Path)
+			if err != nil {
+				return err
+			}
+			changed = !in
 		}
 	}
 	if !changed {

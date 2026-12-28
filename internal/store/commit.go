@@ -62,3 +62,19 @@ func (s *Store) commit(prev map[string][]byte, msg string, a gitrepo.Author, cle
 	repo.Unstage(rel)
 	return restore(err)
 }
+
+// inHead reports whether the file p (a data-dir path) is in the last commit of
+// its repository.
+func (s *Store) inHead(p string) (bool, error) {
+	repo, rel := s.repo, p
+	if seg := strings.SplitN(p, "/", 3); len(seg) == 3 && seg[0] == "engagements" {
+		r, err := s.EngRepo(seg[1])
+		if err != nil {
+			return false, err
+		}
+		repo, rel = r, seg[2]
+	}
+	// not as an argument: git's error would name the file, and it can be logged
+	is, err := repo.Objects([]string{"HEAD:" + rel})
+	return err == nil && is[0].ID != "", err
+}

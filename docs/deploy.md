@@ -77,9 +77,11 @@ One admin who can sign in always remains. `yars admin <user> off`, `yars disable
 
 For a solo reporter or a team of two, `sudo -u yars yars init --simple /srv/yars` sets up the simple workflow instead: draft → complete → reported, with no roles, reviewers or sign-off; `useradd` then takes no `--role` (`yars useradd --data /srv/yars --admin alice`), and `yars role` is refused. The workflow is fixed at init: it is written to `.yars/config.yaml` and the database, and `yars serve` does not start when the two disagree. In the simple workflow every account has a director's rights, so the Team panel does not limit who sees an engagement: every account sees them all.
 
-A new data folder has no check rules. Add the ones you want in Admin › Rules ([rules.md](rules.md)). A file put straight into the server's `.yars/rules/` is not in git until you [commit it](git.md#changing-a-file-on-the-server).
+A new data folder has no check rules. Add the ones you want in Admin › Rules ([rules.md](rules.md)). A file put straight into the server's `.yars/rules/` is not in git until you [commit it](git.md#changing-a-file-on-the-server) or press Save on one of its rules.
 
 Put no file of your own into an engagement's `findings/` folder on the server. Each start of `yars serve` removes what is there and in no commit: a stop between a file's write and its commit leaves such files, and they would read as real findings. The start logs the engagement and a count.
+
+A stop can leave a new file in an engagement's `report/` folder and in `.yars/` too, such as the first text of a report section or a new template. The start removes none there: a person may have put the file there. The page shows it, but no commit and no clone has it. Press Save on it once, also without a change, and it is in git. A picture of the report has no Save: delete it, and add it again.
 
 A git that is killed while the server runs, for example because the machine has no memory left, can leave a lock file such as `index.lock`. On Linux YARS removes it at once, so the next save works. It leaves the lock when another git works in that repository, or when it cannot tell; saves there then fail until the next start of `yars serve`. A power loss can leave a lock file too. The start removes one once it is 2 minutes old: no git of YARS holds one that long. A start right after the stop waits for that, up to 2 minutes, and logs that it waits. In Docker the container can read `unhealthy` until then. Do not run git by hand in the data folder while the server starts.
 

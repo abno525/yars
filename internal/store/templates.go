@@ -111,11 +111,7 @@ func (s *Store) SaveTemplate(slug string, a Actor, edit func(cur *finding.Findin
 		if err != nil || next == nil {
 			return nil, err
 		}
-		nb := next.Bytes()
-		if b != nil && string(nb) == string(b) {
-			return nil, nil
-		}
-		return []SettingsFile{{Path: p, Data: nb}}, nil
+		return []SettingsFile{{Path: p, Data: next.Bytes()}}, nil
 	}, nil)
 }
 

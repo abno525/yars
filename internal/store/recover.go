@@ -2,7 +2,6 @@ package store
 
 import (
 	"path"
-	"strings"
 
 	"github.com/abno525/yars/internal/db"
 )
@@ -97,18 +96,6 @@ func usableKind(in db.Intent) bool {
 		return m != nil && idOnlyRe.MatchString(m.Source) && m.Source != in.Fid && (in.Old != in.New || attachmentRe.MatchString("attachments/"+m.File))
 	}
 	return false
-}
-
-// inHead reports whether the file p of an engagement (a data-dir path) is in
-// the last commit.
-func (s *Store) inHead(p string) (bool, error) {
-	eng, rel, _ := strings.Cut(strings.TrimPrefix(p, "engagements/"), "/")
-	repo, err := s.EngRepo(eng)
-	if err != nil {
-		return false, err
-	}
-	id, err := repo.BlobAt("HEAD", rel)
-	return id != "", err
 }
 
 // replay handles one journal row, under its engagement's lock.

@@ -79,6 +79,48 @@ func TestReportSectionUnchangedIsNoop(t *testing.T) {
 	}
 }
 
+// A file in report/ that a stop left before its commit is on the page and in no
+// commit: Save puts it into git, although the text is the one it has. The next
+// Save finds nothing to do.
+func TestReportFileInNoCommit(t *testing.T) {
+	s, dir := withEngagement(t)
+	ed := filepath.Join(dir, "engagements", eng)
+	if err := os.MkdirAll(filepath.Join(ed, "report"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, file, text, commit string
+		save                     func() error
+	}{
+		{"a section", "scope.md", "The web portal.\n", "report: edit Scope", func() error {
+			return s.UpdateReportSection(eng, "Scope", "The web portal.", "", alice)
+		}},
+		{"the targets", "scope.yaml", "targets:\n  - target: shop.example.com\n", "report: edit targets", func() error {
+			return s.UpdateTargets(eng, TargetsIn, []ScopeTarget{{Target: "shop.example.com"}}, "", uDora)
+		}},
+	} {
+		if err := os.WriteFile(filepath.Join(ed, "report", c.file), []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.save(); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := git(t, ed, "status", "--porcelain"); got != "" {
+			t.Errorf("%s: after Save git has %q", c.name, got)
+		}
+		head := last(t, dir, "%H")
+		if got := last(t, dir, "%s"); got != c.commit {
+			t.Errorf("%s: commit %q", c.name, got)
+		}
+		if b, err := os.ReadFile(filepath.Join(ed, "report", c.file)); err != nil || string(b) != c.text {
+			t.Errorf("%s: the file is %q (%v)", c.name, b, err)
+		}
+		if err := c.save(); err != nil || last(t, dir, "%H") != head {
+			t.Errorf("%s: a second Save made a commit (%v)", c.name, err)
+		}
+	}
+}
+
 // Report sections whose names slug alike (no Latin letters, a long shared
 // prefix) get files of their own; plain names keep their slug.
 func TestReportFileNames(t *testing.T) {

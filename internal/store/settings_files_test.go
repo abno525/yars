@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/abno525/yars/internal/finding"
+	"github.com/abno525/yars/internal/rules"
 )
 
 func TestEditSettingsCommits(t *testing.T) {
@@ -93,6 +96,61 @@ func TestEditSettingsUnchanged(t *testing.T) {
 	}
 	if mainLast(t, dir, "%H") == head {
 		t.Fatal("the script's mode change is not committed")
+	}
+}
+
+// A settings file that is in no commit, because a stop came before it or
+// somebody put the file there, gets one when it is saved as it is. The next Save
+// finds nothing to do.
+func TestEditSettingsFileInNoCommit(t *testing.T) {
+	s, dir := withEngagement(t)
+	saveRule := func(s *Store, old string) error {
+		r, _ := rules.Load(rules.DirFor(s.repo.Dir)).Find("left")
+		r.ID, r.Check = "left", "not-empty"
+		return s.SaveRule(old, "", r, nil, uAdmin)
+	}
+	there, thereDir := withEngagement(t) // where a save wrote the rule
+	if err := errors.Join(saveRule(there, ""), saveRule(there, "left")); err != nil {
+		t.Fatal(err)
+	}
+	rule, err := os.ReadFile(filepath.Join(thereDir, ".yars", "rules", "left.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, file, text, commit string
+		save                     func() error
+	}{
+		{"a settings file", "brands/left.yaml", "name: Left\n", "save", func() error {
+			return s.EditSettings("save", alice, func(func(string) ([]byte, error)) ([]SettingsFile, error) {
+				return []SettingsFile{{Path: ".yars/brands/left.yaml", Data: []byte("name: Left\n")}}, nil
+			}, nil)
+		}},
+		{"a template", "templates/left.md", "---\ntitle: Left\n---\n\n## Impact\n\nData loss.\n", "templates: save left", func() error {
+			return s.SaveTemplate("left", alice, func(cur *finding.Finding) (*finding.Finding, error) { return cur, nil })
+		}},
+		{"a rule", "rules/left.yaml", string(rule), "rules: save left", func() error { return saveRule(s, "left") }},
+	} {
+		p := filepath.Join(dir, ".yars", c.file)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.save(); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := git(t, dir, "status", "--porcelain", ".yars"); got != "" {
+			t.Errorf("%s: after Save git has %q", c.name, got)
+		}
+		if got := mainLast(t, dir, "%s"); got != c.commit {
+			t.Errorf("%s: commit %q", c.name, got)
+		}
+		head := mainLast(t, dir, "%H")
+		if err := c.save(); err != nil || mainLast(t, dir, "%H") != head {
+			t.Errorf("%s: a second Save made a commit (%v)", c.name, err)
+		}
 	}
 }
 
