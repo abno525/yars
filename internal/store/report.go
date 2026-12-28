@@ -98,24 +98,16 @@ func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor)
 	return BodyHash(string(next)), err
 }
 
-// freeReportNames makes room for the new names of the report sections that ch
-// renames, in every engagement and before the list is saved: a rename that stops
-// later then leaves a section no text but its own. No new name is on the list
-// now (nameOfAnother), so no page shows a text under one, and a save that is
-// refused after some are deleted takes nothing off a page. What a section left
-// that a save on the page took off the list, with no name that came, is deleted,
-// one commit each: git keeps it. One in no commit refuses the rename (PlaceError),
-// since git could not. Any other text may be another section's own. It stays for
-// the section that is known to have had the name (nameLeft), when that has no
-// other text, and refuses the rename of any other. who is asked again under each
-// engagement's lock.
-func (s *Store) freeReportNames(ch StructureChange, who Actor) error {
+// reportNamesFree refuses ch (PlaceError) when a report section takes a name that
+// an engagement has a text under. No page shows that text, since no new name is on
+// the list now (nameOfAnother): a rename that stopped left it, a change by hand,
+// or a version that took a section with text off the list. It may be another
+// section's own. Only the section that had the name itself (hadName) gets it,
+// where it has no other text.
+func (s *Store) reportNamesFree(ch StructureChange) error {
 	olds := renamedOlds(ch.Renames.Reports)
 	if len(olds) == 0 {
 		return nil
-	}
-	if err := s.onBase(ch); err != nil { // as at the save: nothing goes for a stale page
-		return err
 	}
 	ids, err := s.EngagementIDs()
 	if err != nil {
@@ -123,7 +115,6 @@ func (s *Store) freeReportNames(ch StructureChange, who Actor) error {
 	}
 	// git is asked once, and only when there is such a text
 	history := sync.OnceValues(func() ([]reportStep, error) { return s.reportSteps(ch.Was.ReportSections) })
-	var left []struct{ eng, name string }
 	for _, id := range ids {
 		if _, err := s.Engagement(id); err != nil {
 			continue // not an engagement repository (as RenameReportSections)
@@ -134,7 +125,7 @@ func (s *Store) freeReportNames(ch StructureChange, who Actor) error {
 			if err != nil {
 				return reportStop(id, err)
 			}
-			if ReportFile(o) == ReportFile(n) || SectionText(text) == "" {
+			if ReportFile(o) == ReportFile(n) || strings.TrimSpace(text) == "" {
 				continue
 			}
 			own, err := s.ReportSection(id, o)
@@ -145,54 +136,10 @@ func (s *Store) freeReportNames(ch StructureChange, who Actor) error {
 			if err != nil {
 				return err
 			}
-			switch removed, earlier := nameLeft(steps, ReportFile(o), ReportFile(n)); {
-			case removed:
-				if in, err := s.inHead(reportPath(id, n)); err != nil {
-					return reportStop(id, err)
-				} else if !in {
-					return reportStop(id, stillHasText(n))
-				}
-				left = append(left, struct{ eng, name string }{id, n})
-			case !earlier || SectionText(own) != "":
+			if strings.TrimSpace(own) != "" || !hadName(steps, ReportFile(o), ReportFile(n)) {
 				return reportStop(id, stillHasText(n))
 			}
 		}
-	}
-	for _, x := range left {
-		if err := s.dropReportText(ch, x.eng, x.name, who); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// onBase refuses ch (ErrConflict) when config.yaml is another than the one it was
-// made on.
-func (s *Store) onBase(ch StructureChange) error {
-	raw, err := s.readFile(configFile)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if BodyHash(string(raw)) != ch.Base {
-		return ErrConflict
-	}
-	return nil
-}
-
-// dropReportText deletes what an earlier report section name left in eng. The
-// list is read again once the lock is free: by then name can be a row, and the
-// text one that somebody has just written.
-func (s *Store) dropReportText(ch StructureChange, eng, name string, who Actor) error {
-	defer s.LockEngagement(eng)()
-	if err := s.maySetNow(who, configFile); err != nil {
-		return err
-	}
-	if err := s.onBase(ch); err != nil {
-		return err
-	}
-	err := s.editFile(reportPath(eng, name), "report: delete the earlier "+name, who.GitAuthor(), func([]byte) ([]byte, error) { return nil, nil })
-	if err != nil {
-		return reportStop(eng, err)
 	}
 	return nil
 }
@@ -302,14 +249,11 @@ func (s *Store) reportSteps(names []string) ([]reportStep, error) {
 	return steps, nil
 }
 
-// nameLeft is how name was last taken off the list in steps. removed: its row was
-// taken off, in a save that says what it renames and in which no name came.
-// earlier: section had the name, followed back through the names it had. Where
-// only the lists are known, one name that came for one that left is a rename, and
-// of more nobody knows; one that left with none that came was removed or gave way
-// to a row renamed to a name of the list, so it does not count as removed. A name
-// that was on no list is neither.
-func nameLeft(steps []reportStep, section, name string) (removed, earlier bool) {
+// hadName reports whether section, followed back through the names it had in
+// steps, is the one that had name when that last left the list. Where only the
+// lists are known, one name that came for one that left is a rename, and of more
+// nobody knows.
+func hadName(steps []reportStep, section, name string) bool {
 	less := func(a, b []string) []string {
 		return slices.DeleteFunc(slices.Clone(a), func(x string) bool { return slices.Contains(b, x) })
 	}
@@ -326,18 +270,18 @@ func nameLeft(steps []reportStep, section, name string) (removed, earlier bool) 
 			}
 		}
 		if slices.Contains(left, name) {
-			return len(came) == 0 && st.renamed != nil, section == name
+			return section == name
 		}
 	}
-	return false, false
+	return false
 }
 
 // RenameReportSections moves report-level text to the new names of renamed
 // sections (old → new) in every engagement, archived ones included, so the
 // Report tab and exports keep showing it. Text under a new name is never
-// overwritten: freeReportNames has made room. One commit per section moved. An
-// engagement where it fails does not stop the others: the error has a PlaceError
-// for each.
+// overwritten: reportNamesFree has looked before the save, and a section with a
+// text of its own stops here. One commit per section moved. An engagement where it
+// fails does not stop the others: the error has a PlaceError for each.
 func (s *Store) RenameReportSections(renames map[string]string, a gitrepo.Author) error {
 	olds := renamedOlds(renames)
 	ids, err := s.EngagementIDs()
@@ -384,8 +328,8 @@ func (s *Store) renameReportSection(eng, o, n string, a gitrepo.Author) error {
 		return err
 	}
 	next := text
-	if SectionText(string(old)) != "" {
-		if SectionText(string(text)) != "" {
+	if strings.TrimSpace(string(old)) != "" {
+		if strings.TrimSpace(string(text)) != "" {
 			return stillHasText(n)
 		}
 		next = old

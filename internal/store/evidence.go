@@ -445,6 +445,8 @@ var ErrOldCopy = errors.New("the evidence is not purged: a copy of it is left in
 // The bytes that a move left in the engagements these findings were in before
 // go first (purgeBefore, purgeLost), each under that engagement's lock: when
 // one of them fails, the file is still here, and so is its Purge (ErrOldCopy).
+// A move leaves only what it could not remove (dropCarried); those of YARS 1.3
+// left them all.
 func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(s.In(u, engID), "director") {
 		return errPurge

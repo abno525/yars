@@ -379,25 +379,38 @@ func TestStructureRenameKeptThroughMove(t *testing.T) {
 	}
 }
 
-// A report section removed beside one added keeps its text where it was.
-func TestStructureReportRemoveAndAddKeepsText(t *testing.T) {
+// A report section that has text in an engagement is not removed, also beside one
+// that is added: the page says which engagement, and keeps the rows. Emptied, it
+// goes.
+func TestStructureReportRemoveInUseRefused(t *testing.T) {
 	e := setup(t)
 	st := e.srv.Store
 	if err := st.UpdateReportSection("acme", "Scope", "The web portal.", "", e.authorOf(wAlice)); err != nil {
 		t.Fatal(err)
 	}
+	for what, edit := range map[string]func(url.Values){
+		"removed":               func(v url.Values) { dropRow(v, "report", "Scope") },
+		"removed, one is added": func(v url.Values) { swapRow(v, "report", "Scope", "Tools", "") },
+	} {
+		v := e.structForm()
+		edit(v)
+		code, b := e.structPost(t, v, "save")
+		if got := between(b, `<span class="pstate error" title="`, "</span>"); code != http.StatusBadRequest || !strings.Contains(got, "report section &#34;Scope&#34; is still used by: engagement acme. Change those engagements first, then remove the name.") {
+			t.Errorf("%s: %d %s", what, code, got)
+		}
+		if got := drawnStruct(t, b)["report"]; !slices.Equal(got, v["report"]) {
+			t.Errorf("%s: the page has the rows %q", what, got)
+		}
+	}
+	if b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String(); !strings.Contains(b, "The web portal.") {
+		t.Errorf("the Report tab:\n%s", between(b, `<div class="finding-main">`, "<aside"))
+	}
+	if err := st.UpdateReportSection("acme", "Scope", "", "", e.authorOf(wAlice)); err != nil {
+		t.Fatal(err)
+	}
 	v := e.structForm()
-	swapRow(v, "report", "Scope", "Appendix", "")
-	v.Set("op", "save")
-	if rec := e.do(t, "dora", "POST", "/admin/structure", v, nil); rec.Code != http.StatusSeeOther {
-		t.Fatalf("save %d:\n%s", rec.Code, rec.Body.String())
-	}
-	if got, _ := st.ReportSection("acme", "Appendix"); got != "" {
-		t.Fatalf("Appendix took the text: %q", got)
-	}
-	if got, _ := st.ReportSection("acme", "Scope"); !strings.Contains(got, "The web portal.") {
-		t.Fatalf("Scope lost its text: %q", got)
-	}
+	dropRow(v, "report", "Scope")
+	e.structSave(t, v)
 }
 
 // retype types name into the row of field that is called old.
@@ -500,13 +513,14 @@ func TestStructureNameOfAnotherRowByButtons(t *testing.T) {
 	e.structSave(t, v)
 }
 
-// Over two saves the renamed row keeps its text: what the removed one left in
-// the engagements is not printed under its name again.
+// Over two saves the renamed row keeps its text under the name of the removed
+// one, which was emptied first.
 func TestStructureReportNameUsedAgain(t *testing.T) {
 	e := setup(t)
 	st := e.srv.Store
 	if err := errors.Join(st.UpdateReportSection("acme", "Scope", "The web portal.", "", wAlice),
-		st.UpdateReportSection("acme", "Methodology", "Two weeks, grey box.", "", wAlice)); err != nil {
+		st.UpdateReportSection("acme", "Methodology", "Two weeks, grey box.", "", wAlice),
+		st.UpdateReportSection("acme", "Methodology", "", "", wAlice)); err != nil {
 		t.Fatal(err)
 	}
 	v := e.structForm()
@@ -521,9 +535,8 @@ func TestStructureReportNameUsedAgain(t *testing.T) {
 	}
 }
 
-// A row that is taken out in the save that renames another leaves its text under
-// its name. The other one does not get it either with a name in between, as the
-// page's first refusal can lead to.
+// A row that has text is not taken out in the save that renames another either,
+// also with a name in between, as the page's first refusal can lead to.
 func TestStructureReportNameTakenOffBesideARename(t *testing.T) {
 	e := setup(t)
 	if err := e.srv.Store.UpdateReportSection("acme", "Methodology", "Two weeks, grey box.", "", wAlice); err != nil {
@@ -538,14 +551,11 @@ func TestStructureReportNameTakenOffBesideARename(t *testing.T) {
 	}
 	v = drawnStruct(t, b)
 	retype(v, "report", "Methodology", "Reach")
-	e.structSave(t, v)
-	v = e.structForm()
-	retype(v, "report", "Reach", "Methodology")
 	code, b = e.structPost(t, v, "save")
-	if got := between(b, `<span class="pstate error" title="`, "</span>"); code != http.StatusBadRequest || !strings.Contains(got, "engagements/acme: report sections: invalid value: Methodology still has text; add it as a row first") {
+	if got := between(b, `<span class="pstate error" title="`, "</span>"); code != http.StatusBadRequest || !strings.Contains(got, "report section &#34;Methodology&#34; is still used by: engagement acme.") {
 		t.Errorf("with a name in between: %d %s", code, got)
 	}
-	if b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String(); strings.Contains(b, "grey box") {
+	if b := e.do(t, "alice", "GET", "/e/acme/report", nil, nil).Body.String(); !strings.Contains(b, "grey box") {
 		t.Errorf("the Report tab:\n%s", between(b, `<div class="finding-main">`, "<aside"))
 	}
 }
@@ -613,12 +623,27 @@ func TestStructureReportRenameStops(t *testing.T) {
 	if e.engHead(t) != head {
 		t.Error("the refused save made a commit")
 	}
-	// as the message says: seen on the Report tab, then taken off, the name is free
+	// as the message says: seen on the Report tab, emptied there and taken off, the
+	// name is free
 	v := e.structForm()
 	v.Set("new_report", "Scope")
 	e.structSave(t, v)
 	if b := e.do(t, "dora", "GET", "/e/secret-client/report", nil, nil).Body.String(); !strings.Contains(b, "The text of Scope.") {
 		t.Errorf("the Report tab:\n%s", between(b, `<div class="finding-main">`, "<aside"))
+	}
+	for user, where := range map[string]string{"ann": "1 in other engagements", "dora": "engagement secret-client"} {
+		v := e.structForm()
+		dropRow(v, "report", "Scope")
+		v.Set("op", "save")
+		rec := e.do(t, user, "POST", "/admin/structure", v, nil)
+		b := rec.Body.String()
+		got := between(b, `<span class="pstate error" title="`, "</span>")
+		if rec.Code != http.StatusBadRequest || !strings.Contains(got, "report section &#34;Scope&#34; is still used by: "+where+". Change those engagements first, then remove the name.") || user == "ann" && strings.Contains(b, "secret-client") {
+			t.Errorf("%s takes Scope off: %d %s", user, rec.Code, got)
+		}
+	}
+	if err := st.UpdateReportSection("secret-client", "Scope", "", "", wDora); err != nil {
+		t.Fatal(err)
 	}
 	v = e.structForm()
 	dropRow(v, "report", "Scope")
@@ -626,9 +651,6 @@ func TestStructureReportRenameStops(t *testing.T) {
 	v = e.structForm()
 	retype(v, "report", "Executive summary", "Scope")
 	e.structSave(t, v)
-	if got, err := st.ReportSection("secret-client", "Scope"); err != nil || got != "" {
-		t.Errorf("Scope reads %q, %v", got, err)
-	}
 }
 
 // A posted CVSS version that this server does not have is not saved, and the

@@ -165,11 +165,12 @@ func TestDeleteEvidence(t *testing.T) {
 // A finding that was moved here is the only way to the bytes its old
 // engagement holds: its last pointer stays, whoever else here has the file.
 func TestDeleteEvidenceMoved(t *testing.T) {
-	s, _, fd := newFinding(t)
+	s, dir, fd := newFinding(t)
 	beside(t, s)
-	data, _ := withEvidence(t, s, fd, "cap.pcap")
+	data, p := withEvidence(t, s, fd, "cap.pcap")
 	addFile(t, s, fd, "again.pcap", data, uAlice)
 	ref := moveTo(t, s, eng, fd, "beta")
+	leftIn(t, dir, p, data, eng)
 	joins(t, s, "beta", "alice")
 	other, err := s.CreateFinding("beta", "XSS", alice)
 	if err != nil {

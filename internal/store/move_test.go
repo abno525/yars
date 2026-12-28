@@ -20,6 +20,7 @@ import (
 	"github.com/abno525/yars/internal/chat"
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/workflow"
 )
 
@@ -323,6 +324,148 @@ func TestMoveNamesNoOther(t *testing.T) {
 		if len(said[e]) < 100 || strings.Contains(said[e], other) {
 			t.Errorf("%s says:\n%s", e, said[e])
 		}
+	}
+}
+
+// The finding takes its evidence along: the old engagement keeps no copy of it.
+// Moved back, it has it again.
+func TestMoveTakesEvidence(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	_, p := withEvidence(t, s, fd, "cap.pcap")
+	ref := moveTo(t, s, eng, fd, "beta")
+	if l := evidenceFiles(t, dir, eng); len(l) != 0 || !EvidenceHeld(dir, "beta", p) {
+		t.Errorf("left behind %v, held there %v", l, EvidenceHeld(dir, "beta", p))
+	}
+	ref = moveTo(t, s, "beta", ref.Dir, eng)
+	if l := evidenceFiles(t, dir, "beta"); len(l) != 0 || attachment(t, s, ref.Dir, "cap.pcap").Purged {
+		t.Errorf("after the way back: left behind %v, purged %v", l, attachment(t, s, ref.Dir, "cap.pcap").Purged)
+	}
+}
+
+// While the move waits for its end the old copy of the finding has its evidence.
+// Bytes that the new engagement lost meanwhile are not removed from the old one:
+// they are the last ones.
+func TestMoveKeepsTheLastEvidence(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	_, p := withEvidence(t, s, fd, "cap.pcap")
+	remove := waiting(t, s, dir, fd, false)
+	if attachment(t, s, fd, "cap.pcap").Purged {
+		t.Error("the old copy has no evidence before the move has ended")
+	}
+	if err := os.Remove(filepath.Join(dir, ".yars", "evidence", "beta", p.SHA256)); err != nil {
+		t.Fatal(err)
+	}
+	remove()
+	moveTo(t, s, eng, fd, "beta")
+	if !EvidenceHeld(dir, eng, p) {
+		t.Error("the last bytes are gone")
+	}
+}
+
+// A pointer of another finding that cannot be read may be to the same bytes: they
+// stay in the old engagement, and the log says so without the file's name. The
+// finding's own pointer that cannot be read stops the move before it begins.
+func TestMoveEvidencePointerUnreadable(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	data, p := withEvidence(t, s, fd, "cap.pcap")
+	other, err := s.CreateFinding(eng, "XSS", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addFile(t, s, other.Dir, "zqname7f3kq.pcap", data, uAlice)
+	shut := func(fd, name string, mode os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(filepath.Join(folderIn(dir, eng, fd), "attachments", name), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	shut(fd, "cap.pcap", 0)
+	if _, err := s.MoveFinding(eng, fd, "beta", false, uDora); err == nil {
+		t.Error("it moves without its evidence")
+	}
+	shut(fd, "cap.pcap", 0o600)
+	if !EvidenceHeld(dir, eng, p) || EvidenceHeld(dir, "beta", p) || len(openMoves(t, s)) != 0 {
+		t.Errorf("after the refusal: held here %v, there %v, rows %+v", EvidenceHeld(dir, eng, p), EvidenceHeld(dir, "beta", p), openMoves(t, s))
+	}
+
+	lg, out := logs.NewRecorder()
+	s.Logger = lg
+	shut(other.Dir, "zqname7f3kq.pcap", 0)
+	moveTo(t, s, eng, fd, "beta")
+	shut(other.Dir, "zqname7f3kq.pcap", 0o600)
+	if attachment(t, s, other.Dir, "zqname7f3kq.pcap").Purged {
+		t.Error("the other finding lost its evidence")
+	}
+	if n := len(out.With("move: the evidence of a moved finding is left in its old engagement")); n != 1 || strings.Contains(out.Text(), "zqname7f3kq") || strings.Contains(out.Text(), p.SHA256) {
+		t.Errorf("log:\n%s", out.Text())
+	}
+}
+
+// A finding that a hand gave another number in the new engagement, while the move
+// waited for its end, has its evidence there all the same: the old engagement
+// keeps none, which a purge would not find.
+func TestMoveEvidenceRenumberedThere(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	_, p := withEvidence(t, s, fd, "cap.pcap")
+	remove := waiting(t, s, dir, fd, false)
+	const now = "F-009-sql-injection"
+	git(t, repoOf(dir, "beta"), "mv", "findings/"+fd, "findings/"+now)
+	file := filepath.Join(folderIn(dir, "beta", now), "finding.md")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, bytes.Replace(raw, []byte("id: F-001"), []byte("id: F-009"), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	commitIn(t, s, dir, "beta", "renumber")
+	remove()
+	if _, err := s.MoveFinding(eng, fd, "beta", false, uDora); !denied(err) || len(openMoves(t, s)) != 0 {
+		t.Fatalf("%v, rows %+v", err, openMoves(t, s))
+	}
+	if l := evidenceFiles(t, dir, eng); len(l) != 0 || !EvidenceHeld(dir, "beta", p) {
+		t.Errorf("left behind %v, held there %v", l, EvidenceHeld(dir, "beta", p))
+	}
+}
+
+// Evidence that the system does not remove from the old engagement does not stop
+// the move. The log says so, without the file's name and hash, and a purge
+// reaches it.
+func TestMoveEvidenceNotRemoved(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	data, p := withEvidence(t, s, fd, "zqname7f3kq.pcap")
+	old := filepath.Join(dir, ".yars", "evidence", eng, p.SHA256)
+	s.moveStep = func(step string) {
+		if step == "source" { // a folder in the bytes' place stands for what the system does not remove
+			if err := errors.Join(os.Remove(old), os.MkdirAll(filepath.Join(old, "x"), 0o700)); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	lg, out := logs.NewRecorder()
+	s.Logger = lg
+	ref := moveTo(t, s, eng, fd, "beta")
+	if recs := out.With("move: the evidence of a moved finding is left in its old engagement"); len(recs) != 1 || recs[0].Str("eng") != eng || recs[0].Str("finding") != "F-001" ||
+		strings.Contains(out.Text(), "zqname7f3kq") || strings.Contains(out.Text(), p.SHA256) {
+		t.Errorf("log:\n%s", out.Text())
+	}
+	if l := openMoves(t, s); len(l) != 0 {
+		t.Errorf("rows %+v", l)
+	}
+	if err := errors.Join(os.RemoveAll(old), os.WriteFile(old, data, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PurgeEvidence("beta", ref.Dir, "zqname7f3kq.pcap", uDora); err != nil || EvidenceHeld(dir, eng, p) {
+		t.Errorf("the purge leaves it: %v", err)
 	}
 }
 

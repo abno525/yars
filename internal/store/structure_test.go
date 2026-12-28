@@ -102,6 +102,93 @@ func reportList(renames map[string]string, names ...string) func(*StructureChang
 	return func(ch *StructureChange) { ch.Now.ReportSections, ch.Renames.Reports = names, renames }
 }
 
+// A report section that has text in an engagement, an archived one too, is not
+// taken off the list: the text would be on no page and in no report. An empty one
+// is, and so is one whose file another row of the list has.
+func TestReportSectionInUse(t *testing.T) {
+	s, dir := withEngagement(t)
+	if err := errors.Join(s.CreateEngagement(Engagement{ID: "beta", Name: "Beta"}, alice),
+		s.UpdateReportSection(eng, "Scope", "The web portal.", "", alice),
+		s.UpdateReportSection("beta", "Scope", "The mobile app.", "", alice),
+		s.UpdateReportSection("beta", "Methodology", "OWASP.", "", alice), s.UpdateReportSection("beta", "Methodology", " \n\n ", "", alice),
+		s.Archive("beta", uDora)); err != nil {
+		t.Fatal(err)
+	}
+	main := mainLast(t, dir, "%H")
+	for what, edit := range map[string]func(*StructureChange){
+		"taken off":                    reportList(nil, "Executive summary", "Methodology"),
+		"with another in its place":    reportList(nil, "Executive summary", "Methodology", "Reach"),
+		"while another one is renamed": reportList(map[string]string{"Methodology": "Approach"}, "Executive summary", "Approach"),
+	} {
+		var used *NameInUse
+		if err := saveStruct(t, s, dir, edit); !errors.As(err, &used) || err.Error() != `report section "Scope" is still used by: engagement `+eng+`, engagement beta. Change those engagements first, then remove the name.` {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if mainLast(t, dir, "%H") != main {
+		t.Error("a refused save made a commit")
+	}
+	// Methodology has a file in beta, and blanks in it: the Report tab shows none
+	if err := saveStruct(t, s, dir, reportList(nil, "Executive summary", "SCOPE")); err != nil {
+		t.Fatal(err)
+	}
+	reads(t, s, eng, "SCOPE", "The web portal.\n")
+	if err := errors.Join(s.UpdateReportSection(eng, "SCOPE", "", "", alice), s.Unarchive("beta", uDora), s.UpdateReportSection("beta", "SCOPE", "", "", alice),
+		saveStruct(t, s, dir, reportList(nil, "Executive summary"))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A save can wait for the main repository, behind a backup for example. What is
+// written meanwhile under a name it takes off is in use too.
+func TestNameInUseWhenTheMainLockIsFree(t *testing.T) {
+	s, dir, fd := newFinding(t)
+	for what, c := range map[string]struct {
+		write func() error
+		edit  func(*StructureChange)
+	}{
+		"a report section": {func() error { return s.UpdateReportSection(eng, "Scope", "The web portal.", "", alice) },
+			reportList(nil, "Executive summary")},
+		"a section": {func() error { return s.UpdateSection(eng, fd, "Impact", "Data loss.", "", alice) },
+			func(ch *StructureChange) { ch.Now.Sections = []string{"Description"} }},
+	} {
+		main := mainLast(t, dir, "%H")
+		unlock := s.LockMain()
+		done := make(chan error, 1)
+		go func() { done <- saveStruct(t, s, dir, c.edit) }()
+		untilWait(t, s, unlock, 1)
+		werr := c.write()
+		unlock()
+		var used *NameInUse
+		if err := <-done; !errors.As(err, &used) || werr != nil || mainLast(t, dir, "%H") != main {
+			t.Errorf("%s: %v (%v)", what, err, werr)
+		}
+	}
+}
+
+// A page that is out of date is refused as that, and not for a name it never
+// showed.
+func TestSaveStructureOutOfDate(t *testing.T) {
+	s, dir := withEngagement(t)
+	names := slices.Clone(s.Config().ReportSections)
+	if err := errors.Join(saveStruct(t, s, dir, reportList(nil, append(slices.Clone(names), "Tools")...)),
+		s.UpdateReportSection(eng, "Tools", "Burp.", "", alice)); err != nil {
+		t.Fatal(err)
+	}
+	for what, renames := range map[string]map[string]string{"taken off": nil, "renamed to": {"Scope": "Reach"}} {
+		err := saveStruct(t, s, dir, func(ch *StructureChange) {
+			reportList(renames, names...)(ch)
+			if renames != nil {
+				ch.Now.ReportSections = []string{"Executive summary", "Reach", "Methodology", "Limitations"}
+			}
+			ch.Base = BodyHash("")
+		})
+		if !errors.Is(err, ErrConflict) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+}
+
 // Two report sections whose names have one file name are one name here too: a
 // row cannot take the file of another in the save that renames or removes that
 // one. A row's own name in another spelling is a rename like any other.
@@ -128,24 +215,23 @@ func TestSaveStructureReportFileOfAnotherRow(t *testing.T) {
 	}
 }
 
-// A report section renamed to a name that an earlier one had keeps its own text
-// in every engagement, also where it has none: what the earlier one left there
-// is on no page, and only git keeps it.
+// A report section renamed to a name that an emptied one had keeps its own text
+// in every engagement, also where it has none.
 func TestReportRenameToANameUsedBefore(t *testing.T) {
 	s, dir := withEngagement(t)
-	for id, texts := range map[string]map[string]string{
-		eng:       {"Scope": "The old scope.", "Methodology": "What we agreed to test."},
-		"blank":   {"Scope": "", "Methodology": "What we agreed to test."},
-		"unwrit":  {"Scope": "The old scope."},
-		"nothing": {},
-	} {
+	for id, names := range map[string][]string{eng: {"Scope", "Methodology"}, "unwrit": {"Scope"}, "nothing": nil} {
 		if id != eng {
 			if err := s.CreateEngagement(Engagement{ID: id, Name: id}, alice); err != nil {
 				t.Fatal(err)
 			}
 		}
-		for name, text := range texts {
-			if err := errors.Join(s.UpdateReportSection(id, name, "First.", "", alice), s.UpdateReportSection(id, name, text, "", alice)); err != nil {
+		for _, name := range names {
+			if err := s.UpdateReportSection(id, name, "What we agreed to test.", "", alice); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if names != nil {
+			if err := s.UpdateReportSection(id, "Scope", "", "", alice); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -155,12 +241,10 @@ func TestReportRenameToANameUsedBefore(t *testing.T) {
 		saveStruct(t, s, dir, reportList(map[string]string{"Methodology": "Scope"}, "Executive summary", "Scope"))); err != nil {
 		t.Fatal(err)
 	}
-	const deleted, renamed = "ann|report: delete the earlier Scope", "ann|report: rename Methodology to Scope"
-	for id, want := range map[string]struct{ text, commit, old string }{ // old: the commit that has the old scope
-		eng:       {"What we agreed to test.\n", renamed, "HEAD~2"},
-		"blank":   {"What we agreed to test.\n", renamed, ""},
-		"unwrit":  {"", deleted, "HEAD~1"},
-		"nothing": {"", "alice|engagement nothing: create", ""},
+	for id, want := range map[string]struct{ text, commit string }{
+		eng:       {"What we agreed to test.\n", "ann|report: rename Methodology to Scope"},
+		"unwrit":  {"\n", "alice|report: edit Scope"},
+		"nothing": {"", "alice|engagement nothing: create"},
 	} {
 		ed := repoOf(dir, id)
 		reads(t, s, id, "Scope", want.text)
@@ -169,82 +253,12 @@ func TestReportRenameToANameUsedBefore(t *testing.T) {
 		if got := logOf(t, ed, "%an|%s"); got != want.commit {
 			t.Errorf("%s: commit %q", id, got)
 		}
-		if want.old != "" {
-			if got := git(t, ed, "show", want.old+":report/scope.md"); got != "The old scope." {
-				t.Errorf("%s: git has %q", id, got)
-			}
-		}
 	}
 }
 
-// What an earlier section left is deleted under the lock of its engagement, by the
-// account as it is then: one that is no admin any more deletes nothing.
-func TestReportRenameWhenTheLockIsFree(t *testing.T) {
-	s, dir := withEngagement(t)
-	root := config.User{Username: "root", Role: "pentester", IsAdmin: true}
-	accounts(t, s, []config.User{uAdmin, root}) // uAdmin is who saveStruct saves as
-	if err := errors.Join(s.UpdateReportSection(eng, "Scope", "The old scope.", "", alice),
-		saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology"))); err != nil {
-		t.Fatal(err)
-	}
-	main, head := mainLast(t, dir, "%H"), logOf(t, repoOf(dir, eng), "%H")
-	for _, c := range []change{
-		{"disabled", func(s *Store) error { return s.SetAccountDisabled("ann", true, root) }},
-		{"no admin any more", func(s *Store) error {
-			return errors.Join(s.SetAccountDisabled("ann", false, root), s.db.SetAdmin("ann", false))
-		}},
-	} {
-		unlock := s.LockEngagement(eng)
-		done := make(chan error, 1)
-		go func() {
-			done <- saveStruct(t, s, dir, reportList(map[string]string{"Methodology": "Scope"}, "Executive summary", "Scope"))
-		}()
-		untilWaiting(t, s, unlock, done)
-		cerr := c.do(s)
-		unlock()
-		if err := <-done; !denied(err) || cerr != nil {
-			t.Errorf("%s: %v (%v)", c.what, err, cerr)
-		}
-		if mainLast(t, dir, "%H") != main || logOf(t, repoOf(dir, eng), "%H") != head {
-			t.Errorf("%s: it was committed", c.what)
-		}
-	}
-}
-
-// While a rename waits for the lock of one engagement, somebody can add its new
-// name as a row and write under it in another one. That text is live: the rename
-// is refused and deletes nothing.
-func TestReportRenameToANameThatIsARowByThen(t *testing.T) {
-	s, dir := withEngagement(t)
-	const later = "zeta" // the lock of eng is waited for first
-	if err := errors.Join(s.CreateEngagement(Engagement{ID: later, Name: later}, alice),
-		s.UpdateReportSection(eng, "Scope", "The old scope.", "", alice),
-		s.UpdateReportSection(later, "Scope", "The old scope.", "", alice),
-		saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology"))); err != nil {
-		t.Fatal(err)
-	}
-	head := logOf(t, repoOf(dir, eng), "%H")
-	unlock := s.LockEngagement(eng)
-	done := make(chan error, 1)
-	go func() {
-		done <- saveStruct(t, s, dir, reportList(map[string]string{"Methodology": "Scope"}, "Executive summary", "Scope"))
-	}()
-	untilWaiting(t, s, unlock, done)
-	err := errors.Join(saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology", "Scope")),
-		s.UpdateReportSection(later, "Scope", "The new scope.", "", alice))
-	unlock()
-	if rerr := <-done; !errors.Is(rerr, ErrConflict) || err != nil {
-		t.Errorf("the rename: %v (%v)", rerr, err)
-	}
-	reads(t, s, later, "Scope", "The new scope.\n")
-	if logOf(t, repoOf(dir, eng), "%H") != head {
-		t.Error("the rename made a commit")
-	}
-}
-
-// An earlier section's text makes room only when git keeps it: one that is in no
-// commit refuses the rename and stays.
-func TestReportRenameToANameWithTextInNoCommit(t *testing.T) {
+// A text that somebody put under a name of no row, on the server, refuses the
+// rename of a section to that name and stays.
+func TestReportRenameToANameWithTextByHand(t *testing.T) {
 	s, dir := withEngagement(t)
 	if err := saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology")); err != nil {
 		t.Fatal(err)
@@ -303,59 +317,41 @@ func refusedAt(t *testing.T, s *Store, dir, id, name string, edit func(*Structur
 }
 
 // A rename to a name used before that stops at an engagement leaves the section
-// its own text there, whether it stops before the older text is gone or after:
-// renamed back, and forth again, the section reads the same.
+// its own text there: renamed back, and forth again, the section reads the same.
 func TestReportRenameToANameUsedBeforeStops(t *testing.T) {
-	for what, c := range map[string]struct {
-		stop  func(t *testing.T, dir string) (undo func())
-		saved bool // the structure, all the same
-	}{
-		"no commit at all": {func(t *testing.T, dir string) func() { return lockIndex(t, repoOf(dir, eng)) }, false},
-		"the older text gone": {func(t *testing.T, dir string) func() {
-			return hookIn(t, dir, eng, "pre-commit", "test ! -f report/scope.md")
-		}, true},
-	} {
-		t.Run(what, func(t *testing.T) {
-			s, dir := withEngagement(t)
-			const text = "What we agreed to test.\n"
-			if err := errors.Join(s.UpdateReportSection(eng, "Scope", "The old scope.", "", alice), s.UpdateReportSection(eng, "Methodology", text, "", alice),
-				saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology"))); err != nil {
-				t.Fatal(err)
-			}
-			rename := func(o, n string) error {
-				return saveStruct(t, s, dir, reportList(map[string]string{o: n}, "Executive summary", n))
-			}
-			undo := c.stop(t, dir)
-			err := rename("Methodology", "Scope")
-			var at *PlaceError
-			var stopped *RenameStopped
-			if !errors.As(err, &at) || at.Eng != eng || errors.As(err, &stopped) != c.saved || slices.Contains(s.Config().ReportSections, "Scope") != c.saved {
-				t.Fatalf("%v; the report sections are %q", err, s.Config().ReportSections)
-			}
-			reads(t, s, eng, "Methodology", text)
-			undo()
-			if c.saved {
-				if err := rename("Scope", "Methodology"); err != nil {
-					t.Fatal(err)
-				}
-				reads(t, s, eng, "Methodology", text)
-			}
-			for _, r := range [][2]string{{"Methodology", "Scope"}, {"Scope", "Methodology"}, {"Methodology", "Scope"}} {
-				if err := rename(r[0], r[1]); err != nil {
-					t.Fatal(err)
-				}
-				reads(t, s, eng, r[1], text)
-				reads(t, s, eng, r[0], "")
-			}
-			wantClean(t, repoOf(dir, eng))
-		})
+	s, dir := withEngagement(t)
+	const text = "What we agreed to test.\n"
+	if err := errors.Join(s.UpdateReportSection(eng, "Scope", "The old scope.", "", alice), s.UpdateReportSection(eng, "Scope", "", "", alice),
+		s.UpdateReportSection(eng, "Methodology", text, "", alice),
+		saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology"))); err != nil {
+		t.Fatal(err)
 	}
+	rename := func(o, n string) error {
+		return saveStruct(t, s, dir, reportList(map[string]string{o: n}, "Executive summary", n))
+	}
+	undo := lockIndex(t, repoOf(dir, eng))
+	err := rename("Methodology", "Scope")
+	var at *PlaceError
+	var stopped *RenameStopped
+	if !errors.As(err, &at) || at.Eng != eng || !errors.As(err, &stopped) || !slices.Contains(s.Config().ReportSections, "Scope") {
+		t.Fatalf("%v; the report sections are %q", err, s.Config().ReportSections)
+	}
+	reads(t, s, eng, "Methodology", text)
+	undo()
+	for _, r := range [][2]string{{"Scope", "Methodology"}, {"Methodology", "Scope"}, {"Scope", "Methodology"}} {
+		if err := rename(r[0], r[1]); err != nil {
+			t.Fatal(err)
+		}
+		reads(t, s, eng, r[1], text)
+		reads(t, s, eng, r[0], "")
+	}
+	wantClean(t, repoOf(dir, eng))
 }
 
 // Where a rename stopped, the section's text is still under its old name. The
 // section gets it back with that name, also after another rename. Another
-// section cannot take the name before somebody has seen the text: added as a
-// row the page shows it, and taken off again it is an older text like any other.
+// section cannot take the name before somebody has seen the text and emptied it:
+// added as a row the page shows it, and the row stays while it has the text.
 func TestReportRenameKeepsWhatAStopLeft(t *testing.T) {
 	s, dir := withEngagement(t)
 	if err := errors.Join(s.CreateEngagement(Engagement{ID: "beta", Name: "Beta"}, alice),
@@ -393,6 +389,13 @@ func TestReportRenameKeepsWhatAStopLeft(t *testing.T) {
 	refusedAt(t, s, dir, "beta", "Scope", other)
 	save(nil, "Reach", "Methodology", "Scope")
 	reads(t, s, "beta", "Scope", "The mobile app.\n")
+	var used *NameInUse
+	if err := saveStruct(t, s, dir, reportList(nil, "Reach", "Methodology")); !errors.As(err, &used) || !slices.Equal(used.Use.Findings, []string{"engagement beta"}) {
+		t.Errorf("taken off with its text: %v", err)
+	}
+	if err := s.UpdateReportSection("beta", "Scope", "", "", alice); err != nil {
+		t.Fatal(err)
+	}
 	save(nil, "Reach", "Methodology")
 	save(map[string]string{"Methodology": "Scope"}, "Reach", "Scope")
 	reads(t, s, eng, "Scope", "OWASP.\n")
@@ -433,14 +436,17 @@ func TestReportRenameBackTextUnderBoth(t *testing.T) {
 		t.Errorf("the report has %q", st)
 	}
 
-	// 1.3 saved a rename to a name that had an older text, and printed that
-	if err := errors.Join(s.UpdateReportSection(eng, "Methodology", "OWASP.", "", alice),
-		saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology"))); err != nil {
+	// 1.3 took off a section with its text, saved a rename to its name, and printed
+	// that text. The section's own is there again with its earlier name as a row
+	if err := s.UpdateReportSection(eng, "Methodology", "OWASP.", "", alice); err != nil {
 		t.Fatal(err)
 	}
+	byHand(t, s, dir, true, "Executive summary, Methodology")
 	byHand(t, s, dir, true, "Executive summary, Scope")
 	refusedAt(t, s, dir, eng, "Methodology", list("Scope", "Methodology"))
-	if err := saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology")); err != nil {
+	if err := errors.Join(saveStruct(t, s, dir, reportList(nil, "Executive summary", "Scope", "Methodology")),
+		s.UpdateReportSection(eng, "Scope", "", "", alice),
+		saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology"))); err != nil {
 		t.Fatal(err)
 	}
 	reads(t, s, eng, "Methodology", "OWASP.\n")
@@ -505,7 +511,7 @@ func TestReportRenameByHandTakenBack(t *testing.T) {
 
 // The lists alone do not tell a name that was taken off from one whose row took
 // the name of another: 1.3 saved Methodology removed and Scope renamed to it as
-// a list without Scope. So no text is deleted after such a change. The name
+// a list without Scope. So no section gets a text after such a change. The name
 // added as a row has its text again.
 func TestReportRenameAfterANameLeftByHand(t *testing.T) {
 	s, dir := withEngagement(t)
@@ -516,11 +522,10 @@ func TestReportRenameAfterANameLeftByHand(t *testing.T) {
 	byHand(t, s, dir, true, "Executive summary, Methodology, Limitations")
 	refusedAt(t, s, dir, eng, "Scope", reportList(map[string]string{"Methodology": "Scope"}, "Executive summary", "Scope", "Limitations"))
 	refusedAt(t, s, dir, eng, "Scope", reportList(map[string]string{"Limitations": "Scope"}, "Executive summary", "Methodology", "Scope"))
-	reads(t, s, eng, "Methodology", "OWASP.\n")
-	if err := errors.Join(saveStruct(t, s, dir, reportList(nil, "Executive summary", "Scope", "Methodology", "Limitations")),
-		saveStruct(t, s, dir, reportList(nil, "Executive summary", "Scope", "Limitations"))); err != nil {
+	if err := saveStruct(t, s, dir, reportList(nil, "Executive summary", "Scope", "Methodology", "Limitations")); err != nil {
 		t.Fatal(err)
 	}
+	reads(t, s, eng, "Methodology", "OWASP.\n")
 	reads(t, s, eng, "Scope", "The web portal.\n")
 }
 
@@ -551,11 +556,21 @@ func TestReportRenameAfterASaveOfSeveralNames(t *testing.T) {
 			if err := saveStruct(t, s, dir, reportList(nil, "Scope", "Methodology")); err != nil {
 				t.Fatal(err)
 			}
-			for name, text := range c.texts {
-				if err := s.UpdateReportSection(eng, name, text, "", alice); err != nil {
-					t.Fatal(err)
+			// a section with a text does not leave the list: one that does gets it
+			// after, as by hand
+			write := func(after bool) {
+				t.Helper()
+				for name, text := range c.texts {
+					_, renamed := c.renames[name]
+					if left := !renamed && !slices.Contains(c.names, name); left != after {
+						continue
+					}
+					if err := s.UpdateReportSection(eng, name, text, "", alice); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
+			write(false)
 			undo := func() {}
 			if c.stops {
 				undo = lockIndex(t, repoOf(dir, eng))
@@ -565,6 +580,7 @@ func TestReportRenameAfterASaveOfSeveralNames(t *testing.T) {
 				t.Fatal(err)
 			}
 			undo()
+			write(true)
 
 			names := slices.Clone(c.names)
 			names[slices.Index(names, "Reach")] = "Methodology"
