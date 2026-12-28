@@ -3,6 +3,7 @@
 package gitrepo
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,12 +65,16 @@ func until(t *testing.T, what string, ok func() bool) {
 }
 
 // A commit that is ended at the time limit, or by the system, leaves no lock:
-// the next one goes through.
+// the next one goes through. At the time limit git is asked to end, and removes
+// its locks itself.
 func TestEndedCommitLeavesNoLock(t *testing.T) {
-	for _, c := range []struct{ name, hook, script, want string }{
-		{"at the time limit", "pre-commit", "sleep 4\n", "timed out after 1s"},
-		{"by the system", "pre-commit", "kill -9 $PPID\n", "signal: killed"},
-		{"by the system, with the branch locked", "reference-transaction", "test $1 != prepared || kill -9 $PPID\n", "signal: killed"},
+	for _, c := range []struct {
+		name, hook, script, want string
+		outright                 bool // killed, not asked
+	}{
+		{"at the time limit", "pre-commit", "sleep 4\n", "timed out after 1s", false},
+		{"by the system", "pre-commit", "kill -9 $PPID\n", "signal: killed", true},
+		{"by the system, with the branch locked", "reference-transaction", "test $1 != prepared || kill -9 $PPID\n", "signal: killed", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := committed(t, map[string]string{c.hook: c.script})
@@ -77,8 +82,12 @@ func TestEndedCommitLeavesNoLock(t *testing.T) {
 			Timeout = time.Second
 			defer func() { Timeout = old }()
 			change(t, r, "two")
-			if err := r.Commit([]string{"a.txt"}, "second", alice); err == nil || !strings.Contains(err.Error(), c.want) {
+			err := r.Commit([]string{"a.txt"}, "second", alice)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("the commit: %v", err)
+			}
+			if got := errors.As(err, new(killedError)); got != c.outright {
+				t.Errorf("killed outright: %v", got)
 			}
 			locks, _ := lockPaths(filepath.Join(r.Dir, ".git"))
 			for _, p := range locks {
