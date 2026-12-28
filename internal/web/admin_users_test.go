@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -153,6 +154,26 @@ func TestAdminUsers(t *testing.T) {
 	}
 	if rec := e.do(t, "dora", "POST", "/admin/users/ghost/role", url.Values{"role": {"reviewer"}}, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown user %d", rec.Code)
+	}
+}
+
+// What Add user refuses is said beside its button. The head of Users is for the
+// buttons of the rows: it stands below the form in a window under 1600 px.
+func TestAddUserRefusalStandsInItsForm(t *testing.T) {
+	e := setup(t)
+	parts := func(rec *httptest.ResponseRecorder) (users, form string) {
+		b := rec.Body.String()
+		return between(b, "<h2>Users</h2>", "</div>"), between(b, `<div class="pfoot flush">`, "</div>")
+	}
+	const none = `<span class="pstate error" title=""></span>`
+	rec := e.do(t, "dora", "POST", "/admin/users", url.Values{"username": {strings.Repeat("a", config.MaxUsername+1)}, "role": {"pentester"}}, nil)
+	users, form := parts(rec)
+	if want := `<span class="pstate error" title="` + longUsername + `">` + longUsername + `</span>`; rec.Code != http.StatusBadRequest || !strings.Contains(form, want) || !strings.Contains(users, none) {
+		t.Errorf("add: %d\nform %s\nusers %s", rec.Code, form, users)
+	}
+	rec = e.do(t, "dora", "POST", "/admin/users/dora/disabled", url.Values{"on": {"1"}}, nil)
+	if users, form = parts(rec); rec.Code != http.StatusBadRequest || strings.Contains(users, none) || !strings.Contains(form, none) {
+		t.Errorf("a row: %d\nform %s\nusers %s", rec.Code, form, users)
 	}
 }
 

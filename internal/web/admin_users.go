@@ -17,11 +17,12 @@ import (
 // usersAdmin is Admin › Users: every account with its role, flags and
 // tokens, the Add user form, and a secret shown once.
 type usersAdmin struct {
-	Rows  []userRow
-	Roles []string
-	Once  *shownOnce
-	Error string
-	Form  url.Values
+	Rows   []userRow
+	Roles  []string
+	Once   *shownOnce
+	Error  string // of a row's button
+	Form   url.Values
+	AddErr string // of Add user
 	// Require two-factor login
 	Factor    []option
 	FactorErr string
@@ -209,24 +210,24 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !store.ValidID(name):
-		v.Error = "Username: letters, digits, dot, dash, underscore"
+		v.AddErr = "Username: letters, digits, dot, dash, underscore"
 	case config.LongName(name):
-		v.Error = longUsername
+		v.AddErr = longUsername
 	case !config.ValidRole(role):
-		v.Error = "Role: " + strings.Join(config.Roles, ", ")
+		v.AddErr = "Role: " + strings.Join(config.Roles, ", ")
 	case emailProblem(email) != "":
-		v.Error = emailProblem(email)
+		v.AddErr = emailProblem(email)
 	case refused:
-		v.Error = notForMCP
+		v.AddErr = notForMCP
 	case newPasswordProblem(pw) != "":
-		v.Error = newPasswordProblem(pw)
+		v.AddErr = newPasswordProblem(pw)
 	}
-	if v.Error == "" {
+	if v.AddErr == "" {
 		if _, ok, _ := s.Store.DB().User(name); ok {
-			v.Error = "User " + name + " exists"
+			v.AddErr = "User " + name + " exists"
 		}
 	}
-	if v.Error != "" {
+	if v.AddErr != "" {
 		s.usersPage(w, r, http.StatusBadRequest, v)
 		return
 	}
@@ -243,7 +244,7 @@ func (s *Server) userAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.Store.AddAccount(u, actor)
 	if errors.Is(err, db.ErrUserExists) || errors.Is(err, db.ErrEmailTaken) {
-		v.Error = err.Error()
+		v.AddErr = err.Error()
 		s.usersPage(w, r, http.StatusBadRequest, v)
 		return
 	}
