@@ -301,6 +301,36 @@ func TestMergeWhoseWriteFailedIsEnded(t *testing.T) {
 	}
 }
 
+// An archive ends such a merge too, of any finding: its file holds the state of
+// all of them, and nothing changes in an archived engagement.
+func TestArchiveEndsAMerge(t *testing.T) {
+	s, dir, fd, src := toMerge(t)
+	if _, err := s.db.Exec("CREATE TRIGGER boom BEFORE INSERT ON chat BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Merge(eng, src, fd, uDora); err == nil || denied(err) {
+		t.Fatalf("merged: %v", err)
+	}
+	if err := s.Archive(eng, uDora); err == nil || denied(err) || s.Archived(eng) {
+		t.Errorf("archived with the database as it is: %v", err)
+	}
+	if _, err := s.db.Exec("DROP TRIGGER boom"); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	s.OnEvent(rec.add)
+	if err := s.Archive(eng, uDora); err != nil {
+		t.Fatal(err)
+	}
+	isMerged(t, s, src, fd)
+	if text := git(t, filepath.Join(dir, "engagements", eng), "show", "HEAD:"+StateFileName); !strings.Contains(text, "duplicate_of: F-001") {
+		t.Errorf("%s does not have it:\n%s", StateFileName, text)
+	}
+	if rec.count(EventStatus) != 1 || rec.count(EventMerged) != 1 || rec.count(EventEngArchived) != 1 {
+		t.Errorf("%d withdrawals, %d merges, %d archives", rec.count(EventStatus), rec.count(EventMerged), rec.count(EventEngArchived))
+	}
+}
+
 // The row of a merge that has no commit goes with the next change, before a
 // later one can look like that merge.
 func TestRowOfAMergeWithoutCommitGoes(t *testing.T) {

@@ -237,11 +237,12 @@ func (s *Store) writeMerged(src, dst FindingRef, oldHash, newHash string, m db.M
 	return gone, nil
 }
 
-// endMerges makes the database write that a merge of the finding fid of eng, or
-// into it, still owes: its commit is made, and the write after it failed. It goes
-// before any other change of the two. The journal row counts only for the text
-// that the commit wrote, and a source that is still in the report could be merged
-// or moved a second time. The row of a merge that has no commit goes.
+// endMerges makes the database write that a merge of the finding fid of eng ("":
+// of any), or into it, still owes: its commit is made, and the write after it
+// failed. It goes before any other change of the two, and before an archive. The
+// journal row counts only for the text that the commit wrote, and a source that is
+// still in the report could be merged or moved a second time. The row of a merge
+// that has no commit goes.
 //
 // The caller holds the engagement's lock and sends the events once it is
 // released. With any, a finding read before may be withdrawn now.
@@ -254,7 +255,10 @@ func (s *Store) endMerges(eng, fid string) (told []Event, err error) {
 		return nil, err
 	}
 	for _, in := range rows {
-		if in.Eng != eng || in.Kind != db.IntentMerge || !usableKind(in) || in.Fid != fid && in.Merge.Source != fid {
+		if in.Eng != eng || in.Kind != db.IntentMerge || !usableKind(in) {
+			continue
+		}
+		if fid != "" && fid != in.Fid && fid != in.Merge.Source {
 			continue
 		}
 		dst, _, derr := s.read(eng, in.Fid, nil)

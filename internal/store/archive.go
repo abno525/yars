@@ -24,7 +24,10 @@ func (s *Store) Archive(eng string, u config.User) error {
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
-	was, err := s.archive(eng, u)
+	was, ended, err := s.archive(eng, u)
+	for _, ev := range ended {
+		s.Emit(ev)
+	}
 	if err != nil {
 		return err
 	}
@@ -35,48 +38,52 @@ func (s *Store) Archive(eng string, u config.User) error {
 }
 
 // archive is Archive under the engagement's lock; was: it was archived
-// before. The row comes first: workflow steps, dismissals and chat take no
-// lock and look at the row only, so one made after the state was read would
+// before. ended are the events of the merges it finished (endMerges), for the
+// caller to send. The row comes first: workflow steps, dismissals and chat take
+// no lock and look at the row only, so one made after the state was read would
 // stand and be missing in the file for good. A row that is taken back leaves
 // two lines in the audit log: for that moment the engagement was closed.
-func (s *Store) archive(eng string, u config.User) (was bool, err error) {
+func (s *Store) archive(eng string, u config.User) (was bool, ended []Event, err error) {
 	// a git write in progress finishes first; later ones see the archive
 	// (they check it under this lock)
 	l := s.engLock(eng)
 	l.Lock()
 	defer l.Unlock()
 	if err := s.notDeleted(eng); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if u, err = s.inNow(u, eng); err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if !s.canManageTeam(u, eng) {
-		return false, errArchive
+		return false, nil, errArchive
 	}
 	line := db.Line{Actor: u.Username, Action: "eng.archive", Target: eng}
 	// not Archived, which says no when the database fails
 	if m, err := s.db.EngMeta(eng); err != nil {
-		return false, err
+		return false, nil, err
 	} else if m.Archived {
-		return true, s.db.Audit(line.Actor, line.Action, line.Target, line.Detail)
+		return true, nil, s.db.Audit(line.Actor, line.Action, line.Target, line.Detail)
 	}
 	sees := func(e string) bool { return s.CanSee(u, e) }
 	ends := func(e string) bool { return workflow.AtLeast(s.In(u, e), "director") }
 	if err := s.noOpenMove(eng, sees, ends); err != nil {
-		return false, err
+		return false, nil, err
+	}
+	if ended, err = s.endMerges(eng, ""); err != nil {
+		return false, ended, err
 	}
 	if err := s.db.Archive(eng, u.Username, line); err != nil {
-		return false, err
+		return false, ended, err
 	}
 	if err := s.commitState(eng, u); err != nil {
 		back := db.Line{Actor: u.Username, Action: "eng.unarchive", Target: eng, Detail: StateFileName + " not committed"}
 		if uerr := s.db.Unarchive(eng, back); uerr != nil {
 			s.Log().Error("the engagement is archived, but its workflow.yaml is not committed", "eng", eng, "err", uerr)
 		}
-		return false, err
+		return false, ended, err
 	}
-	return false, nil
+	return false, ended, nil
 }
 
 // Unarchive reopens eng for changes (a director there) and takes the file of
