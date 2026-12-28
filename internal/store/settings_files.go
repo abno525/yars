@@ -50,6 +50,11 @@ func maySet(who Actor, p string) error {
 	return nil
 }
 
+// AccountNow is u with the role and the admin flag its account has now, or
+// ErrAccount. fn of EditSettings calls it when the right goes by what is in the
+// file: maySet knows the path only.
+func (s *Store) AccountNow(u config.User) (config.User, error) { return s.inNow(u, "") }
+
 // Uncommitted is the settings file p as it is on disk, for the save of a rule, a
 // brand or an exporter that names it and brings no new one: a stop can leave both
 // in no commit, and what names a file goes into git with it. exec is what the

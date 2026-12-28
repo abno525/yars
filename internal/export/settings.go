@@ -198,8 +198,9 @@ func (e Exporter) ownFile() string {
 // exporter (nil), and own, when it is not nil, as the script or the template ex
 // names: over the file prev named, but over no other exporter's. A file that prev
 // named and no exporter names any more goes in the same commit. Where a service
-// sends the keys and the findings is an admin's (NeedsAdmin). A *Refused says why
-// ex cannot be saved.
+// sends the keys and the findings is an admin's (NeedsAdmin): that is asked before
+// the main repo's lock, and again under it. A *Refused says why ex cannot be
+// saved.
 func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u config.User) error {
 	name := ex.ownFile()
 	inFolder := store.ValidID(name) && !strings.HasSuffix(name, ".yaml") && !strings.HasSuffix(name, ".yml")
@@ -219,10 +220,21 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u co
 	}
 	file := exportersRel + ex.ID + ".yaml"
 	return st.EditSettings("exporters: save "+ex.ID, u, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		if _, err := read(file); prev == nil && err == nil {
+		b, err := read(file)
+		if prev == nil && err == nil {
 			return nil, &Refused{"id already used"}
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
+		}
+		// asked again, of the account and over the exporter as they are now
+		var saved *Exporter
+		if e, err := Parse(ex.ID+".yaml", b); err == nil {
+			saved = &e
+		}
+		if now, err := st.AccountNow(u); err != nil {
+			return nil, err
+		} else if NeedsAdmin(saved, ex) && !now.IsAdmin {
+			return nil, &Refused{AdminOnly}
 		}
 		files := []store.SettingsFile{{Path: file, Data: data}}
 		if own != nil {

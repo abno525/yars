@@ -7,8 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/abno525/yars/internal/config"
+	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/gitrepo"
 	"github.com/abno525/yars/internal/store"
 	"github.com/abno525/yars/internal/testgit"
@@ -79,6 +83,86 @@ func TestSettingsAskTheirRight(t *testing.T) {
 	if _, err := ReadBrand(BrandsDir(r.Dir), "acme"); err == nil {
 		t.Error("the deleted brand is still there")
 	}
+}
+
+// Where a service is, is asked again once the save has the lock of the main
+// repository: of the account as it is then, over the destination as it is then.
+func TestServiceWhenTheMainLockIsFree(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Open(filepath.Join(t.TempDir(), "yars.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	boss, director := config.User{Username: "ann", Role: "director", IsAdmin: true}, config.User{Username: "dan", Role: "director"}
+	for _, u := range []config.User{boss, director, {Username: "root", Role: "director", IsAdmin: true}} {
+		if err := d.AddUser(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := store.New(r, config.Default(), d)
+	at := func(name, address string) Exporter {
+		return Exporter{ID: "jira", Name: name, Type: "jira", Statuses: []string{"complete"},
+			Jira: &JiraConf{BaseURL: address, Project: "SEC", IssueType: "Bug", UserEnv: "JIRA_USER", TokenEnv: "JIRA_TOKEN"}}
+	}
+	const old, now = "https://jira.example.com", "https://jira.example.org"
+	was := at("Jira", old)
+
+	// refused saves ex over prev as u, makes the change do once the save waits,
+	// and gives the lock back
+	refused := func(what string, prev *Exporter, ex Exporter, u config.User, do func() error) {
+		t.Helper()
+		unlock := st.LockMain()
+		done := make(chan error, 1)
+		go func() { done <- SaveExporter(st, prev, ex, nil, u) }()
+		for end := time.Now().Add(30 * time.Second); st.LockStates()[0].Waiting == 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				unlock()
+				t.Fatalf("%s: the save does not wait for the lock", what)
+			}
+		}
+		derr := do()
+		head, herr := gitrepo.ReadHead(r.Dir)
+		unlock()
+		err := <-done
+		if err := errors.Join(derr, herr); err != nil {
+			t.Fatal(err)
+		}
+		var no *Refused
+		if !errors.As(err, &no) || no.Msg != AdminOnly {
+			t.Errorf("%s: %v", what, err)
+		}
+		if after, _ := gitrepo.ReadHead(r.Dir); after != head {
+			t.Errorf("%s: it was committed", what)
+		}
+	}
+
+	refused("a new one, no admin any more", nil, was, boss, func() error { return d.SetAdmin("ann", false) })
+	if err := d.SetAdmin("ann", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveExporter(st, nil, was, nil, boss); err != nil {
+		t.Fatal(err)
+	}
+	refused("another address, no admin any more", &was, at("Jira", now), boss, func() error { return d.SetAdmin("ann", false) })
+	renamed := at("Tracker", old)
+	if err := SaveExporter(st, &was, renamed, nil, director); err != nil {
+		t.Errorf("another name by a director: %v", err)
+	}
+	refused("the address it had before", &renamed, at("Jira", old), director, func() error {
+		data, err := yaml.Marshal(at("Tracker", now))
+		if err != nil {
+			return err
+		}
+		file := exportersRel + "jira.yaml"
+		if err := os.WriteFile(filepath.Join(r.Dir, file), data, 0o600); err != nil {
+			return err
+		}
+		return r.Commit([]string{file}, "another address", boss.GitAuthor())
+	})
 }
 
 // A language is saved by a director when it reads, and deleted when no brand is
