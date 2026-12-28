@@ -124,6 +124,8 @@ func TestScrubYAMLReasons(t *testing.T) {
 		"score: !!float \"zq `a` as a zq\"\n":                "yaml: cannot decode !!str `-` as a !!float",
 		"title: [a]\n":                                       "yaml: unmarshal errors: line 1: cannot unmarshal !!seq into string",
 		"title: [a\n":                                        "yaml: line 1: did not find expected ',' or ']'",
+		// text that reads as the end of a reason
+		"assets: \" into z\\nq\"\ntitle: [a]\n": "yaml: unmarshal errors: line 1: cannot unmarshal !!str `-` into []string line 2: cannot unmarshal !!seq into string",
 	} {
 		err := yaml.Unmarshal([]byte(in), new(file))
 		if err == nil {
@@ -148,6 +150,11 @@ func TestScrubYAMLReasons(t *testing.T) {
 		if got := Scrub(err.Error()); got != want {
 			t.Errorf("%q: %v\n got %s\nwant %s", in, err, got, want)
 		}
+	}
+	// another error on the line after it
+	err := errors.Join(yaml.Unmarshal([]byte("assets: \"z`q\"\n"), new(file)), errors.New("disk full"))
+	if got, want := strings.Join(strings.Fields(Scrub(err.Error())), " "), "yaml: unmarshal errors: line 1: cannot unmarshal !!str `-` into []string disk full"; got != want {
+		t.Errorf("%v\n got %s\nwant %s", err, got, want)
 	}
 	// JSON quotes no value: its reasons stay whole
 	if in := "json: cannot unmarshal string into Go value of type int"; Scrub(in) != in {

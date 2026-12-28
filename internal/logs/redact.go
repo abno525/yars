@@ -174,12 +174,20 @@ var (
 // yamlTags are the types of YAML itself. Any other tag is a word of the file.
 const yamlTags = `!!(?:null|bool|str|int|float|timestamp|seq|map|binary|merge)`
 
+// yamlType is cannot unmarshal !!str `the text` into []string.
+const yamlType = `\bcannot unmarshal (` + yamlTags + `)?(.*?) into ([^\s` + "`" + `]+(?: \{\})?)`
+
 // The reasons of yaml.v3 that quote the file it read. The text can hold the
 // quote it stands between and a line break too, so each is matched up to the
 // library's own words after it.
 var (
-	// line 5: cannot unmarshal !!str `the text` into []string
-	yamlTypeRe = regexp.MustCompile(`(?ms)\bcannot unmarshal (` + yamlTags + `)?(.*?) into ([^\s` + "`" + `]+(?: \{\})?)$`)
+	// first up to the next reason or the end: the text can hold what looks like
+	// the end of a reason. Then up to the end of a line: another error can
+	// follow the reason
+	yamlTypeRes = []*regexp.Regexp{
+		regexp.MustCompile(`(?s)` + yamlType + `(\s+line \d+: |\s*$)`),
+		regexp.MustCompile(`(?ms)` + yamlType + `($)`),
+	}
 	// cannot decode !!str `the text` as a !!float
 	yamlTagRe = regexp.MustCompile(`(?s)\bcannot decode (` + yamlTags + ") `.*` as a (" + yamlTags + `)`)
 	// line 5: mapping key "the key" already defined at line 4
@@ -193,17 +201,19 @@ var (
 // scrubYAML is s without what yaml.v3 quotes in its reasons. The line, the
 // types and the kind of mistake stay.
 func scrubYAML(s string) string {
-	s = yamlTypeRe.ReplaceAllStringFunc(s, func(reason string) string {
-		m := yamlTypeRe.FindStringSubmatch(reason)
-		tag, text, into := m[1], m[2], m[3]
-		if text == "" { // a list or a mapping: nothing is quoted
-			return reason
-		}
-		if tag != "" {
-			tag += " "
-		}
-		return "cannot unmarshal " + tag + "`-` into " + into
-	})
+	for _, re := range yamlTypeRes {
+		s = re.ReplaceAllStringFunc(s, func(reason string) string {
+			m := re.FindStringSubmatch(reason)
+			tag, text, into, next := m[1], m[2], m[3], m[4]
+			if text == "" { // a list or a mapping: nothing is quoted
+				return reason
+			}
+			if tag != "" {
+				tag += " "
+			}
+			return "cannot unmarshal " + tag + "`-` into " + into + next
+		})
+	}
 	s = yamlTagRe.ReplaceAllString(s, "cannot decode $1 `-` as a $2")
 	s = yamlKeyRe.ReplaceAllString(s, `mapping key "-"`)
 	s = yamlAnchorRe.ReplaceAllString(s, "anchor '-'")

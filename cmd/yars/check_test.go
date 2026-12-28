@@ -258,6 +258,11 @@ func TestCheckFindsEachKind(t *testing.T) {
 			writeTestFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "name: *marker7q\n")
 			writeTestFile(t, filepath.Join(dir, "engagements", "acme", "findings", "F-001-sql-injection", "finding.md"), "no front matter\n")
 		}, "engagement acme: engagement.yaml cannot be read: yaml: unknown anchor '-' referenced\n"},
+		{"an engagement without its file", func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "engagements", "acme", "engagement.yaml")); err != nil {
+				t.Fatal(err)
+			}
+		}, "engagement acme: engagement.yaml is missing\n"},
 		// neither its name nor its path is written: a hand made it, of a title
 		{"a finding in a folder without an ID", func(t *testing.T, dir string) {
 			p := filepath.Join(dir, "engagements", "acme", "findings", "marker7q")

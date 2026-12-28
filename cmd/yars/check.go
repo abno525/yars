@@ -160,6 +160,10 @@ func (c *checker) findings() {
 		}
 		if _, err := st.Engagement(id); err != nil {
 			unread("engagement.yaml", err)
+			// a new engagement gets the file first and its repository then
+			if errors.Is(err, store.ErrNotFound) && ownRepo(c.dir, id) {
+				c.problem(about, "engagement.yaml is missing")
+			}
 			continue // the store does not open its findings
 		}
 		dirs, err := st.FindingDirs(id)
