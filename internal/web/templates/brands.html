@@ -29,7 +29,7 @@
     </table>
   </section>
   {{with .ExportV.Brands.Form}}
-  <form class="panel compact destform" method="post" action="/e/{{$.Eng.ID}}/export/brands" enctype="multipart/form-data">
+  <form class="panel compact destform" method="post" action="/e/{{$.Eng.ID}}/export/brands" enctype="multipart/form-data" data-guard data-nodraft{{if .Error}} data-unsaved{{end}}>
     <div class="panelhead"><h2>{{if .New}}New brand{{else}}Edit brand{{end}}</h2><span class="mono fname" title="{{if .ID}}{{.ID}}.yaml{{end}}">{{if .ID}}{{.ID}}.yaml{{end}}</span></div>
     {{if .New}}<input type="hidden" name="new" value="1">{{end}}
     {{/* the brand as this form read it: a save on top of somebody else's is refused */}}

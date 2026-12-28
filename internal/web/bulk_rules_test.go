@@ -206,8 +206,8 @@ func TestBulkAssignOnlyAdds(t *testing.T) {
 	}
 	d2 := e.second(t, "carol")
 	_, b := e.bulkPost(t, "bob", url.Values{"action": {"reviewers"}, "id": {fdir, d2}, "reviewer": {"carol"}})
-	if !strings.Contains(summaryOf(b), "1 moved") || !strings.Contains(frow(b, d2), `class="skip"`) {
-		t.Fatalf("assign: %s\n%s", summaryOf(b), frow(b, d2))
+	if !strings.Contains(summaryOf(b), "1 assigned") || !strings.Contains(frow(b, d2), `class="skip"`) {
+		t.Fatalf("assign:%s\n%s", summaryOf(b), frow(b, d2))
 	}
 	ref, _ := e.srv.Store.Finding("acme", fdir)
 	if got := strings.Join(ref.F.Meta.Reviewers, ","); got != "bob,carol" || strings.Join(ref.F.Meta.ClearedBy, ",") != "bob" {

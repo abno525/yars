@@ -119,6 +119,75 @@ func (s *Store) SaveTemplate(slug string, a Actor, edit func(cur *finding.Findin
 	}, nil)
 }
 
+// errTemplateTaken: there is a template file of that name.
+var errTemplateTaken = errors.New("the template name is taken")
+
+// CreateTemplate adds f, called title, as a new template with one settings
+// commit as a and returns its name: the slug of the title, with a number behind
+// it while another template has that name. Each name is looked up under the
+// lock of the write, so two templates of one title made at once are two. The
+// title follows the rule of a finding's (CheckTitle).
+func (s *Store) CreateTemplate(title string, f *finding.Finding, a Actor) (string, error) {
+	title = CleanTitle(title)
+	if err := CheckTitle(title); err != nil {
+		return "", err
+	}
+	if err := f.SetMeta("title", title); err != nil {
+		return "", err
+	}
+	base := Slug(title)
+	slug := base
+	for i := 2; ; i++ {
+		if slug != "new" { // the address that makes one
+			if err := s.addTemplate(slug, f, a); !errors.Is(err, errTemplateTaken) {
+				return slug, err
+			}
+		}
+		slug = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
+// addTemplate writes f as template slug, or answers errTemplateTaken. A file
+// that does not read as a template has its name too.
+func (s *Store) addTemplate(slug string, f *finding.Finding, a Actor) error {
+	p := templatePath(slug)
+	return s.EditSettings("templates: save "+slug, a, func(read func(string) ([]byte, error)) ([]SettingsFile, error) {
+		if _, err := read(p); err == nil {
+			return nil, errTemplateTaken
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return []SettingsFile{{Path: p, Data: f.Bytes()}}, nil
+	}, nil)
+}
+
+// UpdateTemplateHead changes the title and the severity of template slug (nil:
+// it stays) with one commit as a. A new title follows the rule of a finding's
+// (CheckTitle); one from before the rule stays as it is. With a vector the
+// severity is its rating.
+func (s *Store) UpdateTemplateHead(slug string, title, severity *string, a Actor) error {
+	return s.SaveTemplate(slug, a, func(cur *finding.Finding) (*finding.Finding, error) {
+		if cur == nil {
+			return nil, ErrNotFound
+		}
+		if title != nil {
+			if t := CleanTitle(*title); t != CleanTitle(cur.Meta.Title) {
+				if err := CheckTitle(t); err != nil {
+					return nil, err
+				}
+				if err := cur.SetMeta("title", t); err != nil {
+					return nil, err
+				}
+			}
+		}
+		sev := cur.Meta.Severity
+		if severity != nil {
+			sev = *severity
+		}
+		return cur, cur.SetMeta("severity", cvss.Derive(cur.Meta.CVSS, sev))
+	})
+}
+
 // UpdateTemplateSection replaces one section of a template as UpdateSection
 // does a finding's; a non-empty base must be BodyHash of the section's current
 // body (else ErrConflict).

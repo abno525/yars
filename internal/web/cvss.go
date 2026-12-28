@@ -97,9 +97,10 @@ type cvssView struct {
 	// an editor that still holds it, also where the vector or the team's
 	// standards changed since.
 	Opened string
-	// pasteBad: the paste field holds a vector that cannot be read (Error
-	// says why), which Save refuses.
-	pasteBad bool
+	// BadPaste is what the paste field holds when it cannot be read (Error
+	// says why): it stays in the field, to be corrected, and Save refuses it
+	// until it is, or the field is empty.
+	BadPaste string
 	// moved: the version the form was drawn in may not be written any more
 	// (store.CVSSVersionOK), so the editor is drawn in the team's (Error says
 	// so), which Save refuses once.
@@ -114,6 +115,9 @@ type cvssView struct {
 	Missing    []string
 	Reasons    []cvssReason
 	Severity   string
+	// SevWas is the severity that a template's panel was drawn with (tpl_sev):
+	// one that is sent back unchanged is not saved.
+	SevWas     string
 	Severities []string
 	// Override: the severity is set over the vector's rating, and SevReason
 	// says why (store.Override). A template has none. The editor keeps a
@@ -124,7 +128,7 @@ type cvssView struct {
 	// field, since it explains another severity or rating.
 	SevCut bool
 	// SevRefused: Save was refused for the severity. Its field takes the
-	// focus: the message at the top may be off the screen.
+	// focus.
 	SevRefused bool
 	// SevPick: what the editor's Severity row offers (setSeverity).
 	SevPick []string
@@ -306,7 +310,9 @@ func (s *Server) cvssPanel(x subject) cvssView {
 	if err != nil {
 		sel = cvss.New(s.conf().CVSS.Version)
 	}
-	return s.buildCVSS(x, sel, x.F.Meta.CVSSReasons)
+	v := s.buildCVSS(x, sel, x.F.Meta.CVSSReasons)
+	v.SevWas = v.Severity
+	return v
 }
 
 // cvssStart is the editor's initial state: stored vector, in its version,
@@ -433,6 +439,21 @@ func keptFields(form url.Values) map[string]string {
 	return kept
 }
 
+// filledField prefixes, among the kept fields, the value the switch itself put
+// in the place of a pick that means nothing in the version drawn: it is no
+// pick of the user's (carryTo), until they give the metric a value (dropFilled).
+const filledField = "filled_"
+
+// dropFilled takes the filledField marks out of kept that count no more: all
+// after a vector was pasted, else those whose metric has another value in sel.
+// The same value picked again later is then the user's.
+func dropFilled(kept map[string]string, sel cvss.Vector, pasted bool) {
+	maps.DeleteFunc(kept, func(name, put string) bool {
+		key, ok := strings.CutPrefix(name, filledField)
+		return ok && (pasted || put != sel[cvss.Twin(key, sel.Version())])
+	})
+}
+
 // leftFields are the fields of form, whose metrics are at sel, that its
 // editor drawn in another version (at out) has no place for: a pick that
 // means nothing there, the reason of a metric it does not have, and a severity
@@ -448,6 +469,9 @@ func leftFields(m finding.Meta, form url.Values, sel, out cvss.Vector) map[strin
 	for _, mt := range sel.Metrics() {
 		if val := sel[mt.Key]; val != "" && val != back[mt.Key] {
 			left[mt.Key] = val
+			if put := out[cvss.Twin(mt.Key, out.Version())]; put != "" {
+				left[filledField+mt.Key] = put
+			}
 		}
 		if cvss.Twin(mt.Key, out.Version()) == "" {
 			keep("reason_" + mt.Key)
@@ -489,11 +513,13 @@ func severityBack(form url.Values, kept map[string]string, rating string) url.Va
 
 // carryTo is sel in version to: what means the same there (cvss.Carry), then
 // for each metric still missing the value left there (kept), else the one of
-// the stored vector, when that is of to.
+// the stored vector, when that is of to. The value left there also goes before
+// one that only the switch put into sel (filledField).
 func carryTo(sel cvss.Vector, to string, kept map[string]string, stored string) cvss.Vector {
 	out := cvss.Carry(sel, to)
 	for _, mt := range out.Metrics() {
-		if val := kept[mt.Key]; out[mt.Key] == "" && cvss.Valid(to, mt.Key, val) {
+		_, filled := kept[filledField+mt.Key]
+		if val := kept[mt.Key]; (out[mt.Key] == "" || filled) && cvss.Valid(to, mt.Key, val) {
 			out[mt.Key] = val
 		}
 	}
@@ -588,7 +614,7 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 	}
 	picked := sel
 	pasteErr := ""
-	pasted30 := false
+	pasted, pasted30 := false, false
 	if p := strings.TrimSpace(posted.Get("paste")); p != "" {
 		ver := cvss.Version(p)
 		if pasted30 = ver == "3.0"; pasted30 {
@@ -597,14 +623,15 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 		if ver != "" && !store.CVSSVersionOK(cfg, ver, old) {
 			pasteErr = "CVSS " + cfg.CVSS.Version + " vector expected"
 		} else if pv, err := cvss.ParsePartial(p); err != nil {
-			pasteErr = "Could not read pasted vector: " + err.Error()
+			pasteErr = "Pasted vector: " + err.Error()
 		} else {
-			sel = pv
+			sel, pasted = pv, true
 		}
 	}
 	sent, moved := sel, false
 	to := sel.Version()
 	left := keptFields(posted)
+	dropFilled(left, sel, pasted)
 	var back map[string]string // what the switch brings back: a paste does not, Save takes one unseen
 	if asked := posted.Get(switchField); asked != "" && store.CVSSVersionOK(cfg, asked, old) {
 		if to = asked; to != from {
@@ -692,8 +719,7 @@ func (s *Server) cvssFromForm(x subject, posted url.Values) cvssView {
 	}
 	switch {
 	case pasteErr != "":
-		v.pasteBad = true
-		v.Error = pasteErr
+		v.BadPaste, v.Error = posted.Get("paste"), pasteErr
 	case moved:
 		v.Error = "CVSS version changed to " + to
 	case pasted30:
@@ -761,7 +787,7 @@ func (s *Server) cvssPart(x subject, form url.Values) cvssSaveForm {
 	clearing := form.Get("action") == "clear"
 	if !clearing {
 		asOpened = cvssAsOpened(v, form)
-		if v.pasteBad {
+		if v.BadPaste != "" {
 			// Save takes the paste field without Apply: one it cannot
 			// read is not left for the metrics' vector
 			return cvssSaveForm{v: v, incomplete: true}
@@ -965,7 +991,7 @@ func (s *Server) panelSaying(w http.ResponseWriter, x subject, said string) {
 	v := s.cvssPanel(x)
 	v.OOB = true
 	v.Error = said
-	s.exec(w, "finding.html", "cvss_panel", v)
+	s.execSaved(w, x, "cvss_panel", v)
 }
 
 func (s *Server) severitySave(w http.ResponseWriter, r *http.Request) {

@@ -5,11 +5,11 @@
   <strong>Saved</strong><span class="hashchip">{{.Saved}}</span><span class="mono clip">.yars/config.yaml</span>
 </div>
 {{end}}
-<form class="structform" method="post" action="/admin/structure">
+<form class="structform" method="post" action="/admin/structure" data-guard data-nodraft>
   <input type="hidden" name="base" value="{{.Base}}">
   <div class="structhead">
     <span class="pstate error" title="{{.Error}}">{{.Error}}</span>
-    <span class="mono chgslot" id="struct-changes">{{.Changes}}</span>
+    <span class="mono chgslot" id="struct-changes"{{if .Changes}} data-unsaved{{end}}>{{.Changes}}</span>
     <a class="btn secondary w128" href="/admin/structure">Discard</a>
     <button class="btn save w128" name="op" value="save" aria-keyshortcuts="Control+S">Save</button>
   </div>
@@ -30,7 +30,7 @@
       {{end}}
       </div>
       <div class="sadd flush">
-        <input class="grow" name="new_{{.Key}}" value="{{.New}}" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}">
+        <input class="grow" name="new_{{.Key}}" value="{{.New}}" placeholder="{{.Placeholder}}" aria-label="{{.Placeholder}}"{{if .New}} data-dirty{{end}}>
         <button class="btn secondary sm w152" name="op" value="add:{{.Key}}">Add</button>
       </div>
     </section>

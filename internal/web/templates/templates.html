@@ -4,7 +4,7 @@
   <div class="actions">
     {{if .Tpl.CanEdit}}
     <form class="newtpl" method="post" action="/templates/new">
-      <input class="w360" name="title" placeholder="Title" aria-label="New template title" required aria-keyshortcuts="N">
+      <input class="w360" name="title" placeholder="Title" aria-label="New template title" required maxlength="200" aria-keyshortcuts="N">
       <button class="btn primary w152">New template</button>
     </form>
     {{else}}<span class="slot w152"></span>{{end}}

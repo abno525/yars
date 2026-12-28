@@ -13,7 +13,7 @@
 <form id="save-template" class="panel savetpl" method="post" action="{{.Tpl.Back}}/template">
   <div class="panelhead"><h2>Save as template</h2><span class="pstate error" title="{{.Tpl.Error}}">{{.Tpl.Error}}</span></div>
   <div class="fgrid">
-    <label class="field">Template title<input name="title" value="{{.Tpl.Title}}" required></label>
+    <label class="field">Template title<input name="title" value="{{.Tpl.Title}}" required maxlength="200"></label>
   </div>
   <div class="tsub flush">Strip</div>
   <div class="striplist flush">

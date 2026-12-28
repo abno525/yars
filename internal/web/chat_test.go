@@ -210,6 +210,48 @@ func TestStatusEventsInChat(t *testing.T) {
 	}
 }
 
+// The count of open threads comes with the list, so it is right after every
+// answer that draws the list alone: Resolve, Reopen, Reply, Delete and a live
+// refresh. It is seen in the panel's head and does not scroll with the list.
+func TestChatCountComesWithTheList(t *testing.T) {
+	e := setup(t)
+	post := func(f url.Values) string {
+		t.Helper()
+		rec := e.do(t, "bob", "POST", fshort+"/chat", f, hxReq)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%v: %d", f, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	says := func(what, b, count string) {
+		t.Helper()
+		if want := `<span class="threads">` + count + `</span>`; !strings.Contains(chatList(t, b), want) || strings.Count(b, `class="threads"`) != 1 {
+			t.Errorf("%s: the count is %q, want %q in the list alone", what, strings.TrimPrefix(between(b, `<span class="threads">`, "</span>"), `<span class="threads">`), count)
+		}
+	}
+	says("an empty chat", e.do(t, "bob", "GET", fshort, nil, nil).Body.String(), "")
+	says("Send", post(url.Values{"text": {"first"}}), "1 open")
+	says("Send again", post(url.Values{"text": {"second"}}), "2 open")
+	ids := e.chatIDs(t)
+	says("Resolve", post(url.Values{"resolves": {ids[0]}}), "1 open")
+	says("Reply", post(url.Values{"text": {"why"}, "reply": {ids[1]}}), "1 open")
+	says("Reopen", post(url.Values{"reopens": {ids[0]}}), "2 open")
+	says("a live refresh", e.do(t, "alice", "GET", fshort+"/chat", nil, hxReq).Body.String(), "2 open")
+	post(url.Values{"resolves": {ids[1]}})
+	says("the last one resolved", post(url.Values{"resolves": {ids[0]}}), "")
+
+	css := styleSheet(t)
+	css.want(t, ".chat", "position: relative")
+	css.want(t, "#chat-list > .threads", "position: absolute", "top: 0", "right: 20px")
+	// the list scrolls: the count is placed by the panel, not by the list
+	css.never(t, "#chat-list", "position")
+	css.never(t, ".panel.chat > #chat-list", "position")
+	// in the middle of the head, which ends in a border of 1 px
+	if head, line := css.px(t, ".panel.compact .panelhead", "height"), css.px(t, "#chat-list > .threads", "line-height"); line != head-1 {
+		t.Errorf("the count's line is %g px, the head %g", line, head)
+	}
+}
+
 // D21: events and threads are one timeline, in the order they happened.
 func TestChatOrderMixesEventsAndThreads(t *testing.T) {
 	e := setup(t)

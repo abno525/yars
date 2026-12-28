@@ -20,6 +20,7 @@ type engSettingsView struct {
 	CanTeam bool // the team (they, and admins)
 	CanLead bool // … and who leads it (directors and admins)
 	Error   string
+	Saved   bool // a save of the General panel led here
 	// AIOn: the engagement's AI switch (engagement.yaml's ai key), read from
 	// the file now; a director flips it, everyone else sees it
 	AIOn    bool
@@ -95,6 +96,7 @@ func (s *Server) renderEngSettings(w http.ResponseWriter, r *http.Request, statu
 		s.fail(w, err)
 		return
 	}
+	v.Saved = s.justSaved(r) != ""
 	p.EngSettings = v
 	s.renderStatus(w, status, "eng_settings.html", p)
 }
@@ -193,8 +195,9 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	u := auth.UserFrom(r.Context())
 	// only what was changed on the form is saved: a page opened before somebody
-	// else changed a field does not put the older value back
-	was := e
+	// else changed a field does not put the older value back, nor does a save
+	// at the same moment (ChangeEngagement)
+	read, was := e, e
 	for name, f := range map[string]struct{ now, was *string }{"name": {&e.Name, &was.Name}, "client": {&e.Client, &was.Client}, "start": {&e.Start, &was.Start}, "end": {&e.End, &was.End}} {
 		v, before := r.FormValue(name), r.FormValue(name+"_was")
 		if !r.PostForm.Has(name + "_was") {
@@ -220,7 +223,7 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err = s.Store.UpdateEngagement(e, u)
+	err = s.Store.ChangeEngagement(read, e, u)
 	if errors.Is(err, store.ErrInvalidValue) {
 		refuse(store.Refusal(err))
 		return
@@ -229,7 +232,7 @@ func (s *Server) engSettingsSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	http.Redirect(w, r, "/e/"+eng+"/settings", http.StatusSeeOther)
+	s.backSaved(w, r, "/e/"+eng+"/settings", "general")
 }
 
 // engAIToggle turns the engagement's AI on or off (a director; the store

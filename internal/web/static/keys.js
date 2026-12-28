@@ -1002,11 +1002,19 @@ document.addEventListener('keydown', function (evt) {
   if (yarsRowFire(key) || yarsFire(key) || yarsBulkFire(key) || yarsWrite(evt)) evt.preventDefault();
 });
 
-// After a keyboard edit or save the section keeps focus: an open editor on
-// its first field, a saved section on its Edit button. yarsFocusAfter rides
-// on the request the key sent (its xhr), so only that answer's swap takes
-// focus: never a live refresh of the panel, nor a later swap after a request
-// that failed or never went.
+// yarsEditRow is the row of the editor p that has the focus next: after Add row
+// the new one, after Remove (del-<n>) the one in its place, else the last.
+function yarsEditRow(p, op) {
+  if (!op) return null;
+  var rows = p.querySelectorAll('.aedit tbody tr');
+  return rows[Math.min(op === 'add' ? rows.length : +op.slice(4), rows.length - 1)];
+}
+
+// After an edit or a save the section keeps focus: an open editor on its
+// first field, a saved section on its Edit button. yarsFocusAfter rides on
+// the request the key or the button sent (its xhr), so only that answer's
+// swap takes focus: never a live refresh of the panel, nor a later swap after
+// a request that failed or never went.
 document.addEventListener('htmx:afterSettle', function (evt) {
   var xhr = evt.detail.xhr;
   var want = xhr && xhr.yarsFocus;
@@ -1015,7 +1023,9 @@ document.addEventListener('htmx:afterSettle', function (evt) {
   xhr.yarsFocus = '';
   var p = document.getElementById(want);
   if (!p) return;
-  if (p.classList.contains('editing')) { yarsFirstField(p); return; }
+  // a field the user went to meanwhile keeps the focus
+  if (yarsTyping(document.activeElement) && !p.contains(document.activeElement)) return;
+  if (p.classList.contains('editing')) { yarsFirstField(yarsEditRow(p, xhr.yarsRow) || p); return; }
   // a closed title editor: More, which holds Rename
   var m = want === 'fhead' ? document.querySelector('.actions.fhead details.more > summary') : null;
   if (m) { m.focus({preventScroll: true}); return; }
@@ -1040,6 +1050,14 @@ document.addEventListener('htmx:beforeRequest', function (evt) {
   if (el.matches('[data-guard-cancel]')) {
     var p = el.closest('[data-kpanel][id]');
     if (p) yarsFocusAfter = p.id;
+  }
+  // Edit, also by mouse or Enter: as with e. Edit all (app.js) puts the focus
+  // where it wants it
+  if (!yarsAllOpening && el.matches('[data-kpanel][id] button[aria-keyshortcuts~="E"]')) yarsFocusAfter = el.closest('[data-kpanel][id]').id;
+  // Add row and Remove draw the editor again
+  if (evt.detail.xhr && el.matches('[data-kpanel][id].editing button[name=op]')) {
+    evt.detail.xhr.yarsRow = el.value;
+    yarsFocusAfter = el.closest('[data-kpanel][id]').id;
   }
   // the panel's own request is a live refresh, not the key's
   if (!yarsFocusAfter || !evt.detail.xhr || el.id === yarsFocusAfter) return;

@@ -194,6 +194,7 @@ func (s *Server) failAs(w http.ResponseWriter, err error, words string) {
 // base builds the common page data; eng may be "" for pages outside an engagement.
 func (s *Server) base(r *http.Request, eng string) (*page, error) {
 	u := auth.UserFrom(r.Context())
+	since := s.Events.StreamID(s.Events.Last()) // before anything the page shows
 	vis, err := s.Store.Visible(u)
 	if err != nil {
 		return nil, err
@@ -205,7 +206,7 @@ func (s *Server) base(r *http.Request, eng string) (*page, error) {
 	if err != nil {
 		s.log().Error("the engagements are not read from the index", "user", u.Username, "err", err)
 	}
-	p := &page{User: u, Engagements: engs, CanManage: canManage(s.Store.In(u, eng)), Director: canManage(u), CanEngs: canEngs(u), CanAdmin: canAdmin(u), engsErr: err, inboxErr: err}
+	p := &page{User: u, Engagements: engs, CanManage: canManage(s.Store.In(u, eng)), Director: canManage(u), CanEngs: canEngs(u), CanAdmin: canAdmin(u), Since: since, engsErr: err, inboxErr: err}
 	if err == nil {
 		if err := s.badges(p, u, engs); err != nil {
 			s.log().Error("the inbox badges are not read", "user", u.Username, "err", err)

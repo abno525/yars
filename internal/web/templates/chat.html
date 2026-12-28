@@ -1,9 +1,6 @@
 {{define "chat_panel"}}
 <aside class="panel compact chat" id="chat" data-kpanel="side">
-  <div class="panelhead">
-    <h2>Chat</h2>
-    <span class="threads">{{if .Open}}{{.Open}} open{{end}}</span>
-  </div>
+  <div class="panelhead"><h2>Chat</h2></div>
   {{template "chat_list" .}}
   {{if .ReadOnly}}
   <div class="composer">
@@ -32,6 +29,8 @@
 
 {{define "chat_list"}}
 <div id="chat-list" hx-get="{{.ListURL}}" hx-trigger="sse:chat, sse:workflow, sse:resync, sse:poll" hx-swap="outerHTML" data-sse>
+  {{/* in the panel's head for the eye; here, so that every answer with the list has it */}}
+  <span class="threads">{{if .Open}}{{.Open}} open{{end}}</span>
   {{if .ListError}}<p class="error">{{.ListError}}</p>{{end}}
   {{if .Older}}<button type="button" class="btn ghost sm w152 older" hx-get="{{.OlderURL}}" hx-target="#chat-list" hx-swap="outerHTML">Show older ({{.Older}})</button>{{end}}
   {{range .Items}}

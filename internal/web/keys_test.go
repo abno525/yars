@@ -841,7 +841,7 @@ func TestSaveReviewFixes(t *testing.T) {
 func TestListReviewFixes(t *testing.T) {
 	e := setup(t)
 	app := script(t, "app.js")
-	if !strings.Contains(app, `evt.target.matches('.fbulkform input[type=checkbox], input[type=checkbox][data-nav]`) {
+	if !strings.Contains(app, `evt.target.matches('.fbulkform input[type=checkbox], input[type=checkbox][data-nav], [data-pick-every], .picker input[type=checkbox]')`) {
 		t.Error("app.js does not stop Enter on a list checkbox")
 	}
 	js := script(t, "keys.js")
@@ -858,6 +858,34 @@ func TestListReviewFixes(t *testing.T) {
 	// the Chat group hides where there is no chat
 	if d := between(e.do(t, "alice", "GET", "/", nil, nil).Body.String(), `id="keys"`, "</dialog>"); !strings.Contains(d, `<section class="kgroup" data-keys-group="chat">`) {
 		t.Error("the Chat group is not marked")
+	}
+}
+
+// The Edit button gives the opened editor the focus as e does, also pressed by
+// mouse or by Enter; Add row gives it to the new row and Remove to the next one.
+// It stays with a field the user went to while the request was out.
+func TestFocusGoesIntoTheEditor(t *testing.T) {
+	js := script(t, "keys.js")
+	inOrder(t, "beforeRequest", jsFunc(t, js, "document.addEventListener('htmx:beforeRequest'", "\n});"),
+		`if (!yarsAllOpening && el.matches('[data-kpanel][id] button[aria-keyshortcuts~="E"]')) yarsFocusAfter = el.closest('[data-kpanel][id]').id;`,
+		`if (evt.detail.xhr && el.matches('[data-kpanel][id].editing button[name=op]')) {`,
+		"evt.detail.xhr.yarsRow = el.value;",
+		"yarsFocusAfter = el.closest('[data-kpanel][id]').id;",
+		"evt.detail.xhr.yarsFocus = yarsFocusAfter;")
+	inOrder(t, "afterSettle", jsFunc(t, js, "var want = xhr && xhr.yarsFocus;", "\n});"),
+		"if (yarsTyping(document.activeElement) && !p.contains(document.activeElement)) return;",
+		"yarsFirstField(yarsEditRow(p, xhr.yarsRow) || p);")
+	wantAll(t, "yarsEditRow", jsFunc(t, js, "function yarsEditRow(p, op) {", "\n}"), "p.querySelectorAll('.aedit tbody tr')", "op === 'add' ? rows.length : +op.slice(4)")
+
+	// what the script goes by: the buttons' values, and no other button of an
+	// editor called op
+	e := setup(t)
+	for _, panel := range []string{"assets", "refs"} {
+		b := e.do(t, "alice", "POST", fshort+"/"+panel, with(e.opened(t, "alice", "/"+panel+"/edit"), "op", "add"), hxReq).Body.String()
+		wantAll(t, panel, b, `class="panel editing" id="`+panel+`" data-kpanel`, `name="op" value="add"`, `name="op" value="del-0"`, ` aedit `)
+		if strings.Count(b, `name="op"`) != 1+strings.Count(b, `value="del-`) {
+			t.Errorf("%s: another op:\n%s", panel, b)
+		}
 	}
 }
 

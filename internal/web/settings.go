@@ -29,10 +29,11 @@ type settingsView struct {
 	Keys     []option // keyboard shortcuts On / Off
 	Email    string   // the account's, or the one a refused save sent
 	// what failed, per panel ("" = nothing)
-	AccountErr, PasswordErr, ConnErr, NotifyErr string
-	Token                                       tokenForm // the New token page
-	NewToken                                    string    // a token just created, shown once
-	Factor                                      factorView
+	AccountErr, PasswordErr, ConnErr string
+	Saved                            string    // the panel whose save led here, said once
+	Token                            tokenForm // the New token page
+	NewToken                         string    // a token just created, shown once
+	Factor                           factorView
 	// About: the running build ("—" when unknown) and where its source is
 	// ("" = no link)
 	Version, Source string
@@ -301,6 +302,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	p.Settings.Saved = s.justSaved(r)
 	p.Settings.NewToken = s.flash.take(r, "token")
 	p.Settings.Factor.Codes = s.flash.take(r, "recovery")
 	w.Header().Set("Cache-Control", "no-store")
@@ -332,7 +334,7 @@ func (s *Server) settingsAccount(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	s.backSaved(w, r, "/settings", "account")
 }
 
 func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
@@ -365,7 +367,7 @@ func (s *Server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.signInAgain(w, u, hash)
+	s.flash.putFor(s.signInAgain(w, u, hash), savedAt("/settings"), "password")
 	http.Redirect(w, r, "/settings", http.StatusSeeOther)
 }
 
@@ -403,7 +405,7 @@ func (s *Server) settingsPrefs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	s.backSaved(w, r, "/settings", "prefs")
 }
 
 // tokenHandler answers for the New token form of the account whose token it is:
@@ -659,5 +661,5 @@ func (s *Server) notifySave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	http.Redirect(w, r, "/settings", http.StatusSeeOther)
+	s.backSaved(w, r, "/settings", "notifications")
 }

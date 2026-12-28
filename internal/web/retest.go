@@ -244,8 +244,8 @@ func (s *Server) retestForm(w http.ResponseWriter, r *http.Request) {
 
 // freeRetestID is eng-retest, else eng-retest-2, eng-retest-3 …: the first no
 // engagement folder has and no deleted engagement had (CreateRetest refuses
-// both), as freeSlug is for a template's name. eng is cut where the whole is
-// too long for a new ID.
+// both), as a new template's name is (CreateTemplate). eng is cut where the
+// whole is too long for a new ID.
 func (s *Server) freeRetestID(eng string) (string, error) {
 	ids, err := s.Store.EngagementIDs()
 	if err != nil {

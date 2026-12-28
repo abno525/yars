@@ -6,7 +6,7 @@
 <div class="twogrid">
   {{if $v.CanEdit}}
   <form class="panel" method="post" action="/e/{{.Eng.ID}}/settings" data-guard data-nodraft{{if $v.Error}} data-unsaved{{end}}>
-    <div class="panelhead"><h2>General</h2><span class="pstate error" title="{{$v.Error}}">{{$v.Error}}</span></div>
+    <div class="panelhead"><h2>General</h2>{{if and $v.Saved (not $v.Error)}}<span class="pstate">Saved</span>{{else}}<span class="pstate error" title="{{$v.Error}}">{{$v.Error}}</span>{{end}}</div>
     <div class="fgrid two">
       {{/* …_was: the value this form was made with; the save takes a field only when it differs */}}
       <label class="field">Name<input type="hidden" name="name_was" value="{{$v.Was.Name}}"><input name="name" value="{{$v.Form.Name}}" required></label>

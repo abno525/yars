@@ -55,7 +55,7 @@
     </div>
     {{else}}<span class="slot w152"></span>{{end}}
     <span class="grow"></span>
-    <span class="bsum" role="status">{{if .Ran}}<span class="mv">{{.Moved}} moved</span> <span class="sk">· {{.Skip}} skipped</span>{{end}}</span>
+    <span class="bsum" role="status">{{if .Ran}}<span class="mv">{{.Done}} {{.Did}}</span> <span class="sk">· {{.Skip}} skipped</span>{{end}}</span>
     <button type="button" class="btn sm w96 bclear" data-bulk-clear{{if not (or .Selected .Ran)}} disabled{{end}}>Clear</button>
     {{/* a closed dialog's fields are all disabled, so nothing of it is sent */ -}}
     <section class="bdlg" role="dialog" aria-labelledby="bulk-reason-head" hidden>
@@ -92,6 +92,11 @@ the table's column count. */}}
 {{/* track_chips is a finding's Jira issue (a trackView) and, once it was
 read, its status there. */}}
 {{define "track_chips"}}<a class="idchip tkey" href="{{.URL}}" title="{{.Key}}">{{.Key}}</a>{{if .Status}}<span class="tag{{with .Class}} {{.}}{{end}}" title="{{.Status}}">{{.Status}}</span>{{end}}{{end}}
+
+{{/* tpl_ver and tpl_used are the parts of a template's head that a save
+changes: they come with the page, and out of band with each saved panel. */}}
+{{define "tpl_ver"}}<span class="idchip" id="tpl-ver"{{if .OOB}} hx-swap-oob="true"{{end}}>v{{.Own.Version}}</span>{{end}}
+{{define "tpl_used"}}<span class="mono usedcount" id="tpl-used"{{if .OOB}} hx-swap-oob="true"{{end}} title="{{.Slug}}">Owner {{.Own.Owner}} · Used {{.Used}} · {{.Own.EditedBy}} · {{.Own.EditedOn}}</span>{{end}}
 
 {{/* purge_holders is a cell of links (a purgeHolders), on the Purge and the
 Move page. */}}
@@ -277,7 +282,7 @@ and the report have none. */}}
     {{else}}
     <div class="theirs md flush" id="t-{{.Anchor}}">{{if .Current}}{{.Current}}{{else}}<p class="muted">—</p>{{end}}</div>
     {{end}}
-    {{else if .Error}}<p class="error editerr">{{.Error}}</p>{{end}}
+    {{end}}
     <input type="hidden" name="base" value="{{.Base}}">
     <div class="editor" data-view="split">
       <textarea name="body" rows="14" aria-label="{{.Name}}"{{if not .Conflict}} autofocus{{end}}{{if .Error}} data-dirty{{end}}
@@ -286,7 +291,7 @@ and the report have none. */}}
     </div>
     {{with .Attach}}{{template "attach_strip" .}}{{end}}
     <div class="pfoot flush">
-      <span class="pstate" data-pstate>{{if .Conflict}}Conflict{{end}}</span>
+      {{if and .Error (not .Conflict)}}<span class="pstate error" data-pstate title="{{.Error}}">{{.Error}}</span>{{else}}<span class="pstate" data-pstate>{{if .Conflict}}Conflict{{end}}</span>{{end}}
       <button type="button" class="btn secondary sm w96 invisible" data-draft-restore>Restore</button>
       <button type="button" class="btn secondary sm w96" hx-get="{{.SaveURL}}" hx-target="#s-{{.Anchor}}" hx-swap="outerHTML" data-guard-cancel>Cancel</button>
       <button class="btn save sm w96" aria-keyshortcuts="Control+S"{{if .Conflict}} disabled{{end}}>Save</button>

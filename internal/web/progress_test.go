@@ -116,6 +116,10 @@ func TestInboxBulkSwap(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "choose at least one reviewer") {
 		t.Fatalf("bad request code %d", rec.Code)
 	}
+	rec = e.do(t, "dora", "POST", "/inbox/bulk", url.Values{"action": {"reviewers"}, "id": {"acme/" + d2}, "reviewer": {"bob"}}, hx)
+	if b := rec.Body.String(); !strings.Contains(b, `<span class="mv">1 assigned</span> <span class="sk">· 0 skipped</span>`) {
+		t.Errorf("reviewers assigned: %s", summaryOf(b))
+	}
 }
 
 // The engagements list is a table with counts per engagement.

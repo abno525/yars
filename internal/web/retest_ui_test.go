@@ -71,7 +71,7 @@ func TestNewRetestCopy(t *testing.T) {
 }
 
 // The new retest's ID is free: <eng>-retest, else -2, -3 … after it, as a
-// new template's name is (freeSlug), so the form goes through as it opens.
+// new template's name is (CreateTemplate), so the form goes through as it opens.
 func TestNewRetestFreeID(t *testing.T) {
 	e := setup(t)
 	st := e.srv.Store

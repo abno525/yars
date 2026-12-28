@@ -65,8 +65,8 @@ func sameRows(t *testing.T, what string, got []string, want ...string) {
 
 // changes is the page's count of what is not saved.
 func changes(b string) string {
-	const slot = `<span class="mono chgslot" id="struct-changes">`
-	return strings.TrimPrefix(between(b, slot, "</span>"), slot)
+	_, text, _ := strings.Cut(between(b, `<span class="mono chgslot" id="struct-changes"`, "</span>"), ">")
+	return text
 }
 
 // A ticked report section is an appendix in config.yaml; unticked, the key is

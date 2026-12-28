@@ -144,7 +144,7 @@ func TestCVSSPaste(t *testing.T) {
 // and the editor says so; a 3.1 paste says nothing.
 func TestCVSSPaste30IsSaid(t *testing.T) {
 	e := setup(t)
-	const said = `<p class="error">CVSS:3.0 vector, stored as CVSS:3.1</p>`
+	said := footSays(said30)
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", url.Values{"paste": {"CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}, nil).Body.String()
 	if !strings.Contains(b, "9.8") || !strings.Contains(b, `title="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"`) {
 		t.Fatalf("the 3.0 vector was not taken:\n%s", b)
@@ -153,7 +153,7 @@ func TestCVSSPaste30IsSaid(t *testing.T) {
 		t.Fatalf("the editor does not say the vector is rewritten:\n%s", between(b, `<div class="panelhead">`, `<div class="metrics flush">`))
 	}
 	b = e.do(t, "alice", "POST", fpath+"/cvss/calc", url.Values{"paste": {"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}, nil).Body.String()
-	if strings.Contains(b, "stored as") || strings.Contains(b, `class="error">C`) {
+	if strings.Contains(b, "stored as") || strings.Contains(b, "data-pstate title=") {
 		t.Fatalf("a 3.1 paste is commented:\n%s", between(b, `<div class="panelhead">`, `<div class="metrics flush">`))
 	}
 }
@@ -202,13 +202,18 @@ func TestCVSSSaveUnreadablePaste(t *testing.T) {
 			f := e.opened(t, "alice", "/cvss/edit")
 			f.Set("paste", p)
 			before, meta := e.commits(t), e.meta(t)
-			said := "Could not read pasted vector: "
+			said := "Pasted vector: "
 			if p == vec40a {
 				said = pasteOther
 			}
 			rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil)
-			if b := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(b, `<p class="error">`+said) || !strings.Contains(b, `class="panel editing cvss"`) {
+			b := rec.Body.String()
+			if rec.Code != http.StatusBadRequest || !strings.Contains(b, `<span class="pstate error" data-pstate title="`+said) || !strings.Contains(b, `class="panel editing cvss"`) {
 				t.Fatalf("stored %q, paste %q: %d\n%s", stored, p, rec.Code, b)
+			}
+			// to be corrected in its box
+			if got := editorForm(b).Get("paste"); got != p {
+				t.Fatalf("stored %q, paste %q: the box holds %q", stored, p, got)
 			}
 			if e.commits(t) != before || e.meta(t) != meta {
 				t.Fatalf("stored %q, paste %q wrote:\n%s", stored, p, e.meta(t))
@@ -221,6 +226,43 @@ func TestCVSSSaveUnreadablePaste(t *testing.T) {
 	if rec := e.do(t, "alice", "POST", fpath+"/cvss", f, nil); rec.Code != 200 || strings.Contains(e.meta(t), "cvss: CVSS") {
 		t.Fatalf("a clear with a paste: %d\n%s", rec.Code, e.meta(t))
 	}
+}
+
+// A pasted vector that cannot be read stays in its box, marked, for one letter
+// to be corrected. The box counts: every pick says again what is wrong, and
+// Save waits until it is right or empty. The message is in the foot, so no row
+// moves for it, and goes before the count of missing reasons there.
+func TestCVSSRefusedPasteStays(t *testing.T) {
+	e := setup(t)
+	e.rated(t)
+	const typo, right = "CVSS:3.1/AV:N/AC:X/PR:N/UI:N/S:U/C:H/I:H/A:N", "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N"
+	const says = `<span class="pstate error" data-pstate title="Pasted vector: invalid value X for AC`
+	box := func(value string) string {
+		return ` aria-label="Paste vector" value="` + value + `" aria-invalid="true" data-dirty data-enter`
+	}
+	rows := func(b string) string { return between(b, `<div class="panelhead">`, `<div class="metrics flush">`) }
+
+	open := e.do(t, "alice", "GET", fshort+"/cvss/edit", nil, hxReq).Body.String()
+	b := e.calc(t, with(editorForm(open), "paste", typo))
+	wantAll(t, "Apply", b, box(typo), says)
+	if strings.Contains(rows(b), "error") || strings.Contains(open, "data-dirty") {
+		t.Errorf("above the metrics:\n%s", rows(b))
+	}
+	b = e.calc(t, with(editorForm(b), "PR", "L"))
+	wantAll(t, "a pick after it", b, box(typo), says)
+	if strings.Contains(b, "missing</span>") {
+		t.Error("the foot counts reasons beside the message")
+	}
+	before := e.commits(t)
+	if rec := e.saveCVSS(t, "alice", editorForm(b)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), box(typo)) || e.commits(t) != before {
+		t.Errorf("Save: %d, %d commits", rec.Code, e.commits(t)-before)
+	}
+
+	fixed := e.calc(t, with(editorForm(b), "paste", right))
+	if editorForm(fixed).Get("paste") != "" || strings.Contains(fixed, says) || !strings.Contains(fixed, `title="`+right+`"`) {
+		t.Errorf("corrected:\n%s", fixed)
+	}
+	e.saved(t, "emptied", with(editorForm(b), "paste", " "), "set CVSS "+scoreOf(t, strings.Replace(vec98, "PR:N", "PR:L", 1)))
 }
 
 func TestFindingForeignCVSS(t *testing.T) {
@@ -395,11 +437,11 @@ func TestCVSSReasonKeptWhenToggled(t *testing.T) {
 	// AC switched back to standard while a typed reason exists: kept in
 	// sight, in an optional box
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", vecForm(map[string]string{"AC": "L", "reason_AC": "typed text"}), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_AC" id="reason-AC" rows="2">typed text</textarea>`) || strings.Contains(b, `type="hidden" name="reason_AC"`) {
+	if !strings.Contains(b, reasonTag("AC")+`>typed text</textarea>`) || strings.Contains(b, `type="hidden" name="reason_AC"`) {
 		t.Fatalf("typed reason dropped:\n%s", b)
 	}
 	b = e.do(t, "alice", "POST", fpath+"/cvss/calc", vecForm(map[string]string{"AC": "H", "reason_AC": "typed text"}), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_AC" id="reason-AC" rows="2">typed text</textarea>`) {
+	if !strings.Contains(b, reasonTag("AC")+`>typed text</textarea>`) {
 		t.Fatalf("typed reason not restored:\n%s", b)
 	}
 }
@@ -425,16 +467,16 @@ func TestCVSSEditorReasonGoesWithItsValue(t *testing.T) {
 	const mark = `<input type="hidden" name="reasoncut_PR" value="1">`
 	// PR:L to PR:H, the page sends the stored words along
 	b := e.do(t, "alice", "POST", fpath+"/cvss/calc", form(map[string]string{"PR": "H"}), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_PR" id="reason-PR" rows="2" aria-invalid="true" placeholder="Required"></textarea>`) || !strings.Contains(b, `<span class="pstate error" data-pstate>1 reason missing</span>`) || !strings.Contains(b, mark) {
+	if !strings.Contains(b, reasonTag("PR")+` aria-invalid="true" placeholder="Required"></textarea>`) || !strings.Contains(b, `<span class="pstate error" data-pstate>1 reason missing</span>`) || !strings.Contains(b, mark) {
 		t.Fatalf("the old reason is offered for the new value:\n%s", between(b, `<div class="reasoning flush">`, "</form>"))
 	}
-	if !strings.Contains(b, `<textarea name="reason_AC" id="reason-AC" rows="2">race</textarea>`) {
+	if !strings.Contains(b, reasonTag("AC")+`>race</textarea>`) {
 		t.Fatal("the reason of a metric that did not change is gone")
 	}
 	// back to PR:L with the emptied field: the stored reason shows again
 	back := map[string]string{"reason_PR": "", "reasoncut_PR": "1"}
 	b = e.do(t, "alice", "POST", fpath+"/cvss/calc", form(back), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_PR" id="reason-PR" rows="2">low account</textarea>`) || strings.Contains(b, "reasoncut_PR") || strings.Contains(b, "missing</span>") {
+	if !strings.Contains(b, reasonTag("PR")+`>low account</textarea>`) || strings.Contains(b, "reasoncut_PR") || strings.Contains(b, "missing</span>") {
 		t.Fatalf("the stored reason did not come back:\n%s", between(b, `<div class="reasoning flush">`, "</form>"))
 	}
 	// and a Save from there keeps it
@@ -444,7 +486,7 @@ func TestCVSSEditorReasonGoesWithItsValue(t *testing.T) {
 	// words typed into the emptied field are the user's, also the same words
 	typed := map[string]string{"PR": "H", "reasoncut_PR": "1"}
 	b = e.do(t, "alice", "POST", fpath+"/cvss/calc", form(typed), nil).Body.String()
-	if !strings.Contains(b, `<textarea name="reason_PR" id="reason-PR" rows="2">low account</textarea>`) || !strings.Contains(b, mark) {
+	if !strings.Contains(b, reasonTag("PR")+`>low account</textarea>`) || !strings.Contains(b, mark) {
 		t.Fatalf("typed words were emptied:\n%s", between(b, `<div class="reasoning flush">`, "</form>"))
 	}
 	if rec := e.do(t, "alice", "POST", fpath+"/cvss", form(typed), nil); rec.Code != 200 || !strings.Contains(e.meta(t), "PR:H/") || !strings.Contains(e.meta(t), "PR: low account") {

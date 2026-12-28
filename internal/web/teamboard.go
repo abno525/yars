@@ -240,6 +240,7 @@ func (q boardQuery) values(n string) url.Values {
 
 // boardPage is the board tab with q's view, note sel open (see teamBoardFor).
 func (s *Server) boardPage(r *http.Request, eng string, q boardQuery, sel int) (*page, error) {
+	since := s.Events.StreamID(s.Events.Last())
 	// the board first: it marks the note it opens seen, then the tab counts
 	tb, err := s.teamBoardFor(auth.UserFrom(r.Context()), eng, q, sel)
 	if err != nil {
@@ -249,7 +250,7 @@ func (s *Server) boardPage(r *http.Request, eng string, q boardQuery, sel int) (
 	if err != nil {
 		return nil, err
 	}
-	p.TeamBoard = tb
+	p.TeamBoard, p.Since = tb, since // of before the board was read
 	return p, nil
 }
 

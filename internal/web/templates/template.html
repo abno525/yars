@@ -2,20 +2,21 @@
 {{$t := .Tpl}}
 <div class="titlerow">
   <div class="titlecol">
-    <nav class="crumbs"><a href="/templates">Templates</a><span class="sep" aria-hidden="true">/</span><span class="idchip">v{{$t.Own.Version}}</span></nav>
+    <nav class="crumbs"><a href="/templates">Templates</a><span class="sep" aria-hidden="true">/</span>{{template "tpl_ver" $t}}</nav>
     <h1 title="{{$t.Title}}">{{$t.Title}}</h1>
   </div>
   <div class="actions">
-    <span class="mono usedcount" title="{{$t.Slug}}">Owner {{$t.Own.Owner}} · Used {{$t.Used}} · {{$t.Own.EditedBy}} · {{$t.Own.EditedOn}}</span>
+    {{template "tpl_used" $t}}
     <a class="btn secondary w128" href="/templates/{{$t.Slug}}/history" aria-keyshortcuts="Shift+H">History</a>
     {{if $t.CanEdit}}<form method="post" action="/templates/{{$t.Slug}}/delete"><button class="btn danger w128" data-confirm="Delete template?">Delete</button></form>{{end}}
   </div>
 </div>
 {{if $t.CanEdit}}
-<form class="panel" method="post" action="/templates/{{$t.Slug}}">
+<form class="panel" method="post" action="/templates/{{$t.Slug}}" data-guard data-nodraft{{if $t.Error}} data-unsaved{{end}}>
   <div class="panelhead"><h2>Template</h2><span class="pstate error" title="{{$t.Error}}">{{$t.Error}}</span></div>
+  <input type="hidden" name="title_was" value="{{$t.TitleWas}}">
   <div class="fgrid tplmeta">
-    <label class="field">Title<input name="title" value="{{$t.Title}}" required></label>
+    <label class="field">Title<input name="title" value="{{$t.Title}}" required maxlength="200"></label>
     {{template "tpl_sev" .CVSS}}
     {{template "tpl_score" .CVSS}}
   </div>

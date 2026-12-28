@@ -23,6 +23,7 @@ On a finding, **More › Save as template** makes a template from it. Give it a 
 - **Details**: the Details rows. They are left out unless you untick the box.
 - **CVSS vector**: the vector and its reasons. An overridden severity stays as the template's severity; with the vector kept, the template has the CVSS rating.
 - **Classification**: the CWE, OWASP and CVE IDs.
+- **Attachments**: the pictures in the sections and the links to files. A template has no files, so they are left out unless you untick the box. The text of a link stays.
 
 The template never takes the finding's id, author, co-authors, finders, affected assets or attachments.
 

@@ -1179,16 +1179,16 @@ document.addEventListener('keydown', function (evt) {
   document.querySelectorAll('.fbulkform').forEach(function (f) { yarsBulkReason(f, null); });
 });
 // Enter on a checkbox of a list (a bulk row, Select all, the bulk picker, an
-// export pick) or of the workflow bar's reviewer picker, or on a metric of
-// the CVSS editor, never submits its form: the browser's implicit
-// submission would press the form's first enabled button, the first Set
-// state entry, Assign all or Clear vector (keys.js presses the CVSS
-// editor's Save instead).
+// export pick and its Select all) or of the workflow bar's reviewer picker,
+// or on a metric of the CVSS editor, never submits its form: the browser's
+// implicit submission would press the form's first enabled button, the first
+// Set state entry, Assign all, Test connection or Clear vector (keys.js
+// presses the CVSS editor's Save instead).
 document.addEventListener('keydown', function (evt) {
   // a CVSS metric: with Ctrl or Shift too
   if (evt.key === 'Enter' && evt.target.matches && evt.target.matches('.cvss-seg input[type=radio]')) { evt.preventDefault(); return; }
   // plain Enter only: Ctrl+Enter in the picker presses its Save (keys.js)
-  if (evt.key === 'Enter' && !evt.ctrlKey && !evt.metaKey && evt.target.matches && evt.target.matches('.fbulkform input[type=checkbox], input[type=checkbox][data-nav], .picker input[type=checkbox]')) evt.preventDefault();
+  if (evt.key === 'Enter' && !evt.ctrlKey && !evt.metaKey && evt.target.matches && evt.target.matches('.fbulkform input[type=checkbox], input[type=checkbox][data-nav], [data-pick-every], .picker input[type=checkbox]')) evt.preventDefault();
 });
 // While a run is out every bar button is disabled (hx-disabled-elt), so a
 // double click sends one request; a refused run (403, 422: a toast, no swap)
@@ -1465,13 +1465,23 @@ if (yarsGrows && window.ResizeObserver) {
 // from what the server sent (defaultValue), or a marked select does
 // (yarsPicked), or the server returned the
 // user's own text after a conflict (data-dirty), or the server says the
-// form as drawn is not what is saved (data-unsaved: rows removed).
+// form as drawn is not what is saved (data-unsaved: rows removed; on
+// something in the form that is drawn without the rest of it: the count of
+// changes in Structure). In a plain form (method=post) every field counts: no
+// answer draws it anew when something is picked.
 function yarsDirty(scope) {
-  if ((scope.matches && scope.matches('form[data-guard][data-unsaved]')) || scope.querySelector('form[data-guard][data-unsaved]')) return true;
+  if ((scope.matches && scope.matches('form[data-guard][data-unsaved]')) || scope.querySelector('form[data-guard][data-unsaved], form[data-guard] [data-unsaved]')) return true;
   // an input with no type is a text box too (the team board's new lead)
   return Array.prototype.some.call(scope.querySelectorAll('form[data-guard] textarea, form[data-guard] input[type=text], form[data-guard] input[type=date], form[data-guard] input:not([type])'), function (i) {
     return yarsChanged(i);
-  }) || Array.prototype.some.call(scope.querySelectorAll('form[data-guard] select[data-draft]'), yarsPicked);
+  }) || Array.prototype.some.call(scope.querySelectorAll('form[data-guard] select[data-draft]'), yarsPicked) ||
+    Array.prototype.some.call(scope.querySelectorAll('form[data-guard][method=post] input, form[data-guard][method=post] select'), yarsMoved);
+}
+// yarsMoved: a field of a plain form is not as the server sent it.
+function yarsMoved(i) {
+  if (i.tagName === 'SELECT') return yarsPicked(i);
+  if (i.type === 'radio' || i.type === 'checkbox') return i.checked !== i.defaultChecked;
+  return i.type === 'file' ? i.files.length > 0 : yarsChanged(i);
 }
 // yarsDirtyBeside: a guarded form other than f, which is being sent, holds
 // something unsaved.
@@ -1918,7 +1928,7 @@ function yarsNotSaved(state) {
     if (!yarsDirty(form)) return;
     yarsDraftWrite(form, true);
     var st = form.querySelector('[data-pstate]');
-    if (st) { st.textContent = state; st.classList.add('error'); }
+    if (st) { st.textContent = st.title = state; st.classList.add('error'); }
   });
 }
 // A 401 nobody asked for (a poll, a presence beat) shows the toast once per

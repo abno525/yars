@@ -134,7 +134,7 @@ func (s *Server) sentPart(r *http.Request, ref store.FindingRef, key string, for
 			},
 		}
 		switch {
-		case c.v.pasteBad:
+		case c.v.BadPaste != "":
 			// a paste it cannot read is the user's, also in an editor
 			// otherwise as it opened
 			ed.part = store.Refused{Err: store.ErrInvalidValue}

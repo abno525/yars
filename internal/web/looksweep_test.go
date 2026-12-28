@@ -69,13 +69,22 @@ func TestOpenDangerButtonReadsInTheDark(t *testing.T) {
 // inside it, so nothing moves.
 func TestOneMarkForARefusedField(t *testing.T) {
 	css := styleSheet(t)
-	const form = ":is(.reasons, .nefield, .rf, .tbcomposer, .tbfields) :is(input, textarea)[aria-invalid=true]"
+	const form = ":is(.reasons, .paste, .nefield, .rf, .tbcomposer, .tbfields) :is(input, textarea)[aria-invalid=true]"
 	css.exactly(t, form, "border: 1px solid var(--red)", "box-shadow: inset 0 0 0 1px var(--red)")
 	if all := css.selectorsWith("[aria-invalid=true]"); len(all) != 1 {
 		t.Errorf("a mark of its own: %q", all)
 	}
 	// after what sets the border of the field itself
 	css.after(t, "", form, ".regex input.monoin")
+}
+
+// The colour of a button that is off is too faint for a word that is read: the
+// severity and score of a withdrawn finding, "optional" in the MCP guide.
+func TestReadWordsAreNotAsFaintAsButtonsThatAreOff(t *testing.T) {
+	css := styleSheet(t)
+	for _, sel := range []string{".titlecol:has(.withdrawn-title) .sevpill .tag", ".prow .op"} {
+		css.want(t, sel, "color: var(--muted)")
+	}
 }
 
 // A bulk reason looks as every other field does: the focus alone is orange.

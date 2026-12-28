@@ -237,7 +237,7 @@ func TestCalculatorVersionGoneWithoutVector(t *testing.T) {
 func TestPasteOtherVersion(t *testing.T) {
 	e := setup(t)
 	form := with(e.opened(t, "alice", "/cvss/edit"), "paste", vec40a)
-	if b := e.calc(t, form); !strings.Contains(b, `<p class="error">`+pasteOther+`</p>`) || editorForm(b).Get("version") != "3.1" {
+	if b := e.calc(t, form); !strings.Contains(b, footSays(pasteOther)) || editorForm(b).Get("version") != "3.1" {
 		t.Fatalf("Apply:\n%s", b)
 	}
 	e.refused(t, "Save", form, http.StatusBadRequest, pasteOther)

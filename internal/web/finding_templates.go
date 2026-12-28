@@ -92,8 +92,10 @@ type tplView struct {
 	Preview   tplPreview
 	// one template (edit page; its severity and CVSS are the page's CVSS)
 	Slug, Title, Error string
+	TitleWas           string // the title the Template panel was drawn with
 	Used               int
 	Own                tplOwner
+	OOB                bool // the head sent along with a saved panel (execSaved)
 	Panels             []panel
 	// Save as template
 	Strip []tplStrip
@@ -182,32 +184,17 @@ func (s *Server) templatesPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "templates.html", p)
 }
 
-// freeSlug is a template name from title that no template has yet.
-func (s *Server) freeSlug(title string) string {
-	base := store.Slug(title)
-	slug := base
-	for i := 2; ; i++ {
-		if _, err := s.Store.Template(slug); errors.Is(err, store.ErrNotFound) && slug != "new" {
-			return slug
-		}
-		slug = fmt.Sprintf("%s-%d", base, i)
-	}
-}
-
 func (s *Server) templateCreate(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	if s.denyTemplates(w, u) {
 		return
 	}
-	title := strings.TrimSpace(r.FormValue("title"))
-	if title == "" || strings.ContainsAny(title, "\r\n") {
-		http.Error(w, "a template needs a one-line title", http.StatusBadRequest)
+	title := r.FormValue("title")
+	slug, err := s.Store.CreateTemplate(title, s.Store.NewTemplate(title), u)
+	if errors.Is(err, store.ErrInvalidValue) {
+		http.Error(w, store.Refusal(err), http.StatusBadRequest)
 		return
 	}
-	slug := s.freeSlug(title)
-	err := s.Store.SaveTemplate(slug, u, func(*finding.Finding) (*finding.Finding, error) {
-		return s.Store.NewTemplate(title), nil
-	})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -226,22 +213,50 @@ func (s *Server) tplPanel(t store.Template, name string, edit bool) panel {
 	return p
 }
 
-func (s *Server) templateView(t store.Template, u config.User) (tplView, error) {
-	v := tplView{CanEdit: canEditTemplates(u), Slug: t.Slug, Title: t.F.Meta.Title}
+// templateHead is what the head of slug's page says: its versions, who made and
+// last edited it, and how often it is used.
+func (s *Server) templateHead(slug string) (tplView, error) {
+	v := tplView{Slug: slug}
 	use, err := s.Index.TemplateUse()
 	if err != nil {
 		return v, err
 	}
-	v.Used = use[t.Slug]
+	v.Used = use[slug]
 	hist, err := s.Store.TemplateHistories()
 	if err != nil {
 		return v, err
 	}
-	v.Own = ownerOf(hist[t.Slug], true)
+	v.Own = ownerOf(hist[slug], true)
+	return v, nil
+}
+
+func (s *Server) templateView(t store.Template, u config.User) (tplView, error) {
+	v, err := s.templateHead(t.Slug)
+	v.CanEdit, v.Title, v.TitleWas = canEditTemplates(u), t.F.Meta.Title, t.F.Meta.Title
+	if err != nil {
+		return v, err
+	}
 	for _, n := range s.sectionNames(t.F) {
 		v.Panels = append(v.Panels, s.tplPanel(t, n, v.CanEdit))
 	}
 	return v, nil
+}
+
+// execSaved answers the read panel tmpl after a save of x. A template's save
+// is a new version, so the two parts of its page's head that name it go along,
+// out of band.
+func (s *Server) execSaved(w http.ResponseWriter, x subject, tmpl string, data any) {
+	all := []drawn{{tmpl, data}}
+	if x.Tpl != "" {
+		head, err := s.templateHead(x.Tpl)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		head.OOB = true
+		all = append(all, drawn{"tpl_ver", head}, drawn{"tpl_used", head})
+	}
+	s.execAll(w, http.StatusOK, "finding.html", all...)
 }
 
 // renderTemplate draws a template's page: the Template panel, then the
@@ -313,43 +328,45 @@ func (s *Server) templateSaveMeta(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slug := r.PathValue("slug")
-	title := strings.TrimSpace(r.FormValue("title"))
-	sev, picked := r.FormValue("severity"), r.Form.Has("severity")
-	var bad string
-	switch {
-	case title == "" || strings.ContainsAny(title, "\r\n"):
-		bad = "Title: one line"
-	case sev != "" && !slices.Contains(s.conf().Severities, sev):
-		bad = "Severity: unknown " + sev
-	}
-	if bad == "" {
-		err := s.Store.SaveTemplate(slug, u, func(cur *finding.Finding) (*finding.Finding, error) {
-			if cur == nil {
-				return nil, store.ErrNotFound
-			}
-			if !picked {
-				// the form shows no severity to pick: the template's stays
-				sev = cur.Meta.Severity
-			}
-			sev = cvss.Derive(cur.Meta.CVSS, sev)
-			if err := cur.SetMeta("title", title); err != nil {
-				return nil, err
-			}
-			return cur, cur.SetMeta("severity", sev)
-		})
-		if err != nil {
-			s.fail(w, err)
-			return
+	// only what was changed on the form is saved (nil: it stays): a page opened
+	// before somebody else changed the title or the severity does not put the
+	// older one back. A form without a severity shows none to pick.
+	changed := func(name string) *string {
+		v := r.FormValue(name)
+		if !r.Form.Has(name) || r.Form.Has(name+"_was") && v == r.FormValue(name+"_was") {
+			return nil
 		}
-		http.Redirect(w, r, "/templates/"+slug, http.StatusSeeOther)
+		return &v
+	}
+	title, sev := changed("title"), changed("severity")
+	refuse := func(why string) {
+		s.renderTemplate(w, r, http.StatusBadRequest, slug, func(p *page) {
+			keep := func(name string, now, was *string) {
+				if *now = r.FormValue(name); r.Form.Has(name + "_was") {
+					*was = r.FormValue(name + "_was")
+				}
+			}
+			p.Tpl.Error = why
+			keep("title", &p.Tpl.Title, &p.Tpl.TitleWas)
+			if r.Form.Has("severity") && !p.CVSS.HasStored {
+				keep("severity", &p.CVSS.Severity, &p.CVSS.SevWas)
+			}
+		})
+	}
+	if sev != nil && *sev != "" && !slices.Contains(s.conf().Severities, *sev) {
+		refuse("Severity: unknown " + *sev)
 		return
 	}
-	s.renderTemplate(w, r, http.StatusBadRequest, slug, func(p *page) {
-		p.Tpl.Title, p.Tpl.Error = title, bad
-		if picked && !p.CVSS.HasStored {
-			p.CVSS.Severity = sev
-		}
-	})
+	err := s.Store.UpdateTemplateHead(slug, title, sev, u)
+	if errors.Is(err, store.ErrInvalidValue) {
+		refuse(store.Refusal(err))
+		return
+	}
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/templates/"+slug, http.StatusSeeOther)
 }
 
 func (s *Server) templateDelete(w http.ResponseWriter, r *http.Request) {
@@ -419,7 +436,7 @@ func (s *Server) templateSectionSave(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.exec(w, "template.html", "panel", s.tplPanel(t, name, true))
+	s.execSaved(w, ofTemplate(t), "panel", s.tplPanel(t, name, true))
 }
 
 // previewPlain renders Markdown for editors outside an engagement.
@@ -448,6 +465,9 @@ func stripOf(ref store.FindingRef, on map[string]bool) []tplStrip {
 	if ids := m.References.Items(); len(ids) > 0 {
 		out = append(out, tplStrip{Key: "refs", Label: "Classification", Value: strings.Join(ids, ", "), On: on["refs"]})
 	}
+	if names := store.LinkedAttachments(ref.F); len(names) > 0 {
+		out = append(out, tplStrip{Key: "attachments", Label: "Attachments", Value: strings.Join(names, ", "), On: on["attachments"]})
+	}
 	return out
 }
 
@@ -470,7 +490,7 @@ func (s *Server) saveAsTemplateForm(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.saveAsTemplatePage(w, r, http.StatusOK, ref, ref.F.Meta.Title, map[string]bool{"details": true}, "")
+	s.saveAsTemplatePage(w, r, http.StatusOK, ref, ref.F.Meta.Title, map[string]bool{"details": true, "attachments": true}, "")
 }
 
 // saveAsTemplate makes a new template from a finding: its sections,
@@ -486,14 +506,10 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.ParseForm()
-	title := strings.TrimSpace(r.FormValue("title"))
+	title := store.CleanTitle(r.FormValue("title"))
 	on := map[string]bool{}
 	for _, k := range r.PostForm["strip"] {
 		on[k] = true
-	}
-	if title == "" || strings.ContainsAny(title, "\r\n") {
-		s.saveAsTemplatePage(w, r, http.StatusBadRequest, ref, title, on, "Title: one line")
-		return
 	}
 	all, err := s.Store.Templates()
 	if err != nil {
@@ -506,45 +522,14 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	slug := s.freeSlug(title)
-	raw := ref.F.Bytes()
-	errExists := errors.New("exists")
-	err = s.Store.SaveTemplate(slug, u, func(cur *finding.Finding) (*finding.Finding, error) {
-		if cur != nil {
-			return nil, errExists
-		}
-		f, err := finding.Parse(raw)
-		if err != nil {
-			return nil, err
-		}
-		drop := []string{"id", "author", "co_authors", "found_by", store.TemplateKey, store.TemplateCommitKey, store.TemplateFieldsKey, "assets", "severity_reason", "retest_result"}
-		if on["details"] {
-			drop = append(drop, "details")
-		}
-		if on["refs"] {
-			drop = append(drop, "references")
-		}
-		// a template takes no override: its vector sets its severity, and
-		// without one it keeps the severity the finding shows
-		sev := cvss.Derive(f.Meta.CVSS, f.Meta.Severity)
-		if on["cvss"] {
-			drop = append(drop, "cvss", "cvss_reasons")
-			sev = store.SeverityOf(f.Meta)
-		}
-		if sev != f.Meta.Severity {
-			if err := f.SetMeta("severity", sev); err != nil {
-				return nil, err
-			}
-		}
-		for _, k := range drop {
-			if err := f.SetMeta(k, nil); err != nil {
-				return nil, err
-			}
-		}
-		return f, f.SetMeta("title", title)
-	})
-	if errors.Is(err, errExists) {
-		s.saveAsTemplatePage(w, r, http.StatusBadRequest, ref, title, on, "Template "+slug+" exists")
+	f, err := templateOf(ref, on)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	slug, err := s.Store.CreateTemplate(title, f, u)
+	if errors.Is(err, store.ErrInvalidValue) {
+		s.saveAsTemplatePage(w, r, http.StatusBadRequest, ref, title, on, store.Refusal(err))
 		return
 	}
 	if err != nil {
@@ -552,6 +537,43 @@ func (s *Server) saveAsTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/templates/"+slug, http.StatusSeeOther)
+}
+
+// templateOf is the finding ref as a new template, without what strip names
+// (stripOf).
+func templateOf(ref store.FindingRef, strip map[string]bool) (*finding.Finding, error) {
+	f, err := finding.Parse(ref.F.Bytes())
+	if err != nil {
+		return nil, err
+	}
+	drop := []string{"id", "author", "co_authors", "found_by", store.TemplateKey, store.TemplateCommitKey, store.TemplateFieldsKey, "assets", "severity_reason", "retest_result"}
+	if strip["details"] {
+		drop = append(drop, "details")
+	}
+	if strip["refs"] {
+		drop = append(drop, "references")
+	}
+	if strip["attachments"] {
+		store.UnlinkAttachments(f)
+	}
+	// a template takes no override: its vector sets its severity, and
+	// without one it keeps the severity the finding shows
+	sev := cvss.Derive(f.Meta.CVSS, f.Meta.Severity)
+	if strip["cvss"] {
+		drop = append(drop, "cvss", "cvss_reasons")
+		sev = store.SeverityOf(f.Meta)
+	}
+	if sev != f.Meta.Severity {
+		if err := f.SetMeta("severity", sev); err != nil {
+			return nil, err
+		}
+	}
+	for _, k := range drop {
+		if err := f.SetMeta(k, nil); err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
 }
 
 // pickerView is the template picker of the new finding page: the rows

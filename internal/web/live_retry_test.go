@@ -16,7 +16,7 @@ func TestSSERetriesFromPolling(t *testing.T) {
 	if !strings.Contains(poll, "if (!es) connect();") || !strings.Contains(poll, "document.hidden") || !strings.Contains(poll, "fire('poll')") {
 		t.Errorf("the poll tick does not try the stream again:\n%s", poll)
 	}
-	conn := jsFunc(t, js, "function connect()", "\n  }\n")
+	conn := jsFunc(t, js, "function connect(from)", "\n  }\n")
 	open := jsFunc(t, conn, "s.onopen = function () {", "\n    };")
 	for _, want := range []string{"if (es !== s) return;", "if (pollTimer)", "stopPolling();", "fire('resync');"} {
 		if !strings.Contains(open, want) {
@@ -32,8 +32,11 @@ func TestSSERetriesFromPolling(t *testing.T) {
 	if i := strings.Index(vis, "} else if (pollTimer) {"); i < 0 || !strings.Contains(vis[i:], "if (!es) connect();") {
 		t.Errorf("a shown tab keeps polling without trying the stream:\n%s", vis)
 	}
-	if strings.Contains(js, "connect(url)") {
-		t.Error("connect takes no argument")
+	// only a page's first stream says where it begins: one that comes after
+	// polling or a hidden tab would name a point long gone
+	calls := strings.ReplaceAll(strings.Replace(js, "function connect(from)", "", 1), "connect()", "")
+	if strings.Count(calls, "connect(") != 1 || !strings.Contains(calls, "if (!document.hidden) connect(document.body.getAttribute('data-sse-from'));") {
+		t.Error("connect gets an argument from another place than start")
 	}
 
 	app := script(t, "app.js")

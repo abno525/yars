@@ -108,7 +108,8 @@ func (s *Server) sectionPanel(at, name, body string) panel {
 // returns the answer's status. conflict is what it says when somebody else
 // saved the section meanwhile: their text is shown too.
 func (p *panel) refuse(body string, err error, conflict string) int {
-	p.Raw, p.Error = body, err.Error()
+	// the foot has room for the reason, not for what the editor says already
+	p.Raw, p.Error = body, strings.TrimPrefix(err.Error(), store.ErrInvalidBody.Error()+": ")
 	if !errors.Is(err, store.ErrConflict) {
 		return http.StatusBadRequest
 	}

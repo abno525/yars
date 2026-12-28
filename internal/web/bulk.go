@@ -301,7 +301,8 @@ type bulkBar struct {
 	Skipped  map[string]string // rows the last run skipped: why
 	Selected int               // ticked rows shown
 	Ran      bool              // a run's summary is shown
-	Moved    int
+	Done     int
+	Did      string // what was done to them: moved, or assigned
 	Skip     int
 }
 
@@ -418,7 +419,10 @@ func (s *Server) gatedRows(f workflow.Flow, rows []index.Row) map[string]bool {
 // ran marks the outcome of a run on the bar: the selection stays ticked,
 // skipped rows are tinted and the summary counts both.
 func (b *bulkBar) ran(v bulkView) {
-	b.Ran, b.Moved, b.Skip = true, v.OK, v.Denied
+	b.Ran, b.Done, b.Did, b.Skip = true, v.OK, "moved", v.Denied
+	if v.Action == "reviewers" { // no state was changed
+		b.Did = "assigned"
+	}
 	b.Picked, b.Skipped = map[string]bool{}, map[string]string{}
 	for _, it := range v.Items {
 		if it.Dir == "" {
