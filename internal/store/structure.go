@@ -39,8 +39,8 @@ type StructureSaved struct {
 	Findings int    // the findings and templates a rename changed
 }
 
-// NameInUse refuses a structure without a name that findings or templates
-// still use.
+// NameInUse refuses a structure without a name that findings, engagements or
+// templates still use.
 type NameInUse struct{ Use NameUse }
 
 func (e *NameInUse) Error() string { return e.Use.String() }
@@ -120,18 +120,6 @@ func (s *Store) SaveStructure(ch StructureChange, who Actor) (saved StructureSav
 	if err := nameOfAnother(ch); err != nil {
 		return saved, err
 	}
-	if err := s.removedInUse(ch); err != nil {
-		return saved, err
-	}
-	// tried before the save, so that no rename is left half done
-	for _, l := range ch.Renames.lists() {
-		if err := s.RenameConflict(l.list, l.renames); err != nil {
-			return saved, err
-		}
-	}
-	if err := s.freeReportNames(ch, who); err != nil {
-		return saved, err
-	}
 	a := who.GitAuthor()
 	loaded, n, err := s.writeStructure(ch, who)
 	if err != nil {
@@ -204,6 +192,11 @@ func (s *Store) writeStructure(ch StructureChange, who Actor) (loaded config.Con
 		if BodyHash(string(raw)) != ch.Base {
 			return nil, ErrConflict
 		}
+		// here and not before the wait for the lock: what is written meanwhile
+		// counts, and a page that is out of date is told so first
+		if err := s.structureFits(ch); err != nil {
+			return nil, err
+		}
 		b, err := config.SetStructure(raw, ch.Now)
 		if err != nil {
 			return nil, err
@@ -265,15 +258,31 @@ func retargetRules(dir string, read func(string) ([]byte, error), targets map[st
 	return files, n, nil
 }
 
-// removedInUse refuses a structure that removes a name findings or templates
-// still use (NameInUse, the first of them). A renamed name does not count: it
-// is renamed in place.
+// structureFits refuses a structure without a name that is in use, and one whose
+// renames would stop at a finding, a template or a text of the report: none is
+// left half done.
+func (s *Store) structureFits(ch StructureChange) error {
+	if err := s.removedInUse(ch); err != nil {
+		return err
+	}
+	for _, l := range ch.Renames.lists() {
+		if err := s.RenameConflict(l.list, l.renames); err != nil {
+			return err
+		}
+	}
+	return s.reportNamesFree(ch)
+}
+
+// removedInUse refuses a structure that removes a name findings, engagements or
+// templates still use (NameInUse, the first of them). A renamed name does not
+// count: it is renamed in place.
 func (s *Store) removedInUse(ch StructureChange) error {
 	now := ch.Now
 	for _, l := range ch.Renames.lists() {
 		names := l.of(&now)
 		*names = slices.AppendSeq(slices.Clone(*names), maps.Keys(l.renames))
 	}
+	now.ReportSections = slices.AppendSeq(slices.Clone(now.ReportSections), maps.Keys(ch.Renames.Reports))
 	tpls, err := s.Templates()
 	if err != nil {
 		return err

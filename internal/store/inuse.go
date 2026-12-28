@@ -9,11 +9,11 @@ import (
 	"github.com/abno525/yars/internal/finding"
 )
 
-// NameUse is a section, severity or details row name a new configuration
-// drops while findings still use it: those findings' "engagement/F-001", and
-// the other users DroppedInUse lists.
+// NameUse is a section, severity, details row or report section name a new
+// configuration drops while findings or engagements still use it: those
+// findings' "engagement/F-001", and the other users DroppedInUse lists.
 type NameUse struct {
-	List, Name string // List: "section", "severity" or "details row"
+	List, Name string // List: "section", "severity", "details row" or "report section"
 	Findings   []string
 	// Others are those of Findings that the reader may not see: they are
 	// counted and not named (SeenBy).
@@ -105,9 +105,10 @@ func usersOf(list []string) string {
 // severities and details rows that a finding of any engagement (archived
 // and withdrawn ones too) still uses: a section with text, its severity, a
 // details row with a value. A severity is also in use as the overall risk of
-// an engagement ("engagement acme"), listed after the findings. A name that
-// only moved, or nothing uses, is not listed. extra are further users by label
-// (templates: "template x.md"), listed last in label order.
+// an engagement ("engagement acme"), listed after the findings, and a report
+// section in each engagement that has a text in it. A name that only moved, or
+// nothing uses, is not listed. extra are further users by label (templates:
+// "template x.md"), listed last in label order.
 func (s *Store) DroppedInUse(old, now config.Config, extra map[string]*finding.Finding) ([]NameUse, error) {
 	labels := make([]string, 0, len(extra))
 	for l := range extra {
@@ -170,6 +171,37 @@ func (s *Store) DroppedInUse(old, now config.Config, extra map[string]*finding.F
 			if len(u.Findings) > 0 {
 				out = append(out, u)
 			}
+		}
+	}
+	reports, err := s.droppedReports(old.ReportSections, now.ReportSections)
+	return append(out, reports...), err
+}
+
+// droppedReports is DroppedInUse for the report sections: without its row a text
+// is on no Report tab and in no report. One whose file a name of now has too is
+// shown under that name.
+func (s *Store) droppedReports(was, now []string) ([]NameUse, error) {
+	var out []NameUse
+	for _, n := range was {
+		if slices.ContainsFunc(now, func(x string) bool { return ReportFile(x) == ReportFile(n) }) {
+			continue
+		}
+		engs, err := s.ListEngagements()
+		if err != nil {
+			return nil, err
+		}
+		u := NameUse{List: "report section", Name: n}
+		for _, e := range engs {
+			text, err := s.ReportSection(e.ID, n)
+			if err != nil {
+				return nil, reportStop(e.ID, err)
+			}
+			if strings.TrimSpace(text) != "" {
+				u.Findings = append(u.Findings, "engagement "+e.ID)
+			}
+		}
+		if len(u.Findings) > 0 {
+			out = append(out, u)
 		}
 	}
 	return out, nil
