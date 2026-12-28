@@ -61,7 +61,8 @@ What changed for people who run or use YARS. Newest first.
 - **Save** in Redact without a new box or mask changes nothing in the finding and makes no commit. On a file that was redacted before, it takes the redacted file to the retest copies that still have the original ([docs/git.md](docs/git.md#purge-and-redaction)).
 - A redaction is noted in the database before it is committed. When the note or the commit fails, the dialog says `Not redacted: the original is still there`, and the file is as it was.
 - A purge that changed nothing says `Not purged: the original is still there`, or `the file is still there` for a file kept outside git.
-- `yars check` reads every finding and names one whose `finding.md` cannot be read, with the reason ([docs/deploy.md](docs/deploy.md#check-a-data-folder)).
+- `yars check` reads every engagement and finding, and names each `engagement.yaml` and `finding.md` that cannot be read, with the reason ([docs/deploy.md](docs/deploy.md#check-a-data-folder)).
+- The reason why such a file cannot be read, in the service log too, has the line and the kind of mistake and no words of the file.
 - The row of a lockout in **Admin › Activity** says `until 2026-12-28 09:15 UTC`. A row from before keeps the time as it was written.
 
 ### Fixed
@@ -136,6 +137,9 @@ What changed for people who run or use YARS. Newest first.
 - **Admin › Rules**: the message of a refused pattern stood over the box Check empty parts. The three boxes are in one line now.
 - The message of a refused Save beside the buttons of a panel has two lines. Before, a narrow panel cut it after a few words, such as `report.html is used by: cl…`.
 - Section in the Checks table and on the Test bench says `Title`, `CVSS`, `Rules` and `AI` (before: `title`, `cvss`, `rules`, `ai`).
+- What **Add user** refuses is said beside its button. In a window under 1600 px the message stood below the form.
+- The name of a destination under **Export › Destinations**, and the section of a hit on the Test bench, have more room.
+- The buttons of an attachment beside the chat keep the distance to the panel's edge that the other tables have.
 
 ## 1.3.0 (2026-12-26)
 
