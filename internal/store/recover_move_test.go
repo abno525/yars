@@ -64,6 +64,9 @@ func TestRecoverMove(t *testing.T) {
 				t.Error("the evidence is gone")
 			}
 			leftNothing(t, dir, other, fd)
+			if l := evidenceFiles(t, dir, other); len(l) != 0 {
+				t.Errorf("%s has the evidence %v", other, l)
+			}
 			recs := out.With(msg)
 			if len(recs) != 1 || len(out.Records()) != 1 || recs[0].Str("eng") != eng || recs[0].Str("finding") != "F-001" || recs[0].Str("to") != "beta" || recs[0].Str("to_finding") != "F-001" {
 				t.Errorf("log:\n%s", out.Text())

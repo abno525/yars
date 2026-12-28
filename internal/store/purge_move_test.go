@@ -25,24 +25,29 @@ func purged(t *testing.T, s *Store) (out []string) {
 	return out
 }
 
-// A move leaves the bytes where the finding was. A purge reaches them, however
-// often it was moved, also in an engagement that is archived since.
+// leftIn puts the bytes back into engagements the finding was in before, where
+// the moves of YARS 1.3.0 and earlier left them.
+func leftIn(t *testing.T, dir string, p Pointer, data []byte, engs ...string) {
+	t.Helper()
+	for _, e := range engs {
+		holdBytes(t, dir, e, p, data)
+	}
+}
+
+// A purge reaches the bytes that moves left where the finding was, however often
+// it was moved, also in an engagement that is archived since.
 func TestPurgeFollowsMove(t *testing.T) {
 	s, dir, fd := newFinding(t)
 	beside(t, s)
 	if err := s.CreateEngagement(Engagement{ID: "gamma", Name: "G"}, alice); err != nil {
 		t.Fatal(err)
 	}
-	_, p := withEvidence(t, s, fd, "cap.pcap")
+	data, p := withEvidence(t, s, fd, "cap.pcap")
 	ref := moveTo(t, s, eng, fd, "beta")
 	ref = moveTo(t, s, "beta", ref.Dir, "gamma")
+	leftIn(t, dir, p, data, eng, "beta")
 	if err := s.Archive(eng, uDora); err != nil {
 		t.Fatal(err)
-	}
-	for _, e := range []string{eng, "beta", "gamma"} {
-		if !EvidenceHeld(dir, e, p) {
-			t.Fatalf("%s does not hold the bytes", e)
-		}
 	}
 	head := commits(t, dir)
 	if err := s.PurgeEvidence("gamma", ref.Dir, "cap.pcap", uDora); err != nil {
@@ -95,12 +100,13 @@ func TestPurgeFollowsMoveThroughDeleted(t *testing.T) {
 			if err := s.CreateEngagement(Engagement{ID: "gamma", Name: "G"}, alice); err != nil {
 				t.Fatal(err)
 			}
-			_, p := withEvidence(t, s, fd, "cap.pcap")
+			data, p := withEvidence(t, s, fd, "cap.pcap")
 			from, ref := eng, load(t, s, fd)
 			for _, to := range c.way {
 				ref = moveTo(t, s, from, ref.Dir, to)
 				from = to
 			}
+			leftIn(t, dir, p, data, eng)
 			goes(t, s, "beta")
 			if to, ok := s.MovedTo(uDora, eng, fd); !ok || to.EngID != "gamma" || to.Dir != ref.Dir {
 				t.Errorf("the old address leads to %s/%s (%v)", to.EngID, to.Dir, ok)
@@ -125,12 +131,13 @@ func TestPurgeFollowsManyMoves(t *testing.T) {
 	if err := s.CreateEngagement(Engagement{ID: "gamma", Name: "G"}, alice); err != nil {
 		t.Fatal(err)
 	}
-	_, p := withEvidence(t, s, fd, "cap.pcap")
+	data, p := withEvidence(t, s, fd, "cap.pcap")
 	ref := moveTo(t, s, eng, fd, "beta")
 	for range 6 {
 		ref = moveTo(t, s, "beta", ref.Dir, "gamma")
 		ref = moveTo(t, s, "gamma", ref.Dir, "beta")
 	}
+	leftIn(t, dir, p, data, eng, "gamma")
 	if err := s.PurgeEvidence("beta", ref.Dir, "cap.pcap", uDora); err != nil {
 		t.Fatal(err)
 	}
@@ -156,6 +163,7 @@ func TestPurgeWithoutTheWayBack(t *testing.T) {
 			addFile(t, s, other.Dir, "same.pcap", data, m17Pen)
 		}
 		ref := moveTo(t, s, eng, fd, "beta")
+		leftIn(t, dir, p, data, eng)
 		if _, err := s.DB().Exec("UPDATE moves SET to_eng = '', to_fid = '', to_dir = ''"); err != nil {
 			t.Fatal(err)
 		}
@@ -180,8 +188,9 @@ func TestPurgeWithoutTheLastWayBack(t *testing.T) {
 	if err := s.CreateEngagement(Engagement{ID: "gamma", Name: "G"}, alice); err != nil {
 		t.Fatal(err)
 	}
-	_, p := withEvidence(t, s, fd, "cap.pcap")
+	data, p := withEvidence(t, s, fd, "cap.pcap")
 	ref := moveTo(t, s, "beta", moveTo(t, s, eng, fd, "beta").Dir, "gamma")
+	leftIn(t, dir, p, data, eng, "beta")
 	if _, err := s.DB().Exec("UPDATE moves SET to_eng = '', to_fid = '', to_dir = '' WHERE from_eng = 'beta'"); err != nil {
 		t.Fatal(err)
 	}
@@ -227,6 +236,7 @@ func TestPurgeFollowsTheOthers(t *testing.T) {
 	beside(t, s)
 	data, p := withEvidence(t, s, fd, "cap.pcap")
 	moveTo(t, s, eng, fd, "beta")
+	leftIn(t, dir, p, data, eng)
 	joins(t, s, "beta", "alice")
 	b, err := s.CreateFinding("beta", "XSS", alice)
 	if err != nil {
@@ -266,7 +276,7 @@ func purgeAgain(t *testing.T, lost bool) {
 	}
 	// a folder in the bytes' place stands for what the system does not remove
 	old := filepath.Join(dir, ".yars", "evidence", eng, p.SHA256)
-	if err := errors.Join(os.Remove(old), os.MkdirAll(filepath.Join(old, "x"), 0o700)); err != nil {
+	if err := os.MkdirAll(filepath.Join(old, "x"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	lg, out := logs.NewRecorder()

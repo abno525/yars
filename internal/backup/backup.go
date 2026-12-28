@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -122,7 +123,8 @@ type meta struct {
 //
 // Evidence can be gigabytes, so no edit waits for it. It is never written in
 // place, and it comes after the repositories: the bytes of every pointer in
-// the ZIP are there too, unless they were purged meanwhile.
+// the ZIP are there too, unless they were purged meanwhile. Those that a finding
+// took along to another engagement meanwhile are fetched from there (carried).
 //
 // The commits are read before the snapshot, and with them the list of
 // engagement folders, the only ones copied. A commit that lands later is in
@@ -230,6 +232,9 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 	if err := b.walkOutside(evidenceDir); err != nil {
 		return cw.n, err
 	}
+	if err := b.carried(d, st.evidence); err != nil {
+		return cw.n, err
+	}
 	// a deletion moves the folder away before it removes any evidence: one that
 	// is still there has all of its evidence in the ZIP
 	for _, id := range copied {
@@ -261,6 +266,7 @@ func Write(w io.Writer, dataDir string, d *db.DB, l Locker, o Options) (int64, e
 type state struct {
 	heads       meta
 	engs, aside []string // aside: the ones whose folder a deletion set aside
+	evidence    []string // the files in evidenceDir, as "acme/<hash>"
 	snap        string   // the copy's path
 }
 
@@ -292,6 +298,9 @@ func readState(dataDir, tmp string, d *db.DB, between func()) (state, error) {
 		}
 		st, err := readHeads(dataDir)
 		if err != nil {
+			return st, err
+		}
+		if st.evidence, err = listEvidence(dataDir); err != nil {
 			return st, err
 		}
 		if between != nil {
@@ -373,6 +382,100 @@ func readHeads(dataDir string) (state, error) {
 	return st, nil
 }
 
+// listEvidence lists the evidence of every engagement, as "acme/<hash>".
+func listEvidence(dataDir string) (files []string, err error) {
+	root := filepath.Join(dataDir, filepath.FromSlash(evidenceDir))
+	engs, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range engs {
+		if !e.IsDir() {
+			continue
+		}
+		held, err := os.ReadDir(filepath.Join(root, e.Name()))
+		if err != nil && !os.IsNotExist(err) { // gone with its engagement
+			return nil, err
+		}
+		for _, f := range held {
+			if rel := e.Name() + "/" + f.Name(); f.Type().IsRegular() && !Skip(evidenceDir+"/"+rel, false) {
+				files = append(files, rel)
+			}
+		}
+	}
+	return files, nil
+}
+
+// carried adds the evidence of was, the files there were when the state was
+// read, that the walk did not find because a move took it out of its engagement
+// since: the repositories in the ZIP have the finding where it was. The bytes are
+// those that an engagement it can be in now holds (movedTo). A file that none of
+// them holds was purged.
+func (b *writer) carried(d *db.DB, was []string) error {
+	for range stateTries {
+		before, err := d.MoveStamp()
+		if err != nil {
+			return err
+		}
+		missing := false
+		to := map[string][]string{} // where the findings of an engagement went
+		for _, rel := range was {
+			if b.evidence[rel] {
+				continue
+			}
+			eng, sha, _ := strings.Cut(rel, "/")
+			if _, read := to[eng]; !read {
+				if to[eng], err = movedTo(d, eng); err != nil {
+					return err
+				}
+			}
+			for _, id := range to[eng] {
+				p := filepath.Join(b.root, filepath.FromSlash(evidenceDir), id, sha)
+				if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() {
+					if err := b.add(p, evidenceDir+"/"+rel, info); err != nil {
+						return err
+					}
+				}
+				if b.evidence[rel] {
+					break
+				}
+			}
+			missing = missing || !b.evidence[rel]
+		}
+		// a file can have gone on to a third engagement while it was looked for
+		if after, err := d.MoveStamp(); err != nil || !missing || after == before {
+			return err
+		}
+	}
+	return errMoved
+}
+
+// movedTo lists eng, where a finding can be back by now, and the engagements that
+// findings of it were moved to, and on from there, also by a move that is not
+// finished.
+func movedTo(d *db.DB, eng string) ([]string, error) {
+	open, err := d.OpenMoves()
+	if err != nil {
+		return nil, err
+	}
+	reached := []string{eng}
+	for i := 0; i < len(reached); i++ {
+		moves, err := d.MovesFrom(reached[i])
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range append(moves, open...) {
+			if m.FromEng == reached[i] && store.ValidID(m.ToEng) && !slices.Contains(reached, m.ToEng) {
+				reached = append(reached, m.ToEng)
+			}
+		}
+	}
+	return reached, nil
+}
+
 func errDeleted(id string) error {
 	return fmt.Errorf("engagements/%s: deleted while the backup was taken; %w", id, ErrMeanwhile)
 }
@@ -451,6 +554,8 @@ type writer struct {
 	root    string
 	withKey bool
 	names   nameCheck // of the entries so far
+	// evidence has the files of evidenceDir in the ZIP so far, as "acme/<hash>"
+	evidence map[string]bool
 
 	beforeInfo func(path string) // test hook: runs before an entry is read
 }
@@ -549,8 +654,16 @@ func (b *writer) add(src, rel string, info fs.FileInfo) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, f)
-	return err
+	if _, err = io.Copy(out, f); err != nil {
+		return err
+	}
+	if e, ok := strings.CutPrefix(rel, evidenceDir+"/"); ok {
+		if b.evidence == nil {
+			b.evidence = map[string]bool{}
+		}
+		b.evidence[e] = true
+	}
+	return nil
 }
 
 // countWriter counts the bytes written through it (the backup's size).

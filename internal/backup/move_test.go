@@ -1,8 +1,10 @@
 package backup
 
 import (
+	"archive/zip"
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -71,6 +73,111 @@ func TestBackupWaitsForMove(t *testing.T) {
 	}
 	if fi, err := os.Stat(got.snap); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("%v %v", fi.Mode(), err)
+	}
+}
+
+// A finding that moves after the copy of the database takes its evidence along.
+// The backup has the finding where it was, and the evidence with it, unless it
+// was purged since.
+func TestBackupEvidenceOfAMoveMeanwhile(t *testing.T) {
+	for name, purged := range map[string]bool{"moved": false, "moved on": false, "purged there": true} {
+		t.Run(name, func(t *testing.T) {
+			dir, d, st := dataFolder(t, "acme", "beta", "gamma")
+			data, entry := attachPcap(t, st, "acme", 5000)
+			moved := false
+			l := &hookLocker{Locker: st, before: func(id string) {
+				if id != "acme" || moved {
+					return
+				}
+				moved = true
+				ref := moveIt(t, st, "acme", "beta")
+				var err error
+				switch name {
+				case "moved on":
+					_, err = st.MoveFinding("beta", ref.Dir, "gamma", false, director)
+				case "purged there":
+					err = st.PurgeEvidence("beta", ref.Dir, "cap.pcap", director)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}}
+			p := filepath.Join(t.TempDir(), "backup.zip")
+			var buf bytes.Buffer
+			_, err := Write(&buf, dir, d, l, Options{})
+			if err := errors.Join(err, os.WriteFile(p, buf.Bytes(), 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			if !moved {
+				t.Fatal("nothing was moved")
+			}
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(entry))); !os.IsNotExist(err) {
+				t.Fatalf("the evidence is where it was: %v", err)
+			}
+			dest := filepath.Join(t.TempDir(), "restored")
+			if rep, err := Restore(p, dest); err != nil || !rep.PointInTime {
+				t.Fatalf("%+v %v", rep, err)
+			}
+			got := openRestored(t, dest)
+			if l := listAll(t, got, "acme", "beta", "gamma"); len(l) != 3 {
+				t.Errorf("the findings %+v", l)
+			}
+			f, _, err := got.OpenEvidence("acme", "F-001", "cap.pcap", director)
+			if purged {
+				if !errors.Is(err, store.ErrNotFound) {
+					t.Errorf("the purged evidence: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if b, err := io.ReadAll(f); err != nil || !bytes.Equal(b, data) {
+				t.Errorf("%d bytes, %v", len(b), err)
+			}
+		})
+	}
+}
+
+// Evidence that the walk did not find is looked for where the finding was too,
+// since it can be back there, and where a move that is about to end took it.
+func TestCarriedEvidence(t *testing.T) {
+	for name, after := range map[string]func(*testing.T, *db.DB, *store.Store){
+		"back again": func(t *testing.T, _ *db.DB, st *store.Store) {
+			ref := moveIt(t, st, "acme", "beta")
+			if _, err := st.MoveFinding("beta", ref.Dir, "acme", false, director); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"about to end": func(t *testing.T, d *db.DB, st *store.Store) {
+			moveIt(t, st, "acme", "beta")
+			if _, err := d.Exec("UPDATE moves SET done = 0"); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, d, st := dataFolder(t, "acme", "beta")
+			data, entry := attachPcap(t, st, "acme", 5000)
+			was, err := listEvidence(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after(t, d, st)
+			var buf bytes.Buffer
+			b := &writer{zw: zip.NewWriter(&buf), root: dir}
+			if err := errors.Join(b.carried(d, was), b.zw.Close()); err != nil {
+				t.Fatal(err)
+			}
+			zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(zr.File) != 1 || zr.File[0].Name != entry || !bytes.Equal(bodyOf(t, zr.File[0]), data) {
+				t.Errorf("the ZIP has %d entries, not %s", len(zr.File), entry)
+			}
+		})
 	}
 }
 

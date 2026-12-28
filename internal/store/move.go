@@ -28,14 +28,15 @@ type moved struct {
 // MoveFinding moves finding dir of engagement engID to engagement to as u, a
 // director or a lead of both: its text, files, evidence and threads, under the
 // next free number there, as a draft without reviewers. The old folder is
-// deleted. addTeam puts its authors on the new team; without it an author who
-// would not see the finding any more is a refusal, a co-author is not.
+// deleted, and the evidence that no other finding here has. addTeam puts its
+// authors on the new team; without it an author who would not see the finding
+// any more is a refusal, a co-author is not.
 //
 // A row (db.Move) goes first, then the files in one commit there, then the
-// threads, the commit that deletes the folder here, and the end of the row. A
-// failure before the first commit takes everything back. After it the finding
-// takes no write here, and the same call goes on where the move stopped; so
-// does the next start (finishMoves).
+// threads, the commit that deletes the folder here, its evidence here, and the
+// end of the row. A failure before the first commit takes everything back. After
+// it the finding takes no write here, and the same call goes on where the move
+// stopped; so does the next start (finishMoves).
 //
 // Neither engagement's history, chat, events or notices name the other one.
 func (s *Store) MoveFinding(engID, dir, to string, addTeam bool, u config.User) (FindingRef, error) {
@@ -200,16 +201,39 @@ func (s *Store) mayMove(ref FindingRef, to string, addTeam, all bool, u config.U
 	return nil, nil
 }
 
-// pointersOf are the evidence pointers among ref's attachments.
-func (s *Store) pointersOf(ref FindingRef) ([]Pointer, error) {
-	as, err := s.AttachmentsOf(ref)
+// pointersIn are the evidence pointers among the attachments of finding dir. One
+// that cannot be read is an error, where a page lists it as a text file: whether
+// bytes may be removed goes by them.
+func (s *Store) pointersIn(engID, dir string) ([]Pointer, error) {
+	if !ValidID(engID) || !ValidID(dir) {
+		return nil, ErrNotFound
+	}
+	ad := attachDir(engID, dir)
+	ents, err := s.readDir(ad)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil, err
+		return nil, pathless(err)
 	}
 	var out []Pointer
-	for _, a := range as {
-		if a.Evidence {
-			out = append(out, Pointer{a.SHA256, a.Size})
+	for _, e := range ents {
+		if !e.Type().IsRegular() || !attachmentRe.MatchString("attachments/"+e.Name()) {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			return nil, pathless(err)
+		}
+		if info.Size() > maxPointer {
+			continue
+		}
+		b, err := s.readFile(path.Join(ad, e.Name()))
+		if err != nil {
+			return nil, pathless(err)
+		}
+		if p, ok, _ := ParsePointer(b); ok {
+			out = append(out, p)
 		}
 	}
 	return out, nil
@@ -218,7 +242,7 @@ func (s *Store) pointersOf(ref FindingRef) ([]Pointer, error) {
 // linkAll gives engagement to its own name for the bytes of ref's evidence
 // (linkEvidence) and notes in brought the ones it did not hold before.
 func (s *Store) linkAll(ref FindingRef, to string, brought *[]Pointer) error {
-	ps, err := s.pointersOf(ref)
+	ps, err := s.pointersIn(ref.EngID, ref.Dir)
 	if err != nil {
 		return err
 	}
@@ -284,11 +308,11 @@ func (s *Store) pointed(eng, sha, but string) (bool, error) {
 		if but != "" && holdsID(d, but) {
 			continue
 		}
-		as, err := s.attachments(eng, d, "")
+		ps, err := s.pointersIn(eng, d)
 		if err != nil {
 			return false, err
 		}
-		if slices.ContainsFunc(as, func(a Attachment) bool { return a.Evidence && a.SHA256 == sha }) {
+		if slices.ContainsFunc(ps, func(p Pointer) bool { return p.SHA256 == sha }) {
 			return true, nil
 		}
 	}
@@ -344,7 +368,7 @@ func (s *Store) moveNew(engID, dir, to string, addTeam, all bool, u config.User)
 	}
 	// what was purged or removed here while this waited for the locks does not
 	// stay there
-	ps, err := s.pointersOf(ref)
+	ps, err := s.pointersIn(ref.EngID, ref.Dir)
 	if err != nil {
 		return mv, err
 	}
@@ -582,9 +606,9 @@ func (s *Store) folderOf(engID, id string) (string, error) {
 }
 
 // finishMove does what is left of the move m once its files are committed in
-// the new engagement: the threads and the team, the deletion of the old
-// folder, the end of the row. Each step can be made twice. added are the
-// accounts that joined the team. The caller holds both locks.
+// the new engagement: the threads and the team, the deletion of the old folder
+// and of its evidence, the end of the row. Each step can be made twice. added
+// are the accounts that joined the team. The caller holds both locks.
 func (s *Store) finishMove(m db.Move, a gitrepo.Author) (added []string, err error) {
 	team, err := s.enabledOf(m.Team)
 	if err != nil {
@@ -594,10 +618,14 @@ func (s *Store) finishMove(m db.Move, a gitrepo.Author) (added []string, err err
 		return nil, err
 	}
 	s.step("talk")
+	// before its folder goes: a hand can have changed the finding in the new
+	// engagement since
+	had, herr := s.pointersIn(m.FromEng, m.FromDir)
 	if err := s.dropMoved(m, a); err != nil {
 		return added, err
 	}
 	s.step("source")
+	s.dropCarried(m, had, herr)
 	err = s.db.TxFor(m.FromEng, func(tx *db.Tx) error {
 		if err := tx.EndMove(m.FromEng, m.FromFid); err != nil {
 			return err
@@ -708,6 +736,26 @@ func (s *Store) dropMoved(m db.Move, a gitrepo.Author) error {
 	return err
 }
 
+// dropCarried removes from the old engagement of m the evidence that the finding
+// took along: had, what its folder there pointed at (herr: that was not read), and
+// what its files in the new one point at, for a call that finds the old folder
+// gone. Bytes that a finding there points at stay (dropUnused), and so do those
+// the new engagement does not hold: they are the last ones. What is not removed
+// does not stop the move: a purge in the new engagement reaches it (purgeBefore).
+func (s *Store) dropCarried(m db.Move, had []Pointer, herr error) {
+	has, err := s.pointersIn(m.ToEng, m.ToDir)
+	err = errors.Join(herr, err)
+	for _, p := range append(had, has...) {
+		if EvidenceHeld(s.repo.Dir, m.ToEng, p) {
+			_, derr := s.dropUnused(m.FromEng, p.SHA256, "")
+			err = errors.Join(err, derr)
+		}
+	}
+	if err != nil {
+		s.Log().Error("move: the evidence of a moved finding is left in its old engagement", "eng", m.FromEng, "finding", m.FromFid, "err", pathless(err))
+	}
+}
+
 // errMoveLost: neither engagement of an open move has the finding.
 var errMoveLost = errors.New("the finding is in neither engagement")
 
@@ -766,13 +814,7 @@ func (s *Store) settleMove(m db.Move, a gitrepo.Author) (finished bool, added []
 		return false, nil, err
 	}
 	// its evidence is of no use there
-	if as, err := s.attachments(m.FromEng, here, ""); err == nil {
-		var ps []Pointer
-		for _, at := range as {
-			if at.Evidence {
-				ps = append(ps, Pointer{at.SHA256, at.Size})
-			}
-		}
+	if ps, err := s.pointersIn(m.FromEng, here); err == nil {
 		s.dropBrought(m.ToEng, ps)
 	}
 	return false, nil, nil

@@ -2,7 +2,6 @@ package web
 
 import (
 	"bytes"
-	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -165,7 +164,7 @@ func TestEvidencePurgeOldCopyStays(t *testing.T) {
 	}
 	// a folder in the bytes' place stands for what the system does not remove
 	old := filepath.Join(e.dir, ".yars", "evidence", "acme", sha)
-	if err := errors.Join(os.Remove(old), os.MkdirAll(filepath.Join(old, "x"), 0o700)); err != nil {
+	if err := os.MkdirAll(filepath.Join(old, "x"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	addr := findingURL("beta", ref.Dir) + "/attachments/cap.pcap/purge"
