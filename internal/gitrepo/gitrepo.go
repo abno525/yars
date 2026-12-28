@@ -254,7 +254,8 @@ func (r *Repo) neverHad(paths []string) ([]string, error) {
 	if err != nil || head == "" {
 		return gone, err
 	}
-	out, err := r.run(literal, append([]string{"ls-tree", "--name-only", "-z", head, "--"}, names...)...)
+	// -t: a folder is listed too when a file in it is asked for
+	out, err := r.run(literal, append([]string{"ls-tree", "-t", "--name-only", "-z", head, "--"}, names...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -680,14 +681,14 @@ func (r *Repo) CleanUntracked(dir string) (int, error) {
 	return n, nil
 }
 
-// Head returns the current commit hash, or "" if there are no commits yet.
+// Head returns the current commit hash, or "" if there are no commits yet. A git
+// that ended in another way, as one that was killed, is an error: what git has
+// would be taken for what it never had.
 func (r *Repo) Head() (string, error) {
 	out, err := r.run(nil, "rev-parse", "-q", "--verify", "HEAD")
-	if err != nil {
-		if _, err2 := r.run(nil, "rev-parse", "--git-dir"); err2 == nil {
-			return "", nil
-		}
-		return "", err
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 { // git's code for "no such commit"
+		return "", nil
 	}
-	return strings.TrimSpace(out), nil
+	return strings.TrimSpace(out), err
 }

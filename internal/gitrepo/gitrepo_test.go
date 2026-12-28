@@ -69,6 +69,7 @@ func TestCommitOfAGoneFileGitNeverHad(t *testing.T) {
 	put("kept.txt", "1")
 	put("old.txt", "1")
 	put("dir/x.txt", "1")
+	put("dir/y.txt", "1")
 	if err := r.Commit([]string{"kept.txt", "old.txt", "dir"}, "first", a); err != nil {
 		t.Fatal(err)
 	}
@@ -98,10 +99,11 @@ func TestCommitOfAGoneFileGitNeverHad(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := r.Commit([]string{"left.txt", "kept.txt", "old.txt", "dir"}, "second", a); err != nil {
+	// a folder counts as had also when a file in it is named too
+	if err := r.Commit([]string{"left.txt", "kept.txt", "old.txt", "dir", "dir/x.txt"}, "second", a); err != nil {
 		t.Fatalf("with others: %v", err)
 	}
-	if got := testgit.Run(t, r.Dir, "show", "--format=%s", "--name-status", "HEAD"); got != "second\n\nD\tdir/x.txt\nM\tkept.txt\nD\told.txt" {
+	if got := testgit.Run(t, r.Dir, "show", "--format=%s", "--name-status", "HEAD"); got != "second\n\nD\tdir/x.txt\nD\tdir/y.txt\nM\tkept.txt\nD\told.txt" {
 		t.Errorf("with others the commit is\n%s", got)
 	}
 }

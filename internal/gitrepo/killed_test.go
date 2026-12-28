@@ -106,6 +106,38 @@ func TestEndedCommitLeavesNoLock(t *testing.T) {
 	}
 }
 
+// A git that is killed when it is asked for the last commit is an error, not a
+// repository without one: the deletion of a file that git has would be taken for
+// that of a file git never had, and be in no commit without a word.
+func TestKilledHeadIsAnError(t *testing.T) {
+	r := committed(t, nil)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	once := filepath.Join(bin, "once")
+	writeScript(t, filepath.Join(bin, "git"), `case "$*" in *"--verify HEAD") test -e `+once+` || { touch `+once+`; kill -9 $$; } ;; esac
+exec `+git+` "$@"
+`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.Remove(filepath.Join(r.Dir, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit([]string{"a.txt"}, "delete", alice); err == nil || !strings.Contains(err.Error(), "signal: killed") {
+		t.Errorf("the deletion: %v", err)
+	}
+	if !there(once) {
+		t.Error("no git was killed: the test shows nothing")
+	}
+	if err := r.Commit([]string{"a.txt"}, "delete", alice); err != nil {
+		t.Errorf("the deletion again: %v", err)
+	}
+	if got := lastCommit(t, r.Dir); got != "alice|alice@yars.local|delete" {
+		t.Errorf("the last commit is %q", got)
+	}
+}
+
 // A lock that is another git's stays, whatever ends ours: one that was there
 // before, and one that a commit made by hand took while ours ran and holds
 // while its editor is open.
