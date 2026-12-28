@@ -633,7 +633,10 @@ func (s *Server) connSave(w http.ResponseWriter, r *http.Request) {
 func (s *Server) connRemove(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
 	sv := r.PathValue("service")
-	if _, ok, err := s.Store.DB().Connection(u.Username, sv); err != nil || !ok {
+	if _, ok, err := s.Store.DB().Connection(u.Username, sv); err != nil {
+		s.fail(w, err)
+		return
+	} else if !ok {
 		http.NotFound(w, r)
 		return
 	}

@@ -172,16 +172,21 @@ func hookID(r *http.Request) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
-// hookOf is the webhook the address names. Without one the answer is 404 and
-// ok is false.
+// hookOf is the webhook the address names. Without one, or when it cannot be
+// read, the request is answered and ok is false.
 func (s *Server) hookOf(w http.ResponseWriter, r *http.Request) (h db.Webhook, ok bool) {
-	if id, valid := hookID(r); valid {
-		if h, found, err := s.Store.DB().WebhookByID(id); err == nil && found {
-			return h, true
-		}
+	id, ok := hookID(r)
+	if !ok {
+		http.NotFound(w, r)
+		return h, false
 	}
-	http.NotFound(w, r)
-	return db.Webhook{}, false
+	h, ok, err := s.Store.DB().WebhookByID(id)
+	if err != nil {
+		s.fail(w, err)
+	} else if !ok {
+		http.NotFound(w, r)
+	}
+	return h, ok
 }
 
 func (s *Server) hooksPage(w http.ResponseWriter, r *http.Request) {
@@ -371,7 +376,7 @@ func (s *Server) hookRedeliver(w http.ResponseWriter, r *http.Request) {
 	}
 	x, err := s.Store.DB().Delivery(id)
 	if err != nil {
-		http.NotFound(w, r)
+		s.fail(w, err)
 		return
 	}
 	if err := s.Webhooks.Redeliver(id); err != nil {
