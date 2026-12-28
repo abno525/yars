@@ -163,9 +163,10 @@ What changed for people who run or use YARS. Newest first.
 - A change made while a page loads is shown on it at once. Before, the page could stay on the older state until the next change.
 - The Edit button puts the focus into the editor's first field, as the key `e` does. Add row puts it into the new row and Remove into the next one.
 - A merge that a stop of the server cut off is finished by the next start, or has changed nothing. Before, the finding could be withdrawn while its text was not in the target. A finished one is in **Admin › Activity** as `system.repair` ([docs/deploy.md](docs/deploy.md#install)).
-- When only the database write of a merge fails, as on a full disk, the next change of one of the two findings finishes the merge, and so does the same merge pressed again, without the text a second time ([docs/deploy.md](docs/deploy.md#install)).
+- When only the database write of a merge fails, as on a full disk, the next change of one of the two findings finishes the merge, and so do the same merge pressed again and **Archive**, without the text a second time ([docs/deploy.md](docs/deploy.md#install)).
 - A git that is killed, or that reaches its time limit, no longer stops the saves of its repository until a restart. On Linux YARS removes the lock file it left, unless another git works there ([docs/deploy.md](docs/deploy.md#install)).
-- **Save** puts a report section, a template, a rule, a brand or a destination into git that a stop had left in no commit, with the script, the logo or the template it names. Before, it answered without an error and made no commit. A picture of the report that is in no commit can be deleted.
+- **Save** puts a report section, a template, a rule, a brand or a destination into git that a stop had left in no commit, with the script, the logo or the template it names. Before, it answered without an error and made no commit. **Delete** works on such a one too, and on a language and a picture of the report. Before, it was an internal error ([docs/deploy.md](docs/deploy.md#install)).
+- A destination saved from an older page leaves the script or template of another destination as it is. Before, an upload could replace it when somebody had saved the destination meanwhile.
 
 ## 1.3.0 (2026-12-26)
 
