@@ -140,6 +140,23 @@ What changed for people who run or use YARS. Newest first.
 - What **Add user** refuses is said beside its button. In a window under 1600 px the message stood below the form.
 - The name of a destination under **Export › Destinations**, and the section of a hit on the Test bench, have more room.
 - The buttons of an attachment beside the chat keep the distance to the panel's edge that the other tables have.
+- CVSS editor: a look at the other version and back keeps User Interaction as you picked it. Before, Active, Passive or Required could come back as None, with a higher score and without a word. Look again at findings whose vector was changed to the other version since 1.1.0.
+- CVSS editor: a pasted vector that cannot be read stays in its box, marked red, to be corrected. Save waits until the box is right or empty. Before, the next click dropped it.
+- A refused Save of the CVSS or of a section says why in the foot, beside the button. Nothing above moves for it.
+- Settings, **Admin › AI** and an engagement's Settings say "Saved" in the panel you saved, also after a change of the password. Before, the page looked the same as before the press.
+- The chat's "2 open" is right after Resolve, Reopen, a new comment and Delete. Before, it stayed as it was until the page was loaded again.
+- Enter on Select all of a Jira export ticks nothing and sends nothing. Before, it pressed the form's first button.
+- The bulk bar says "2 assigned" after Assign reviewers (before: "2 moved").
+- The severity and score of a withdrawn finding have a stronger colour, and the reason boxes of the CVSS editor have names for screen readers.
+- **Admin › Structure**, the rule editor, Webhooks, Destinations, Brands and a template's title ask before unsaved work is lost: at Cancel, at a link, and when the tab is closed. Ticks and choices count there and in an engagement's Settings, not only texts.
+- A template's version and last edit in its head are right after each save. Before, they changed when the page was loaded again.
+- Two people who make a template of the same title at the same moment get two templates. New template answers with an error when the templates folder cannot be read; before, it did not answer.
+- Save as template has the box Attachments, ticked: the pictures and the links to files stay out of the template, which has no files. Before, each finding made from it showed them broken.
+- A template's title follows the rule of a finding's: one line of 1 to 200 characters. A longer one from before stays until you change it.
+- Two people can change a template's title and its severity at the same time. Before, the later save put the other value back.
+- Two people can save different fields of an engagement's Settings at the same moment. Before, one of the two changes could be lost.
+- A change made while a page loads is shown on it at once. Before, the page could stay on the older state until the next change.
+- The Edit button puts the focus into the editor's first field, as the key `e` does. Add row puts it into the new row and Remove into the next one.
 
 ## 1.3.0 (2026-12-26)
 
