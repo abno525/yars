@@ -53,16 +53,29 @@ func (s *Store) DeleteWebhook(h db.Webhook, actor config.User) error {
 	return s.db.DeleteWebhook(h.ID, db.Line{Actor: actor.Username, Action: "webhook.delete", Target: h.URL})
 }
 
-// SetRetention stores how long the server keeps things (db.SetRetention).
-func (s *Store) SetRetention(r db.Retention, actor config.User) error {
+// SetRetention stores how long the server keeps things (db.SetRetention). base
+// must be the Base of the numbers actor was shown, else ErrConflict.
+func (s *Store) SetRetention(r db.Retention, base string, actor config.User) error {
 	if s.db == nil {
 		return ErrNoDB
 	}
 	if !actor.IsAdmin {
 		return &workflow.Denied{Reason: "only an admin can change how long things are kept"}
 	}
-	return s.db.SetRetention(r, db.Line{Actor: actor.Username, Action: "setting.retention",
-		Detail: fmt.Sprintf("audit %d · check runs %d · sessions %d · archived engagements %d", r.AuditDays, r.CheckRunDays, r.SessionDays, r.ArchiveDays)})
+	return s.db.Tx(func(tx *db.Tx) error {
+		now, err := tx.Retention()
+		if err != nil {
+			return err
+		}
+		if now.Base() != base {
+			return ErrConflict
+		}
+		if err := tx.SetRetention(r); err != nil {
+			return err
+		}
+		return tx.Audit(actor.Username, "setting.retention", "",
+			fmt.Sprintf("audit %d · check runs %d · sessions %d · archived engagements %d", r.AuditDays, r.CheckRunDays, r.SessionDays, r.ArchiveDays))
+	})
 }
 
 // SetOwnKey stores actor's encrypted key for service; ending is what the audit

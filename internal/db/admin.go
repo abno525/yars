@@ -62,8 +62,10 @@ func setting(q querier, key string) (string, error) {
 }
 
 // Settings returns every setting whose key starts with prefix.
-func (d *DB) Settings(prefix string) (map[string]string, error) {
-	return pairs[string, string](d, "SELECT key, value FROM server_settings WHERE substr(key, 1, ?) = ?", len(prefix), prefix)
+func (d *DB) Settings(prefix string) (map[string]string, error) { return settings(d, prefix) }
+
+func settings(q querier, prefix string) (map[string]string, error) {
+	return pairs[string, string](q, "SELECT key, value FROM server_settings WHERE substr(key, 1, ?) = ?", len(prefix), prefix)
 }
 
 // SessionInfo is one signed-in browser (the cookie itself is never stored). ID

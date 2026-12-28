@@ -93,7 +93,7 @@ func TestServerChangeNeedsItsAuditLine(t *testing.T) {
 		{"dora", hook + "/toggle", nil},
 		{"dora", hook + "/rotate", nil},
 		{"dora", hook + "/delete", nil},
-		{"dora", "/admin/system/retention", url.Values{"audit_days": {"400"}, "check_run_days": {"40"}, "session_days": {"4"}, "archive_days": {"44"}}},
+		{"dora", "/admin/system/retention", retentionForm("400", "40", "4", "44")},
 		{"alice", "/settings/connections", url.Values{"service": {svc}, "key": {"alice@acme:ownkey"}}},
 		{"alice", "/settings/connections/" + svc + "/remove", nil},
 	} {

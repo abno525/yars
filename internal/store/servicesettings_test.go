@@ -23,7 +23,7 @@ func TestServiceSettingsAdminOnly(t *testing.T) {
 		"edit":      func() error { return s.UpdateWebhook(db.Webhook{ID: h.ID, URL: "https://hooks.example/y"}, "", uDora) },
 		"switch":    func() error { return s.SetWebhookEnabled(h, false, uDora) },
 		"delete":    func() error { return s.DeleteWebhook(h, uDora) },
-		"retention": func() error { return s.SetRetention(db.Retention{AuditDays: 400}, uDora) },
+		"retention": func() error { return s.SetRetention(db.Retention{AuditDays: 400}, was.Base(), uDora) },
 	} {
 		if err := change(); !denied(err) {
 			t.Errorf("%s by a director: %v", name, err)

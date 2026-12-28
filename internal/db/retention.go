@@ -66,11 +66,21 @@ func (r Retention) DeleteOn(archivedAt string) (on time.Time, ok bool) {
 // sooner, not the list of someone who was away.
 const UnreadNoticeDays = 90
 
+// Base identifies the numbers of r, for a save that must not write over others.
+func (r Retention) Base() string {
+	return fmt.Sprintf("%d-%d-%d-%d", r.AuditDays, r.CheckRunDays, r.SessionDays, r.ArchiveDays)
+}
+
 // Retention returns the settings with the defaults applied (one query: it
 // is read on every request through SessionUser).
-func (d *DB) Retention() (Retention, error) {
+func (d *DB) Retention() (Retention, error) { return retention(d) }
+
+// Retention is Retention inside a transaction.
+func (tx *Tx) Retention() (Retention, error) { return retention(tx) }
+
+func retention(q querier) (Retention, error) {
 	r := Retention{AuditDays: 0, CheckRunDays: 90, SessionDays: 14}
-	set, err := d.Settings("retention.")
+	set, err := settings(q, "retention.")
 	if err != nil {
 		return r, err
 	}
@@ -97,8 +107,13 @@ func (d *DB) StartArchiveGrace() error { return d.SetSetting(RetainArchiveFromKe
 
 // SetRetention stores the settings; each value is 0–3650, the archive days
 // not 1–29, or nothing is stored. Another number of archive days begins the
-// grace. All of them and line are stored or none.
-func (d *DB) SetRetention(r Retention, line ...Line) error {
+// grace. All of them are stored or none.
+func (d *DB) SetRetention(r Retention) error {
+	return d.Tx(func(tx *Tx) error { return tx.SetRetention(r) })
+}
+
+// SetRetention is SetRetention inside a transaction.
+func (tx *Tx) SetRetention(r Retention) error {
 	vals := [][2]any{{RetainAuditKey, r.AuditDays}, {RetainCheckRunKey, r.CheckRunDays}, {RetainSessionKey, r.SessionDays}}
 	for _, kv := range vals {
 		if n := kv[1].(int); n < 0 || n > retainMax {
@@ -108,27 +123,22 @@ func (d *DB) SetRetention(r Retention, line ...Line) error {
 	if !archiveDaysOK(r.ArchiveDays) {
 		return fmt.Errorf("%s: %d is not 0 or between %d and %d days", RetainArchiveKey, r.ArchiveDays, ArchiveMinDays, retainMax)
 	}
-	old, err := d.Retention()
+	old, err := tx.Retention()
 	if err != nil {
 		return err
 	}
-	return d.Tx(func(tx *Tx) error {
-		for _, kv := range vals {
-			if err := tx.SetSetting(kv[0].(string), strconv.Itoa(kv[1].(int))); err != nil {
-				return err
-			}
-		}
-		// a number without a grace would delete nothing for good
-		if r.ArchiveDays != old.ArchiveDays || r.ArchiveDays > 0 && old.ArchiveFrom.IsZero() {
-			if err := tx.SetSetting(RetainArchiveFromKey, d.stamp()); err != nil {
-				return err
-			}
-		}
-		if err := tx.SetSetting(RetainArchiveKey, strconv.Itoa(r.ArchiveDays)); err != nil {
+	for _, kv := range vals {
+		if err := tx.SetSetting(kv[0].(string), strconv.Itoa(kv[1].(int))); err != nil {
 			return err
 		}
-		return tx.lines(line)
-	})
+	}
+	// a number without a grace would delete nothing for good
+	if r.ArchiveDays != old.ArchiveDays || r.ArchiveDays > 0 && old.ArchiveFrom.IsZero() {
+		if err := tx.SetSetting(RetainArchiveFromKey, tx.stamp()); err != nil {
+			return err
+		}
+	}
+	return tx.SetSetting(RetainArchiveKey, strconv.Itoa(r.ArchiveDays))
 }
 
 // Pruned counts what a Prune deleted (AIUsage: calls to the AI provider,
