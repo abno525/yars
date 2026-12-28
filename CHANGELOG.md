@@ -157,6 +157,7 @@ What changed for people who run or use YARS. Newest first.
 - A template's version and last edit in its head are right after each save. Before, they changed when the page was loaded again.
 - Two people who make a template of the same title at the same moment get two templates. New template answers with an error when the templates folder cannot be read; before, it did not answer.
 - Save as template has the box Attachments, ticked: the pictures and the links to files stay out of the template, which has no files. Before, each finding made from it showed them broken.
+- Save as template takes a title whose file name another template has, and gives the file the next number: `sql-injection-2.md`. Before, it was refused. A title that a template already has still is.
 - A template's title follows the rule of a finding's: one line of 1 to 200 characters. A longer one from before stays until you change it.
 - Two people can change a template's title and its severity at the same time. Before, the later save put the other value back.
 - Two people can save different fields of an engagement's Settings at the same moment. Before, one of the two changes could be lost.
@@ -165,7 +166,8 @@ What changed for people who run or use YARS. Newest first.
 - A merge that a stop of the server cut off is finished by the next start, or has changed nothing. Before, the finding could be withdrawn while its text was not in the target. A finished one is in **Admin › Activity** as `system.repair` ([docs/deploy.md](docs/deploy.md#install)).
 - When only the database write of a merge fails, as on a full disk, the next change of one of the two findings finishes the merge, and so do the same merge pressed again and **Archive**, without the text a second time ([docs/deploy.md](docs/deploy.md#install)).
 - A git that is killed, or that reaches its time limit, no longer stops the saves of its repository until a restart. On Linux YARS removes the lock file it left, unless another git works there ([docs/deploy.md](docs/deploy.md#install)).
-- **Save** puts a report section, a template, a rule, a brand or a destination into git that a stop had left in no commit, with the script, the logo or the template it names. Before, it answered without an error and made no commit. **Delete** works on such a one too, and on a language and a picture of the report. Before, it was an internal error ([docs/deploy.md](docs/deploy.md#install)).
+- **Save** puts a report section, a template, a rule, a brand or a destination into git that a stop had left in no commit, with the script, the logo or the template it names. Before, it answered without an error and made no commit. **Delete** works on such a template, rule, brand, destination or language, and on a picture of the report. Before, it was an internal error ([docs/deploy.md](docs/deploy.md#install)).
+- A new brand without a logo is refused while a picture of its name is in the brands folder and in no commit. Upload the logo with it, or take another ID ([docs/deploy.md](docs/deploy.md#install)).
 - A destination saved from an older page leaves the script or template of another destination as it is. Before, an upload could replace it when somebody had saved the destination meanwhile.
 
 ## 1.3.0 (2026-12-26)
