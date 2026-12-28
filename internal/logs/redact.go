@@ -167,19 +167,59 @@ var (
 	attachRe = regexp.MustCompile(`\b(attachments/)[^/"'\n:]+`)
 	// the query and the login of an address: either can carry a key
 	urlRe = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s"'?#@]*@)?([^\s"'?#]*)(?:[?#][^\s"']*)?`)
-	// a value a parser quotes from the file it read (YAML: !!str `the text`)
+	// a value a parser quotes from the file it read
 	quotedRe = regexp.MustCompile("`[^`]*`")
 )
+
+// yamlTags are the types of YAML itself. Any other tag is a word of the file.
+const yamlTags = `!!(?:null|bool|str|int|float|timestamp|seq|map|binary|merge)`
+
+// The reasons of yaml.v3 that quote the file it read. The text can hold the
+// quote it stands between and a line break too, so each is matched up to the
+// library's own words after it.
+var (
+	// line 5: cannot unmarshal !!str `the text` into []string
+	yamlTypeRe = regexp.MustCompile(`(?ms)\bcannot unmarshal (` + yamlTags + `)?(.*?) into ([^\s` + "`" + `]+(?: \{\})?)$`)
+	// cannot decode !!str `the text` as a !!float
+	yamlTagRe = regexp.MustCompile(`(?s)\bcannot decode (` + yamlTags + ") `.*` as a (" + yamlTags + `)`)
+	// line 5: mapping key "the key" already defined at line 4
+	yamlKeyRe = regexp.MustCompile(`\bmapping key "(?:[^"\\]|\\.)*"`)
+	// unknown anchor 'name' referenced, anchor 'name' value contains itself
+	yamlAnchorRe = regexp.MustCompile(`\banchor '[^']*'`)
+	// invalid map key: []interface {}{"the text"}
+	yamlMapKeyRe = regexp.MustCompile(`(?s)\b(yaml: invalid map key): .*`)
+)
+
+// scrubYAML is s without what yaml.v3 quotes in its reasons. The line, the
+// types and the kind of mistake stay.
+func scrubYAML(s string) string {
+	s = yamlTypeRe.ReplaceAllStringFunc(s, func(reason string) string {
+		m := yamlTypeRe.FindStringSubmatch(reason)
+		tag, text, into := m[1], m[2], m[3]
+		if text == "" { // a list or a mapping: nothing is quoted
+			return reason
+		}
+		if tag != "" {
+			tag += " "
+		}
+		return "cannot unmarshal " + tag + "`-` into " + into
+	})
+	s = yamlTagRe.ReplaceAllString(s, "cannot decode $1 `-` as a $2")
+	s = yamlKeyRe.ReplaceAllString(s, `mapping key "-"`)
+	s = yamlAnchorRe.ReplaceAllString(s, "anchor '-'")
+	return yamlMapKeyRe.ReplaceAllString(s, "$1")
+}
 
 // Scrub is s without what an error's text can carry of a finding: a
 // finding's folder becomes its ID (the folder's name holds the title), an
 // attachment's file name is left out, an address loses its login, query and
-// fragment, what a parser quotes between backticks goes, and the value is
+// fragment, what a parser quotes from the file it read goes, and the value is
 // cut at valueMax bytes.
 func Scrub(s string) string { return scrubTo(s, valueMax) }
 
 // scrubTo is Scrub with the cut at max bytes.
 func scrubTo(s string, max int) string {
+	s = scrubYAML(s)
 	s = quotedRe.ReplaceAllString(s, "`-`")
 	s = slugRe.ReplaceAllString(s, "F-$1")
 	s = attachRe.ReplaceAllString(s, "${1}-")

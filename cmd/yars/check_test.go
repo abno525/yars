@@ -253,6 +253,21 @@ func TestCheckFindsEachKind(t *testing.T) {
 		{"a finding with a wrong value", func(t *testing.T, dir string) {
 			writeTestFile(t, filepath.Join(dir, "engagements", "acme", "findings", "F-001-sql-injection", "finding.md"), "---\nid: F-001\nassets: marker7q\n---\n")
 		}, "engagement acme: F-001 cannot be read: yaml: unmarshal errors: line 2: cannot unmarshal !!str `-` into []finding.Asset\n"},
+		// one line for the engagement: its findings are not looked at
+		{"an engagement that cannot be read", func(t *testing.T, dir string) {
+			writeTestFile(t, filepath.Join(dir, "engagements", "acme", "engagement.yaml"), "name: *marker7q\n")
+			writeTestFile(t, filepath.Join(dir, "engagements", "acme", "findings", "F-001-sql-injection", "finding.md"), "no front matter\n")
+		}, "engagement acme: engagement.yaml cannot be read: yaml: unknown anchor '-' referenced\n"},
+		// neither its name nor its path is written: a hand made it, of a title
+		{"a finding in a folder without an ID", func(t *testing.T, dir string) {
+			p := filepath.Join(dir, "engagements", "acme", "findings", "marker7q")
+			if err := os.MkdirAll(p, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(dir, "README.md"), filepath.Join(p, "finding.md")); err != nil {
+				t.Fatal(err)
+			}
+		}, "engagement acme: a finding whose folder has no ID cannot be read: path escapes from parent\n"},
 		{"an engagement's targets", func(t *testing.T, dir string) {
 			writeScope(t, dir, "targets: marker7q\n")
 		}, "engagement acme: report/scope.yaml does not load; change it on the server\n"},

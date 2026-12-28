@@ -60,7 +60,7 @@ const usageText = `usage (flags first; --data defaults to $YARS_DATA, then yars 
   yars use [<dir>]   (set the default data folder, or show it)
   yars serve --data <dir> [--addr :8080] [--tls-cert <file> --tls-key <file>] [--https] [--log-level debug|info|warn|error]
   yars status --data <dir>   (what the running server does now; run it as the server's account)
-  yars check --data <dir>   (config, database, repositories, rules, destinations, brands and languages, read-only, beside a running server too; exit 1: problems)
+  yars check --data <dir>   (config, database, repositories, rules, destinations, brands and languages, engagements and findings, read-only, beside a running server too; exit 1: problems)
   yars users --data <dir>   (the accounts: name, role, admin, disabled, created, 2fa, mcp)
   yars useradd --data <dir> --role pentester|reviewer|director [--email e] [--admin | --mcp] <user>   (no --role in the simple workflow; --mcp: an account for an assistant, with tokens and no password)
   yars admin --data <dir> <user> on|off

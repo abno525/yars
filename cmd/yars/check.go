@@ -33,9 +33,9 @@ var dataOwner = ownerOf
 // migrate, the database (integrity_check, its schema against this build,
 // the workflow config.yaml names, the files of the issued reports), every
 // repository (git fsck), the rules, the destinations, the brands with their
-// languages and the engagements that name one, the engagements' overall risk,
-// their findings, and the order of the findings and the targets of their
-// reports. It prints one line per problem, then a summary, and exits 0 without
+// languages and the engagements that name one, the engagements and their
+// overall risk, their findings, and the order of the findings and the targets
+// of their reports. It prints one line per problem, then a summary, and exits 0 without
 // a problem, 1 with one, 2 on a usage mistake or when it cannot check (no data
 // folder, or one of another account).
 //
@@ -136,40 +136,58 @@ func (c *checker) all() {
 	c.orders()
 }
 
-// findings checks that every finding.md can be read: the lists leave out one
-// that cannot, and a report that would lack it is refused. A line has the ID
-// and the reason as the service log has them, no text of the finding: what a
-// timer runs ends up in a mail or a log.
+// findings checks that every engagement.yaml and every finding.md can be read:
+// the lists leave out one that cannot, the checks after this one too, and a
+// report that would lack a finding is refused. A line has the ID and the reason
+// as the service log has them, no text of the file: what a timer runs ends up
+// in a mail or a log.
 func (c *checker) findings() {
 	r, err := gitrepo.Open(c.dir)
 	if err != nil {
 		return // a problem of repositories already, as the next one
 	}
 	st := store.New(r, config.Default(), nil)
-	engs, err := st.ListEngagements()
+	ids, err := st.EngagementIDs()
 	if err != nil {
 		return
 	}
-	for _, e := range engs {
-		dirs, err := st.FindingDirs(e.ID)
-		if err != nil {
-			c.problem("engagement "+e.ID, "findings: "+err.Error())
-			continue
+	for _, id := range ids {
+		about := "engagement " + id
+		unread := func(what string, err error) {
+			if err != nil && !errors.Is(err, store.ErrNotFound) { // that is one deleted beside this check
+				c.problem(about, what+" cannot be read: "+strings.TrimPrefix(unreadReason(err), about+": "))
+			}
 		}
+		if _, err := st.Engagement(id); err != nil {
+			unread("engagement.yaml", err)
+			continue // the store does not open its findings
+		}
+		dirs, err := st.FindingDirs(id)
+		unread("the folder of the findings", err)
 		for _, d := range dirs {
-			_, err := st.Finding(e.ID, d)
-			if err == nil || errors.Is(err, store.ErrNotFound) { // deleted beside this check
-				continue
+			what := store.LogID(d)
+			if what == "?" { // its name can be a title
+				what = "a finding whose folder has no ID"
 			}
-			var bad *store.UnreadableError
-			if errors.As(err, &bad) {
-				err = bad.Err // the line has the place already
-			}
-			// yaml puts each of its reasons on a line of its own
-			why := strings.Join(strings.Fields(logs.Scrub(err.Error())), " ")
-			c.problem("engagement "+e.ID, store.LogID(d)+" cannot be read: "+why)
+			_, err := st.Finding(id, d)
+			unread(what, err)
 		}
 	}
+}
+
+// unreadReason is why a file cannot be read, on one line, without the folder
+// of the finding and without the text of the file.
+func unreadReason(err error) string {
+	var bad *store.UnreadableError
+	var file *fs.PathError
+	switch {
+	case errors.As(err, &bad):
+		err = bad.Err
+	case errors.As(err, &file):
+		err = file.Err
+	}
+	// yaml puts each of its reasons on a line of its own
+	return strings.Join(strings.Fields(logs.Scrub(err.Error())), " ")
 }
 
 // brands checks the brand files, their languages, and that the brand an
