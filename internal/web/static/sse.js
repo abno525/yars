@@ -62,10 +62,13 @@
     if (es) { es.close(); es = null; }
   }
 
-  function connect() {
+  // from: the last event before the page was read, for its first stream alone.
+  // The server answers with a resync when something changed since. Everybody
+  // else who connects asks for the page's parts anyway.
+  function connect(from) {
     if (!window.EventSource) { startPolling(); return; }
     var errors = 0;
-    var s = new EventSource(url);
+    var s = new EventSource(from ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'from=' + encodeURIComponent(from) : url);
     es = s;
     s.onopen = function () {
       errors = 0;
@@ -109,7 +112,7 @@
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', disconnect);
     window.addEventListener('pageshow', function (e) { if (e.persisted) onVisibility(); });
-    if (!document.hidden) connect();
+    if (!document.hidden) connect(document.body.getAttribute('data-sse-from'));
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

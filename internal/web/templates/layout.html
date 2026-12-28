@@ -21,7 +21,7 @@
 </main>
 </body>
 {{else}}
-<body>
+<body data-sse-from="{{.Since}}">
 <header class="topbar">
   <a class="logo" href="/">YARS</a>
   {{if .User.Username}}

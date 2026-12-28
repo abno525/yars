@@ -25,6 +25,7 @@ type page struct {
 	Inbox       inboxView   // the badge of the top bar, and the inbox page
 	TabTitle    string      // the browser tab's title before " · YARS" ("" = the engagement's name)
 	LastEng     string      // a page outside an engagement: the engagement opened last in this browser ("" = none)
+	Since       string      // the last event before the page was read: its event stream begins there
 	engsErr     error       // the index did not give Engagements: a page that lists them fails with it
 	inboxErr    error       // Inbox could not be read: a page made of it fails with it
 

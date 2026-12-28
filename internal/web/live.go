@@ -38,8 +38,9 @@ func (s *Server) publishChange(c store.Change) {
 
 // events streams changes to one engagement (eng) or one finding in it (f,
 // the finding's ID) as server-sent events, named by their kind. A client
-// reconnecting with a Last-Event-ID older than a matching event gets one
-// "resync" event instead of the ones it missed.
+// that gives an event older than a matching one, with its Last-Event-ID or,
+// for a page's first stream, with from, gets one "resync" event instead of
+// the ones it missed.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	eng, fid := q.Get("eng"), q.Get("f")
@@ -84,9 +85,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	// the starting id: a client that reconnects later says what it saw. The
 	// id names this server's hub (events.StreamID), so an id from before a
-	// restart reads as missed whatever its number.
-	ok := true
-	if last := r.Header.Get("Last-Event-ID"); last != "" && s.Events.MissedID(last, eng, fid) {
+	// restart reads as missed whatever its number. A page's first stream has
+	// none yet and names the event its page was read at (from).
+	ok, last := true, r.Header.Get("Last-Event-ID")
+	if last == "" {
+		last = q.Get("from")
+	}
+	if last != "" && s.Events.MissedID(last, eng, fid) {
 		ok = resync()
 	} else {
 		ok = send("retry: 5000\nid: %s\n\n", s.Events.StreamID(s.Events.Last()))
