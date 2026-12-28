@@ -165,7 +165,9 @@ func TestAdminRulePatternBoxesInOneLine(t *testing.T) {
 // A refusal in a panel's foot has two lines, which fit beside the buttons: in
 // the narrow editors one line cuts off what the sentence is about.
 func TestFootMessageHasTwoLines(t *testing.T) {
-	styleSheet(t).want(t, ".pfoot .pstate", "display: -webkit-box", "-webkit-line-clamp: 2", "white-space: normal", "line-height: 16px")
+	styleSheet(t).want(t, ".pfoot .pstate", "display: -webkit-box", "-webkit-line-clamp: 2", "white-space: normal", "line-height: 16px",
+		// at the right by its box: a line of text at the right can lose its "…"
+		"flex: 0 1 auto", "margin-left: auto", "text-align: left")
 }
 
 // The first refused field of the editor has the focus, which brings it into

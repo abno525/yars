@@ -68,7 +68,9 @@ func TestAttachmentsFitBesideTheChat(t *testing.T) {
 	least, noSize := css.under(t, ".atttable th:nth-child(3)", "@container")
 	kind, size, act := css.pxIn(t, narrow, ".atttable th.c-kind", "width"), css.pxIn(t, narrow, ".atttable th.c-size", "width"), css.pxIn(t, narrow, ".atttable th.c-act", "width")
 	slot, pad := css.pxIn(t, narrow, ".atttable .acts .w96", "width"), css.pxIn(t, narrow, ".atttable td:not(:first-child)", "padding-left")
-	if act < 3*slot+2*8+2*pad {
+	// the last cell keeps the panel's edge, whatever the others have
+	edge := css.px(t, ".panel.compact :is(.table, .kv) tr > :last-child", "padding-right")
+	if act < pad+3*slot+2*8+edge {
 		t.Errorf("three buttons of %gpx in %gpx", slot, act)
 	}
 	if name := at - 532; name < 200 {
