@@ -177,6 +177,76 @@ func TestReportRenameToANameUsedBefore(t *testing.T) {
 	}
 }
 
+// What an earlier section left is deleted under the lock of its engagement, by the
+// account as it is then: one that is no admin any more deletes nothing.
+func TestReportRenameWhenTheLockIsFree(t *testing.T) {
+	s, dir := withEngagement(t)
+	root := config.User{Username: "root", Role: "pentester", IsAdmin: true}
+	accounts(t, s, []config.User{uAdmin, root}) // uAdmin is who saveStruct saves as
+	if err := errors.Join(s.UpdateReportSection(eng, "Scope", "The old scope.", "", alice),
+		saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology"))); err != nil {
+		t.Fatal(err)
+	}
+	main, head := mainLast(t, dir, "%H"), logOf(t, repoOf(dir, eng), "%H")
+	for _, c := range []change{
+		{"disabled", func(s *Store) error { return s.SetAccountDisabled("ann", true, root) }},
+		{"no admin any more", func(s *Store) error {
+			return errors.Join(s.SetAccountDisabled("ann", false, root), s.db.SetAdmin("ann", false))
+		}},
+	} {
+		unlock := s.LockEngagement(eng)
+		done := make(chan error, 1)
+		go func() {
+			done <- saveStruct(t, s, dir, reportList(map[string]string{"Methodology": "Scope"}, "Executive summary", "Scope"))
+		}()
+		untilWaiting(t, s, unlock, done)
+		cerr := c.do(s)
+		unlock()
+		if err := <-done; !denied(err) || cerr != nil {
+			t.Errorf("%s: %v (%v)", c.what, err, cerr)
+		}
+		if mainLast(t, dir, "%H") != main || logOf(t, repoOf(dir, eng), "%H") != head {
+			t.Errorf("%s: it was committed", c.what)
+		}
+	}
+}
+
+// An earlier section's text makes room only when git keeps it: one that is in no
+// commit refuses the rename and stays.
+func TestReportRenameToANameWithTextInNoCommit(t *testing.T) {
+	s, dir := withEngagement(t)
+	if err := saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology")); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, reportPath(eng, "Scope"))
+	if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("The old scope.\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	refusedAt(t, s, dir, eng, "Scope", reportList(map[string]string{"Methodology": "Scope"}, "Executive summary", "Scope"))
+	reads(t, s, eng, "Scope", "The old scope.\n")
+}
+
+// The text of a report section that a stop left in no commit is renamed with its
+// section like any other.
+func TestReportRenameOfTextInNoCommit(t *testing.T) {
+	s, dir := withEngagement(t)
+	p := filepath.Join(dir, reportPath(eng, "Scope"))
+	if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("The web portal.\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(
+		saveStruct(t, s, dir, reportList(nil, "Scope")),
+		saveStruct(t, s, dir, reportList(map[string]string{"Scope": "Reach"}, "Reach"))); err != nil {
+		t.Fatal(err)
+	}
+	reads(t, s, eng, "Reach", "The web portal.\n")
+	reads(t, s, eng, "Scope", "")
+	wantClean(t, repoOf(dir, eng))
+	if got := logOf(t, repoOf(dir, eng), "%an|%s"); got != "ann|report: rename Scope to Reach" {
+		t.Errorf("commit %q", got)
+	}
+}
+
 // reads checks the text of report section name in engagement id.
 func reads(t *testing.T, s *Store, id, name, want string) {
 	t.Helper()

@@ -50,6 +50,19 @@ func maySet(who Actor, p string) error {
 	return nil
 }
 
+// maySetNow is maySet of the account as it is now, for a write that has the lock
+// it waited for.
+func (s *Store) maySetNow(who Actor, p string) error {
+	if u, ok := who.(config.User); ok {
+		u, err := s.inNow(u, "")
+		if err != nil {
+			return err
+		}
+		who = u
+	}
+	return maySet(who, p)
+}
+
 // AccountNow is u with the role and the admin flag its account has now, or
 // ErrAccount. fn of EditSettings calls it when the right goes by what is in the
 // file: maySet knows the path only.

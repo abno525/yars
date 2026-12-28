@@ -104,10 +104,12 @@ func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor)
 // now (nameOfAnother), so no page shows a text under one, and a save that is
 // refused after some are deleted takes nothing off a page. What a section left
 // that a save on the page took off the list, with no name that came, is deleted,
-// one commit each: git keeps it. Any other text may be another section's own. It
-// stays for the section that is known to have had the name (nameLeft), when that
-// has no other text, and refuses the rename of any other (PlaceError).
-func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
+// one commit each: git keeps it. One in no commit refuses the rename (PlaceError),
+// since git could not. Any other text may be another section's own. It stays for
+// the section that is known to have had the name (nameLeft), when that has no
+// other text, and refuses the rename of any other. who is asked again under each
+// engagement's lock.
+func (s *Store) freeReportNames(ch StructureChange, who Actor) error {
 	olds := renamedOlds(ch.Renames.Reports)
 	if len(olds) == 0 {
 		return nil
@@ -149,6 +151,11 @@ func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
 			}
 			switch removed, earlier := nameLeft(steps, ReportFile(o), ReportFile(n)); {
 			case removed:
+				if in, err := s.inHead(reportPath(id, n)); err != nil {
+					return reportStop(id, err)
+				} else if !in {
+					return reportStop(id, stillHasText(n))
+				}
 				left = append(left, struct{ eng, name string }{id, n})
 			case !earlier || SectionText(own) != "":
 				return reportStop(id, stillHasText(n))
@@ -156,12 +163,22 @@ func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
 		}
 	}
 	for _, x := range left {
-		unlock := s.LockEngagement(x.eng)
-		err := s.editFile(reportPath(x.eng, x.name), "report: delete the earlier "+x.name, a, func([]byte) ([]byte, error) { return nil, nil })
-		unlock()
-		if err != nil {
-			return reportStop(x.eng, err)
+		if err := s.dropReportText(x.eng, x.name, who); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// dropReportText deletes what an earlier report section name left in eng.
+func (s *Store) dropReportText(eng, name string, who Actor) error {
+	defer s.LockEngagement(eng)()
+	if err := s.maySetNow(who, configFile); err != nil {
+		return err
+	}
+	err := s.editFile(reportPath(eng, name), "report: delete the earlier "+name, who.GitAuthor(), func([]byte) ([]byte, error) { return nil, nil })
+	if err != nil {
+		return reportStop(eng, err)
 	}
 	return nil
 }

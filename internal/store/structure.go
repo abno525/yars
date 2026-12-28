@@ -129,10 +129,10 @@ func (s *Store) SaveStructure(ch StructureChange, who Actor) (saved StructureSav
 			return saved, err
 		}
 	}
-	a := who.GitAuthor()
-	if err := s.freeReportNames(ch, a); err != nil {
+	if err := s.freeReportNames(ch, who); err != nil {
 		return saved, err
 	}
+	a := who.GitAuthor()
 	loaded, n, err := s.writeStructure(ch, who)
 	if err != nil {
 		return saved, err
