@@ -64,6 +64,11 @@ What changed for people who run or use YARS. Newest first.
 - `yars check` reads every engagement and finding, and names each `engagement.yaml` and `finding.md` that cannot be read, with the reason, and an engagement whose `engagement.yaml` is missing ([docs/deploy.md](docs/deploy.md#check-a-data-folder)).
 - The reason why such a file cannot be read, in the service log too, has the line and the kind of mistake and no words of the file.
 - The row of a lockout in **Admin › Activity** says `until 2026-12-28 09:15 UTC`. A row from before keeps the time as it was written.
+- A change asks for the account, its role and its admin flag again when it is its turn to be made. One whose account was disabled, or has the role or the flag no more, is refused, on the website and over MCP ([docs/deploy.md](docs/deploy.md#roles-on-an-engagement)).
+- A director's save of a destination is refused when an admin changed its address, its space or its project meanwhile: `… admin only`.
+- `yars export --mark --as <account>` with an account that is disabled ends with exit code 2 before anything is sent.
+- A merge withdraws the merged finding only once its text is in the target. A merge that waits, or whose commit fails, has changed nothing, and leaves no event in either finding. Before, the finding was withdrawn first, and put back as a draft. A finding whose move to another engagement is not finished cannot be merged.
+- The log says when a save failed and its text could not be taken back, as on a full disk ([docs/known-limits.md](docs/known-limits.md#install-and-operation)).
 
 ### Fixed
 
@@ -157,6 +162,10 @@ What changed for people who run or use YARS. Newest first.
 - Two people can save different fields of an engagement's Settings at the same moment. Before, one of the two changes could be lost.
 - A change made while a page loads is shown on it at once. Before, the page could stay on the older state until the next change.
 - The Edit button puts the focus into the editor's first field, as the key `e` does. Add row puts it into the new row and Remove into the next one.
+- A merge that a stop of the server cut off is finished by the next start, or has changed nothing. Before, the finding could be withdrawn while its text was not in the target. A finished one is in **Admin › Activity** as `system.repair` ([docs/deploy.md](docs/deploy.md#install)).
+- When only the database write of a merge fails, as on a full disk, the next change of one of the two findings finishes the merge, and so does the same merge pressed again, without the text a second time ([docs/deploy.md](docs/deploy.md#install)).
+- A git that is killed, or that reaches its time limit, no longer stops the saves of its repository until a restart. On Linux YARS removes the lock file it left, unless another git works there ([docs/deploy.md](docs/deploy.md#install)).
+- **Save** puts a report section, a template, a rule, a brand or a destination into git that a stop had left in no commit, with the script, the logo or the template it names. Before, it answered without an error and made no commit. A picture of the report that is in no commit can be deleted.
 
 ## 1.3.0 (2026-12-26)
 
