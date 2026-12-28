@@ -142,7 +142,7 @@ func (s *Store) reportFile(eng string, a Actor, verb string, fn func() (name str
 	l := s.engLock(eng)
 	l.Lock()
 	defer l.Unlock()
-	if err := s.onTeam(a, eng); err != nil {
+	if _, _, err := s.actorNow(a, eng); err != nil {
 		return err
 	}
 	if err := s.writable(eng); err != nil { // under the lock, as Archive

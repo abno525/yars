@@ -386,6 +386,32 @@ func TestDismissTemplateRefused(t *testing.T) {
 	refused("archived", err, errors.Is(err, ErrArchived))
 }
 
+// The write asks for the right again: of the account as it is then, not as the
+// request found it.
+func TestDismissTemplateAsTheAccountIsNow(t *testing.T) {
+	s, _ := withEngagement(t)
+	ref := inReview(t, s)
+	accounts(t, s, []config.User{uAlice, uDora}, "alice")
+	newest := tplVersions(t, s, "hsts")[0].Hash
+	if err := errors.Join(s.SetAccountRole("dora", "pentester", uAdmin), s.SetAccountDisabled("alice", true, uAdmin)); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []config.User{uDora, uAlice} {
+		if err := s.DismissTemplate(eng, ref.Dir, newest, u); !denied(err) && !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: %v", u.Username, err)
+		}
+		if got := seenRow(t, s, ref); got != (db.TemplateSeen{}) {
+			t.Fatalf("%s: a row was written: %+v", u.Username, got)
+		}
+	}
+	if err := s.SetAccountDisabled("alice", false, uAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DismissTemplate(eng, ref.Dir, newest, uAlice); err != nil {
+		t.Errorf("the author, enabled again: %v", err)
+	}
+}
+
 // In the simple workflow every account may dismiss, on a draft only.
 func TestDismissTemplateSimple(t *testing.T) {
 	s, _ := newSimpleStore(t)

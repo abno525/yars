@@ -157,6 +157,11 @@ type NewIssue struct {
 	Fresh                                        func() error
 }
 
+var (
+	errIssue       = &workflow.Denied{Reason: "only a director or a lead of this engagement can issue a report"}
+	errRemoveIssue = &workflow.Denied{Reason: "only a director or a lead can remove an issued report"}
+)
+
 // AddIssue keeps a version of an engagement's report as u (directors): the
 // file first, then its row, so a row never lacks its file. It is not written
 // inside the transaction, which would keep every other writer of the database
@@ -166,7 +171,7 @@ type NewIssue struct {
 func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.ReportIssue, error) {
 	var none db.ReportIssue
 	if !workflow.AtLeast(s.In(u, n.Eng), "director") {
-		return none, &workflow.Denied{Reason: "only a director or a lead of this engagement can issue a report"}
+		return none, errIssue
 	}
 	if s.db == nil {
 		return none, ErrNoDB
@@ -213,6 +218,10 @@ func (s *Store) AddIssue(ctx context.Context, n NewIssue, u config.User) (db.Rep
 		if err := n.Fresh(); err != nil {
 			return none, err
 		}
+	}
+	// after Fresh, whose refusal has the caller's own words for it
+	if err := s.leadsNow(u, n.Eng, errIssue); err != nil {
+		return none, err
 	}
 	if err := s.root.MkdirAll(issuedDir(n.Eng), 0o700); err != nil {
 		return none, fmt.Errorf("the issued report is not stored: %w", pathless(err))
@@ -360,11 +369,14 @@ func (s *Store) IssueFile(eng, version string) (db.ReportIssue, []byte, error) {
 // keeps it from the file of an issue that is under way.
 func (s *Store) RemoveIssue(eng, version string, u config.User) error {
 	if !workflow.AtLeast(s.In(u, eng), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can remove an issued report"}
+		return errRemoveIssue
 	}
 	if issuedDir(eng) != "" { // no lock is made for a name that is none
 		unlock := s.LockEngagement(eng)
 		defer unlock()
+		if err := s.leadsNow(u, eng, errRemoveIssue); err != nil {
+			return err
+		}
 	}
 	r, rel, err := s.issued(eng, version)
 	if err != nil {

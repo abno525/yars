@@ -89,25 +89,104 @@ func (s *Store) Led() (map[string][]config.User, error) {
 	return led, nil
 }
 
-// inTx is In inside a write transaction: a role that was taken away since the
-// write began does not carry it through.
-func (s *Store) inTx(tx *db.Tx, u config.User, eng string) (config.User, error) {
+// rights is where an account and its role on a team are read: the database, or
+// a write transaction.
+type rights interface {
+	User(name string) (config.User, bool, error)
+	WasUser(name string) (bool, error)
+	MemberRole(eng, user string) (string, error)
+}
+
+// ErrAccount refuses a change by an account that is disabled or deleted.
+var ErrAccount = &workflow.Denied{Reason: "the account is disabled or deleted"}
+
+// nowIn is u as an account of eng now: with the role and the admin flag the
+// account has, and the role on eng's team. A write that waited, for a lock or
+// for a check, asks it again, since u is as the request found it. An account
+// that is disabled or deleted writes nothing (ErrAccount). A name that never was
+// an account is a command's on the server, and stays as it is.
+func (s *Store) nowIn(r rights, u config.User, eng string) (config.User, error) {
 	u.EngRole = ""
-	if s.Flow().Simple {
+	now, ok, err := r.User(u.Username)
+	if err != nil {
+		return u, err
+	}
+	if !ok {
+		now = u
+		if now.Disabled, err = r.WasUser(u.Username); err != nil {
+			return u, err
+		}
+	}
+	if now.Disabled {
+		return u, ErrAccount
+	}
+	u.Role, u.IsAdmin = now.Role, now.IsAdmin
+	if s.Flow().Simple || eng == "" {
 		return u, nil
 	}
-	role, err := tx.MemberRole(eng, u.Username)
+	role, err := r.MemberRole(eng, u.Username)
 	u.EngRole = EngRole(role)
 	return u, err
+}
+
+// inTx is nowIn inside a write transaction.
+func (s *Store) inTx(tx *db.Tx, u config.User, eng string) (config.User, error) {
+	return s.nowIn(tx, u, eng)
+}
+
+// inNow is nowIn for a write that has the lock it waited for. Without a database
+// (a local clone) there is nothing to ask.
+func (s *Store) inNow(u config.User, eng string) (config.User, error) {
+	if s.db == nil {
+		u.EngRole = ""
+		return u, nil
+	}
+	return s.nowIn(s.db, u, eng)
 }
 
 // teamTx is inTx for a write that only the team makes: who does not see eng is
 // told that there is no such engagement (ErrNotFound).
 func (s *Store) teamTx(tx *db.Tx, u config.User, eng string) (config.User, error) {
+	u, err := s.inTx(tx, u, eng)
+	if err != nil {
+		return u, err
+	}
 	if sees, err := seesIn(tx, u, eng); err != nil || !sees {
 		return u, cmpErr(err, ErrNotFound)
 	}
-	return s.inTx(tx, u, eng)
+	return u, nil
+}
+
+// teamNow is teamTx for a write that has the lock it waited for.
+func (s *Store) teamNow(u config.User, eng string) (config.User, error) {
+	u, err := s.inNow(u, eng)
+	if err != nil {
+		return u, err
+	}
+	return u, s.onTeam(u, eng)
+}
+
+// actorNow is teamNow of who; ok is false for a git author, whose rights nobody
+// asks for.
+func (s *Store) actorNow(who Actor, eng string) (u config.User, ok bool, err error) {
+	if u, ok = who.(config.User); !ok {
+		return u, false, nil
+	}
+	u, err = s.teamNow(u, eng)
+	return u, true, err
+}
+
+// leadsNow refuses u with refusal unless a director's rights in eng are theirs
+// now: the question before the lock, asked again under it.
+func (s *Store) leadsNow(u config.User, eng string, refusal *workflow.Denied) error {
+	u, err := s.inNow(u, eng)
+	if err != nil {
+		return err
+	}
+	if !workflow.AtLeast(u, "director") {
+		return refusal
+	}
+	return nil
 }
 
 var errLead = &workflow.Denied{Reason: "only a director or an admin can make, change or remove a lead"}
@@ -134,7 +213,8 @@ func (s *Store) SetMemberRole(eng, user, role string, actor config.User) error {
 		return err
 	}
 	return s.db.TxFor(eng, func(tx *db.Tx) error {
-		if err := s.teamManager(tx, actor, eng); err != nil {
+		actor, err := s.teamManager(tx, actor, eng)
+		if err != nil {
 			return err
 		}
 		was, err := tx.MemberRole(eng, user)
@@ -157,14 +237,4 @@ func (s *Store) SetMemberRole(eng, user, role string, actor config.User) error {
 		}
 		return tx.Audit(actor.Username, "eng.member.role", eng, user+": "+word)
 	})
-}
-
-// actorIn is who as an account in eng; false for a git author, whose rights
-// nobody asks for.
-func (s *Store) actorIn(who Actor, eng string) (config.User, bool) {
-	u, ok := who.(config.User)
-	if !ok {
-		return config.User{}, false
-	}
-	return s.In(u, eng), true
 }

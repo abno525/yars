@@ -10,27 +10,31 @@ import (
 	"github.com/abno525/yars/internal/gitrepo"
 )
 
-// editEngFile is editFile for a file of eng: it takes the engagement's lock,
-// and edit runs once eng is known not to be archived, so the base a page was
-// shown is compared in it.
-func (s *Store) editEngFile(eng, rel, msg string, a gitrepo.Author, edit func(prev []byte) (next []byte, err error)) error {
+// editEngFile is editFile for a file of eng, by who: an account has to be on the
+// team (actorNow). It takes the engagement's lock, and edit runs once eng is
+// known not to be archived, so the base a page was shown is compared in it.
+func (s *Store) editEngFile(eng, rel, msg string, who Actor, edit func(prev []byte) (next []byte, err error)) error {
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
 	l := s.engLock(eng)
 	l.Lock()
 	defer l.Unlock()
+	if _, _, err := s.actorNow(who, eng); err != nil {
+		return err
+	}
 	if err := s.writable(eng); err != nil { // under the lock, as Archive
 		return err
 	}
-	return s.editFile(rel, msg, a, edit)
+	return s.editFile(rel, msg, who.GitAuthor(), edit)
 }
 
 // editFile changes one file, rel, with one commit. edit turns what the file
 // holds (nil: there is none) into what it is to hold (nil: none). What stays
-// the same is no commit, and a commit that fails puts the file back and
-// removes the folders made for it. The caller holds the lock of rel's
-// repository.
+// the same is no commit, unless the file is in none yet (a stop came before it).
+// Such a file that goes is no commit either: git has nothing to remove. A commit
+// that fails puts the file back and removes the folders made for it. The caller
+// holds the lock of rel's repository.
 func (s *Store) editFile(rel, msg string, a gitrepo.Author, edit func(prev []byte) (next []byte, err error)) error {
 	prev, err := s.readFile(rel)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -42,9 +46,15 @@ func (s *Store) editFile(rel, msg string, a gitrepo.Author, edit func(prev []byt
 	if err != nil {
 		return err
 	}
+	same := (next == nil) == (prev == nil) && bytes.Equal(next, prev)
+	if same && prev != nil {
+		if same, err = s.inHead(rel); err != nil {
+			return err
+		}
+	}
 	var made []string // the inner one first
 	switch {
-	case (next == nil) == (prev == nil) && bytes.Equal(next, prev):
+	case same:
 		return nil
 	case next == nil:
 		err = s.root.Remove(rel)
@@ -72,8 +82,8 @@ func (s *Store) editFile(rel, msg string, a gitrepo.Author, edit func(prev []byt
 
 // editEngagement is editEngFile for eng's engagement.yaml; cur is what prev
 // says. There is always one: a missing file is an error.
-func (s *Store) editEngagement(eng, msg string, a gitrepo.Author, edit func(prev string, cur Engagement) (next string, err error)) error {
-	return s.editEngFile(eng, path.Join(engDir(eng), "engagement.yaml"), msg, a, func(prev []byte) ([]byte, error) {
+func (s *Store) editEngagement(eng, msg string, who Actor, edit func(prev string, cur Engagement) (next string, err error)) error {
+	return s.editEngFile(eng, path.Join(engDir(eng), "engagement.yaml"), msg, who, func(prev []byte) ([]byte, error) {
 		if prev == nil {
 			return nil, fmt.Errorf("engagement %s: engagement.yaml: %w", eng, fs.ErrNotExist)
 		}

@@ -91,27 +91,25 @@ func SaveBrand(st *store.Store, sv BrandSave, who store.Actor) error {
 		switch {
 		case sv.Logo != nil:
 			return append(files, store.SettingsFile{Path: logoFile, Data: sv.Logo}), nil
-		case sv.NoLogo, sv.New: // a new brand has no logo somebody left there
-			return dropLogo(files, logoFile, read)
+		case sv.NoLogo:
+			return append(files, store.SettingsFile{Path: logoFile}), nil
 		}
-		return files, nil
+		left, err := st.Uncommitted(logoFile, false)
+		if err != nil || !sv.New {
+			return append(files, left...), err
+		}
+		// a new brand has no logo that somebody left there: git keeps the one it
+		// has, and of another there would be no copy
+		if len(left) > 0 {
+			return nil, &Refused{sv.ID + ".png is in the brands folder already"}
+		}
+		return append(files, store.SettingsFile{Path: logoFile}), nil
 	}, func() error {
 		if _, err := OpenBrand(BrandsDir(st.Repo().Dir), sv.ID); err != nil { // the logo it keeps is broken, or its language
 			return &Refused{err.Error()}
 		}
 		return nil
 	})
-}
-
-// dropLogo is files and the removal of logoFile when it is there: git
-// refuses to remove a file it never had.
-func dropLogo(files []store.SettingsFile, logoFile string, read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-	if _, err := read(logoFile); errors.Is(err, fs.ErrNotExist) {
-		return files, nil
-	} else if err != nil {
-		return nil, err
-	}
-	return append(files, store.SettingsFile{Path: logoFile}), nil
 }
 
 // DeleteBrand removes a brand and its logo as who, a director. An engagement
@@ -132,7 +130,7 @@ func DeleteBrand(st *store.Store, id string, who store.Actor) error {
 		case len(users) > 0:
 			return nil, &Refused{"still used by: " + store.FirstUses(users)}
 		}
-		return dropLogo([]store.SettingsFile{{Path: file}}, brandsRel+id+".png", read)
+		return []store.SettingsFile{{Path: file}, {Path: brandsRel + id + ".png"}}, nil
 	}, nil)
 }
 
@@ -195,12 +193,15 @@ func (e Exporter) ownFile() string {
 
 // SaveExporter writes ex as u, a director, in place of prev or as a new
 // exporter (nil), and own, when it is not nil, as the script or the template ex
-// names: over the file prev named, but over no other exporter's. A file that prev
-// named and no exporter names any more goes in the same commit. Where a service
-// sends the keys and the findings is an admin's (NeedsAdmin). A *Refused says why
-// ex cannot be saved.
+// names: over the file the exporter has, but over no other exporter's. A file it
+// had and no exporter names any more goes in the same commit. What it has is read
+// under the main repo's lock: prev, as the page read it, can be an older one.
+// Where a service sends the keys and the findings is an admin's (NeedsAdmin): that
+// is asked before the lock, and again under it. A *Refused says why ex cannot be
+// saved.
 func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u config.User) error {
 	name := ex.ownFile()
+	inFolder := store.ValidID(name) && !strings.HasSuffix(name, ".yaml") && !strings.HasSuffix(name, ".yml")
 	switch {
 	case !IDRe.MatchString(ex.ID):
 		return &Refused{"id: lowercase letters, digits, - and _"}
@@ -208,7 +209,7 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u co
 		return &Refused{"name is required"}
 	case NeedsAdmin(prev, ex) && !u.IsAdmin:
 		return &Refused{AdminOnly}
-	case own != nil && (!store.ValidID(name) || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")):
+	case own != nil && !inFolder:
 		return &Refused{"invalid file name"}
 	}
 	data, err := yaml.Marshal(ex)
@@ -217,22 +218,39 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u co
 	}
 	file := exportersRel + ex.ID + ".yaml"
 	return st.EditSettings("exporters: save "+ex.ID, u, func(read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-		if _, err := read(file); prev == nil && err == nil {
+		b, err := read(file)
+		if prev == nil && err == nil {
 			return nil, &Refused{"id already used"}
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
+		// asked again, of the account and over the exporter as they are now
+		var saved *Exporter
+		if e, err := Parse(ex.ID+".yaml", b); err == nil {
+			saved = &e
+		}
+		if now, err := st.AccountNow(u); err != nil {
+			return nil, err
+		} else if NeedsAdmin(saved, ex) && !now.IsAdmin {
+			return nil, &Refused{AdminOnly}
+		}
 		files := []store.SettingsFile{{Path: file, Data: data}}
 		if own != nil {
-			if prev == nil || prev.ownFile() != name { // its own file is its to renew, also a shared one
+			if saved == nil || saved.ownFile() != name { // its own file is its to renew, also a shared one
 				if err := freeFile(st, ex, read); err != nil {
 					return nil, err
 				}
 			}
 			files = append(files, store.SettingsFile{Path: exportersRel + name, Data: own, Exec: ex.Type == "script"})
+		} else if inFolder {
+			left, err := st.Uncommitted(exportersRel+name, ex.Type == "script")
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, left...)
 		}
-		if prev != nil && prev.ownFile() != name {
-			files = dropOwnFile(st, *prev, files)
+		if saved != nil && saved.ownFile() != name {
+			files = dropOwnFile(st, *saved, files)
 		}
 		return files, nil
 	}, func() error {
@@ -292,17 +310,13 @@ func freeFile(st *store.Store, ex Exporter, read func(string) ([]byte, error)) e
 }
 
 // dropOwnFile adds the removal of the file ex brought along to files. It stays
-// when another exporter names it, or may name it because it does not read, and
-// when it is in no commit: git refuses to remove a file it never had.
+// when another exporter names it, or may name it because it does not read.
 func dropOwnFile(st *store.Store, ex Exporter, files []store.SettingsFile) []store.SettingsFile {
 	name := ex.ownFile()
 	if !store.ValidID(name) || strings.HasSuffix(name, ".yaml") {
 		return files // also a path that leaves the folder
 	}
 	if users, errs := fileUsers(st, ex); len(errs) > 0 || len(users) > 0 {
-		return files
-	}
-	if _, err := st.Repo().Show("HEAD", exportersRel+name); err != nil {
 		return files
 	}
 	return append(files, store.SettingsFile{Path: exportersRel + name})

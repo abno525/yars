@@ -110,7 +110,7 @@ func (r *Repo) treeFiles(rev string) ([]treeEntry, error) {
 
 // GC removes the objects nothing reaches any more.
 func (r *Repo) GC() error {
-	_, err := r.runWithin(FsckTimeout, nil, "gc", "--prune=now", "--quiet")
+	_, err := r.writeWithin(FsckTimeout, nil, "gc", "--prune=now", "--quiet")
 	return err
 }
 
@@ -122,7 +122,7 @@ func (r *Repo) ResetTo(commit string) error {
 	if !IsCommitID(commit) {
 		return fmt.Errorf("reset: %q is not a commit id", commit)
 	}
-	_, err := r.run(nil, "reset", "-q", "--hard", commit)
+	_, err := r.write(nil, "reset", "-q", "--hard", commit)
 	return err
 }
 
@@ -236,13 +236,13 @@ func (r *Repo) DropOldBlobsWith(path, keep string, oldIDs []string, beforeGC fun
 	// on success, and on any failure (the caller resets the branch)
 	defer func() {
 		if err != nil {
-			r.run(nil, "update-ref", "-d", "refs/original/"+branch)
+			r.write(nil, "update-ref", "-d", "refs/original/"+branch)
 		}
 	}()
 	env := append([]string{"FILTER_BRANCH_SQUELCH_WARNING=1", "YARS_IDS=" + idsFile, "YARS_PATHS=" + pathsFile}, literal...)
 	// its scratch folder in the git folder: one left by a stop is not in
 	// the work tree, and -f clears it next time
-	if _, err := r.runWithin(FsckTimeout, env, "filter-branch", "-f", "-d", filepath.Join(gitDir, "yars-rewrite"), "--index-filter", purgeFilter, "--", "HEAD"); err != nil {
+	if _, err := r.writeWithin(FsckTimeout, env, "filter-branch", "-f", "-d", filepath.Join(gitDir, "yars-rewrite"), "--index-filter", purgeFilter, "--", "HEAD"); err != nil {
 		return err
 	}
 	if tree1, err := r.run(nil, "rev-parse", "HEAD^{tree}"); err != nil {
@@ -263,10 +263,10 @@ func (r *Repo) DropOldBlobsWith(path, keep string, oldIDs []string, beforeGC fun
 			return fmt.Errorf("an earlier version of %s is still reachable after the rewrite (%q)", path, p)
 		}
 	}
-	if _, err := r.run(nil, "update-ref", "-d", "refs/original/"+branch); err != nil {
+	if _, err := r.write(nil, "update-ref", "-d", "refs/original/"+branch); err != nil {
 		return err
 	}
-	if _, err := r.run(nil, "reflog", "expire", "--expire=now", "--all"); err != nil {
+	if _, err := r.write(nil, "reflog", "expire", "--expire=now", "--all"); err != nil {
 		return err
 	}
 	if beforeGC != nil {
@@ -308,7 +308,7 @@ func (r *Repo) FinishDrop(ids []string) error {
 	}
 	backup := strings.Fields(refs)
 	for _, ref := range backup {
-		if _, err := r.run(nil, "update-ref", "-d", ref); err != nil {
+		if _, err := r.write(nil, "update-ref", "-d", ref); err != nil {
 			return err
 		}
 	}
@@ -338,7 +338,7 @@ func (r *Repo) FinishDrop(ids []string) error {
 	if !left && len(backup) == 0 {
 		return nil
 	}
-	if _, err := r.run(nil, "reflog", "expire", "--expire=now", "--all"); err != nil {
+	if _, err := r.write(nil, "reflog", "expire", "--expire=now", "--all"); err != nil {
 		return err
 	}
 	if err := r.GC(); err != nil {

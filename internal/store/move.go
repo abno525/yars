@@ -95,12 +95,14 @@ func (s *Store) moveFinding(engID, dir, to string, addTeam, all bool, u config.U
 }
 
 // movesBetween refuses u unless a director's rights are theirs in both
-// engagements. The answer is the same whether the other exists or not.
+// engagements now (leadsNow): it is asked before the locks and under them. The
+// answer is the same whether the other exists or not.
 func (s *Store) movesBetween(u config.User, from, to string) error {
-	if !workflow.AtLeast(s.In(u, from), "director") || !workflow.AtLeast(s.In(u, to), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead of both engagements can move a finding"}
+	refusal := &workflow.Denied{Reason: "only a director or a lead of both engagements can move a finding"}
+	if err := s.leadsNow(u, from, refusal); err != nil {
+		return err
 	}
-	return nil
+	return s.leadsNow(u, to, refusal)
 }
 
 // OpenMove is the move of finding dir (its folder, ID or number) of engID that
@@ -307,6 +309,12 @@ func (s *Store) moveNew(engID, dir, to string, addTeam, all bool, u config.User)
 	}
 	var brought []Pointer
 	lerr := s.linkAll(ref, to, &brought)
+	var ended []Event // of a merge that owed its database write
+	defer func() {    // after the unlock
+		for _, ev := range ended {
+			s.Emit(ev)
+		}
+	}()
 	defer s.lockTwo(engID, to)()
 	keep := false // the row stays, and the bytes with it
 	defer func() {
@@ -322,6 +330,9 @@ func (s *Store) moveNew(engID, dir, to string, addTeam, all bool, u config.User)
 	} else if moving { // another request's, since OpenMove
 		keep = true
 		return mv, NotFinished(ref.F.Meta.ID)
+	}
+	if ended, err = s.endMerges(engID, ref.F.Meta.ID); err != nil {
+		return mv, err
 	}
 	ref, raw, err := s.read(engID, ref.Dir, nil)
 	if err != nil {
@@ -825,6 +836,9 @@ func (s *Store) moveAgain(m db.Move, u config.User) (mv moved, err error) {
 		return mv, NotFinished(m.FromFid)
 	}
 	defer s.lockTwo(m.FromEng, m.ToEng)()
+	if err := s.movesBetween(u, m.FromEng, m.ToEng); err != nil {
+		return mv, err
+	}
 	now, ok, err := s.db.MoveFrom(m.FromEng, m.FromFid)
 	if err != nil || !ok { // taken back meanwhile
 		return mv, err

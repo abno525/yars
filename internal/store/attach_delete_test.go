@@ -393,6 +393,17 @@ func TestDeleteReportAttachment(t *testing.T) {
 	if _, err := s.AddReportAttachment(eng, "b.png", pngBytes(t, color.White), uAlice); err != nil {
 		t.Fatal(err)
 	}
+	// one that a stop left before its commit goes without one: git has none
+	head, left := last(t, dir, "%H"), filepath.Join(dir, reportAttachDir(eng), "left.png")
+	if err := os.WriteFile(left, pngBytes(t, color.Black), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteReportAttachment(eng, "left.png", uAlice); err != nil {
+		t.Errorf("a picture in no commit: %v", err)
+	}
+	if _, err := os.Lstat(left); !errors.Is(err, os.ErrNotExist) || last(t, dir, "%H") != head {
+		t.Errorf("a picture in no commit is there (%v), or its removal made a commit", err)
+	}
 	if err := s.Archive(eng, uDora); err != nil {
 		t.Fatal(err)
 	}

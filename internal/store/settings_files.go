@@ -50,14 +50,58 @@ func maySet(who Actor, p string) error {
 	return nil
 }
 
-// EditSettings changes settings in the main repo with one commit as who
-// (maySet), under the main repo's lock. fn reads the current files (read returns an
-// fs.ErrNotExist error for a missing one) and returns the files to write.
-// check, when not nil, runs once they are written and before the commit; if
-// it or the commit fails, every file is restored and nothing is committed.
-// Files that are already as fn returns them (bytes, being there, exec bit)
-// are no commit and no error; check still runs. fn's and check's errors are
-// returned unchanged. The audit log gets msg's first line.
+// maySetNow is maySet of the account as it is now, for a write that has the lock
+// it waited for.
+func (s *Store) maySetNow(who Actor, p string) error {
+	if u, ok := who.(config.User); ok {
+		u, err := s.inNow(u, "")
+		if err != nil {
+			return err
+		}
+		who = u
+	}
+	return maySet(who, p)
+}
+
+// AccountNow is u with the role and the admin flag its account has now, or
+// ErrAccount. fn of EditSettings calls it when the right goes by what is in the
+// file: maySet knows the path only.
+func (s *Store) AccountNow(u config.User) (config.User, error) { return s.inNow(u, "") }
+
+// Uncommitted is the settings file p as it is on disk, for the save of a rule, a
+// brand or an exporter that names it and brings no new one: a stop can leave both
+// in no commit, and what names a file goes into git with it. exec is what the
+// file would have been saved with. It is none when p is in the last commit, and
+// for a path that is no settings file or no regular file. fn of EditSettings
+// calls it.
+func (s *Store) Uncommitted(p string, exec bool) ([]SettingsFile, error) {
+	if !settingsPath(p) {
+		return nil, nil
+	}
+	if info, err := s.root.Lstat(p); err != nil || !info.Mode().IsRegular() {
+		return nil, nil // the check of what names it says so
+	}
+	if in, err := s.inHead(p); err != nil || in {
+		return nil, err
+	}
+	b, err := s.readFile(p)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil {
+		b = []byte{} // nil would remove it
+	}
+	return []SettingsFile{{Path: p, Data: b, Exec: exec}}, nil
+}
+
+// EditSettings changes settings in the main repo with one commit as who (maySet,
+// of the account as it is under the main repo's lock). fn reads the current files
+// (read returns an fs.ErrNotExist error for a missing one) and returns the files
+// to write. check, when not nil, runs once they are written and before the
+// commit; if it or the commit fails, every file is restored and nothing is
+// committed. Files that are already as fn returns them (bytes, being there, exec
+// bit) and in git are no commit and no error; check still runs. fn's and check's
+// errors are returned unchanged. The audit log gets msg's first line.
 func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) ([]byte, error)) ([]SettingsFile, error), check func() error) error {
 	a := who.GitAuthor()
 	if s.rootErr != nil {
@@ -65,6 +109,13 @@ func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) 
 	}
 	s.locks.main.Lock()
 	defer s.locks.main.Unlock()
+	if u, ok := who.(config.User); ok {
+		u, err := s.inNow(u, "")
+		if err != nil {
+			return err
+		}
+		who = u
+	}
 	read := func(p string) ([]byte, error) {
 		if !settingsPath(p) {
 			return nil, fmt.Errorf("%w: %s is not a settings file", ErrInvalidValue, p)
@@ -116,6 +167,12 @@ func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) 
 		case b.data == nil, !bytes.Equal(f.Data, b.data), f.Exec != (b.mode&0o100 != 0):
 			// written, a file loses an exec bit that f does not ask for
 			changed = true
+		case !changed: // unless a stop left it before its commit, or somebody put it there
+			in, err := s.inHead(f.Path)
+			if err != nil {
+				return err
+			}
+			changed = !in
 		}
 	}
 	if !changed {
@@ -128,14 +185,17 @@ func (s *Store) EditSettings(msg string, who Actor, fn func(read func(p string) 
 	}
 	restore := func() {
 		s.repo.Unstage(paths)
+		var errs []error
 		for _, p := range paths {
 			b := prev[p]
-			if b.data == nil {
-				s.root.Remove(p)
-				continue
+			err := s.undoFile(p, b.data)
+			if err == nil && b.data != nil {
+				err = s.root.Chmod(p, b.mode)
 			}
-			s.writeFile(p, b.data)
-			s.root.Chmod(p, b.mode)
+			errs = append(errs, err)
+		}
+		if err := errors.Join(errs...); err != nil {
+			s.notTakenBack(err)
 		}
 	}
 	err = func() error {

@@ -189,6 +189,20 @@ func TestExportCLIChangedMeanwhile(t *testing.T) {
 	}
 }
 
+// --mark with an account that is disabled is refused before anything is sent.
+func TestExportCLIDisabledAccount(t *testing.T) {
+	_, d, _, k, _, run := jiraFixture(t, nil)
+	if err := d.SetDisabled("dora", true); err != nil {
+		t.Fatal(err)
+	}
+	if code, log, err := run("--mark", "--as", "dora", "acme"); code != 2 || err == nil || err.Error() != "the account is disabled or deleted" || log != "" || len(k.calls) != 0 {
+		t.Errorf("code %d, %v\n%s\ncalls %v", code, err, log, k.calls)
+	}
+	if a := audited(t, d); len(a) != 0 {
+		t.Errorf("audit %q", a)
+	}
+}
+
 // A lead of the engagement marks what is exported, as on the website; the
 // account's own role does not count there.
 func TestExportCLILeadMarks(t *testing.T) {

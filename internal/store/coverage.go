@@ -290,7 +290,7 @@ func (s *Store) UpdateCoverage(eng, chapter string, rows []CoverageRow, base str
 	if ok, err := s.Sees(u, eng); err != nil || !ok {
 		return cmpErr(err, ErrNotFound)
 	}
-	return s.editEngFile(eng, coveragePath(eng), "report: edit coverage of "+chapter, u.GitAuthor(), func(prev []byte) ([]byte, error) {
+	return s.editEngFile(eng, coveragePath(eng), "report: edit coverage of "+chapter, u, func(prev []byte) ([]byte, error) {
 		cur, err := ParseCoverage(prev)
 		if err != nil {
 			return nil, err

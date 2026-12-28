@@ -203,7 +203,7 @@ func (s *Store) UpdateTargets(eng, list string, rows []ScopeTarget, base string,
 	if ok, err := s.Sees(u, eng); err != nil || !ok {
 		return cmpErr(err, ErrNotFound)
 	}
-	return s.editEngFile(eng, scopePath(eng), msg, u.GitAuthor(), func(prev []byte) ([]byte, error) {
+	return s.editEngFile(eng, scopePath(eng), msg, u, func(prev []byte) ([]byte, error) {
 		cur, err := ParseScope(prev)
 		if err != nil {
 			return nil, err

@@ -106,13 +106,14 @@ func (s *Store) CreateFinding(engID, title string, a gitrepo.Author) (FindingRef
 }
 
 // createFinding adds a finding with the next free number; build makes its
-// file from that id.
-func (s *Store) createFinding(engID, title string, a gitrepo.Author, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
-	ref, err := s.createLocked(engID, title, a, build)
+// file from that id. An account has to be on the team (actorNow).
+func (s *Store) createFinding(engID, title string, who Actor, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
+	ref, err := s.createLocked(engID, title, who, build)
 	if err != nil {
 		return ref, err
 	}
 	// told once the engagement lock is released: subscribers may read it
+	a := who.GitAuthor()
 	ev := createdEvent(a.Name, ref)
 	ev.Token = a.Token
 	s.Emit(ev)
@@ -120,7 +121,7 @@ func (s *Store) createFinding(engID, title string, a gitrepo.Author, build func(
 }
 
 // createLocked writes and commits the new finding under the engagement lock.
-func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
+func (s *Store) createLocked(engID, title string, who Actor, build func(id string) (*finding.Finding, error)) (FindingRef, error) {
 	if err := CheckTitle(title); err != nil {
 		return FindingRef{}, err
 	}
@@ -130,6 +131,9 @@ func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(i
 	l := s.engLock(engID)
 	l.Lock()
 	defer l.Unlock()
+	if _, _, err := s.actorNow(who, engID); err != nil {
+		return FindingRef{}, err
+	}
 	if err := s.writable(engID); err != nil { // under the lock, as Archive
 		return FindingRef{}, err
 	}
@@ -149,10 +153,10 @@ func (s *Store) createLocked(engID, title string, a gitrepo.Author, build func(i
 	}
 	rel := findingPath(engID, dir)
 	if err := s.writeFile(rel, f.Bytes()); err != nil {
-		s.root.RemoveAll(path.Join(fdir, dir)) // an empty folder would hold its number
+		s.restore(nil, []string{path.Join(fdir, dir)}) // an empty folder would hold its number
 		return FindingRef{}, err
 	}
-	if err := s.commit(map[string][]byte{rel: nil}, id+": create", a, path.Join(fdir, dir)); err != nil {
+	if err := s.commit(map[string][]byte{rel: nil}, id+": create", who.GitAuthor(), path.Join(fdir, dir)); err != nil {
 		return FindingRef{}, err
 	}
 	return FindingRef{EngID: engID, Dir: dir, F: f}, nil
@@ -219,6 +223,12 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 	if !ValidID(e.eng) {
 		return FindingRef{}, Event{}, ErrNotFound
 	}
+	var ended []Event // of a merge that owed its database write
+	defer func() {    // after the unlock
+		for _, ev := range ended {
+			s.Emit(ev)
+		}
+	}()
 	l := s.engLock(e.eng)
 	l.Lock()
 	defer l.Unlock()
@@ -239,6 +249,14 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 	fid := ref.F.Meta.ID
 	if !e.archived {
 		if err := s.notMoving(e.eng, fid); err != nil { // before files, which can put evidence in place
+			return ref, Event{}, err
+		}
+	}
+	if ended, err = s.endMerges(e.eng, fid); err != nil {
+		return ref, Event{}, err
+	}
+	if len(ended) > 0 {
+		if ref, before, err = s.read(e.eng, e.dir, nil); err != nil {
 			return ref, Event{}, err
 		}
 	}
@@ -270,7 +288,7 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 		s.restore(prev, made)
 		return ref, Event{}, err
 	}
-	ended, err := s.endOwnDismissals(e.eng, fid, before, files[fp])
+	lifted, err := s.endOwnDismissals(e.eng, fid, before, files[fp])
 	if err != nil {
 		unjournal()
 		s.restore(prev, made)
@@ -287,25 +305,23 @@ func (s *Store) writeFinding(e findingEdit) (FindingRef, Event, error) {
 	var signed []db.Reviewer
 	if attach {
 		if voided, signed, err = takeSignOffs(s.db, e.eng, fid, ref.Full); err != nil {
-			s.putBackDismissals(e.eng, fid, ended)
+			s.putBackDismissals(e.eng, fid, lifted)
 			unjournal()
 			s.restore(prev, made)
 			return ref, Event{}, err
 		}
 	}
 	if err := s.commit(prev, fid+": "+msg, e.by, ""); err != nil {
-		for _, d := range made {
-			s.root.RemoveAll(d)
-		}
+		s.restore(nil, made)
 		unjournal()
 		if berr := putBackSignOffs(s.db, e.eng, fid, signed); berr != nil {
 			s.Log().Error("the sign-offs dropped for a commit that failed are not put back", "eng", e.eng, "finding", LogID(fid), "err", berr)
 		}
-		s.putBackDismissals(e.eng, fid, ended)
+		s.putBackDismissals(e.eng, fid, lifted)
 		return ref, Event{}, err
 	}
 	committed = true
-	for _, d := range ended { // the row's place is not stored with its dismissal
+	for _, d := range lifted { // the row's place is not stored with its dismissal
 		s.audit(e.by.Name, "check.restore", e.eng+"/"+fid, d.Rule+" · "+d.Level+" · "+dismissedBy(d))
 	}
 	if s.afterCommit != nil {
@@ -381,16 +397,13 @@ func voidedBy(d *db.DB, eng, fid, oldHash string) []string {
 }
 
 // mayEdit refuses who an edit of the finding m of eng: ErrNotFound for an
-// account that is not on the team (onTeam), a *workflow.Denied once the finding
-// is locked to it, or was closed since its editor was opened (ClosedSince). A
-// git author is asked nothing (Actor).
+// account that is not on the team, a *workflow.Denied for one that is disabled
+// (actorNow), once the finding is locked to it, or was closed since its editor
+// was opened (ClosedSince). A git author is asked nothing (Actor).
 func (s *Store) mayEdit(who Actor, eng string, m finding.Meta) error {
-	if err := s.onTeam(who, eng); err != nil {
+	u, ok, err := s.actorNow(who, eng)
+	if err != nil || !ok {
 		return err
-	}
-	u, ok := s.actorIn(who, eng)
-	if !ok {
-		return nil
 	}
 	if err := ClosedSince(u.Opened, m); err != nil {
 		return err
@@ -666,19 +679,4 @@ func (s *Store) writeFiles(files map[string][]byte) (prev map[string][]byte, mad
 		}
 	}
 	return prev, made, nil
-}
-
-// restore puts back files written before a failure (nil = did not exist)
-// and removes folders made for them.
-func (s *Store) restore(prev map[string][]byte, made []string) {
-	for p, b := range prev {
-		if b == nil {
-			s.root.Remove(p)
-		} else {
-			s.writeFile(p, b)
-		}
-	}
-	for _, d := range made {
-		s.root.RemoveAll(d)
-	}
 }

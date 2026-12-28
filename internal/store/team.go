@@ -10,21 +10,21 @@ import (
 )
 
 // teamManager refuses, inside its transaction, a change of eng's team by who
-// may not make it (canManageTeam as the transaction finds it).
-func (s *Store) teamManager(tx *db.Tx, actor config.User, eng string) error {
-	u, err := s.inTx(tx, actor, eng)
-	if err != nil {
-		return err
+// may not make it (canManageTeam as the transaction finds it). u is actor as it
+// is now.
+func (s *Store) teamManager(tx *db.Tx, actor config.User, eng string) (u config.User, err error) {
+	if u, err = s.inTx(tx, actor, eng); err != nil {
+		return u, err
 	}
 	if !workflow.AtLeast(u, "director") {
 		if !u.IsAdmin {
-			return errTeam
+			return u, errTeam
 		}
 		if ok, err := seesIn(tx, u, eng); err != nil || !ok {
-			return cmpErr(err, errTeam)
+			return u, cmpErr(err, errTeam)
 		}
 	}
-	return archivedIn(tx, eng)
+	return u, archivedIn(tx, eng)
 }
 
 var errTeam = &workflow.Denied{Reason: "only a director, a lead or an admin can change the team"}
@@ -45,7 +45,10 @@ func (s *Store) AddMembers(eng string, users []string, actor config.User) error 
 	if _, err := s.Engagement(eng); err != nil {
 		return err
 	}
-	return s.addMembers(eng, users, actor, func(tx *db.Tx) error { return s.teamManager(tx, actor, eng) })
+	return s.addMembers(eng, users, actor, func(tx *db.Tx) error {
+		_, err := s.teamManager(tx, actor, eng)
+		return err
+	})
 }
 
 // addMembers is AddMembers with what is asked first in the transaction. The
@@ -90,7 +93,8 @@ func (s *Store) RemoveMember(eng, user string, actor config.User) error {
 	}
 	was := false // the user was on the team
 	err := s.db.TxFor(eng, func(tx *db.Tx) error {
-		if err := s.teamManager(tx, actor, eng); err != nil {
+		actor, err := s.teamManager(tx, actor, eng)
+		if err != nil {
 			return err
 		}
 		if role, err := tx.MemberRole(eng, user); err != nil || role == MemberLead && !MayCreate(actor) {

@@ -64,6 +64,11 @@ What changed for people who run or use YARS. Newest first.
 - `yars check` reads every engagement and finding, and names each `engagement.yaml` and `finding.md` that cannot be read, with the reason, and an engagement whose `engagement.yaml` is missing ([docs/deploy.md](docs/deploy.md#check-a-data-folder)).
 - The reason why such a file cannot be read, in the service log too, has the line and the kind of mistake and no words of the file.
 - The row of a lockout in **Admin › Activity** says `until 2026-12-28 09:15 UTC`. A row from before keeps the time as it was written.
+- A change asks for the account, its role and its admin flag again when it is its turn to be made. One whose account was disabled, or has the role or the flag no more, is refused, on the website and over MCP ([docs/deploy.md](docs/deploy.md#roles-on-an-engagement)).
+- A director's save of a destination is refused when an admin changed its address, its space or its project meanwhile: `… admin only`.
+- `yars export --mark --as <account>` with an account that is disabled ends with exit code 2 before anything is sent.
+- A merge withdraws the merged finding only once its text is in the target. A merge that waits, or whose commit fails, has changed nothing, and leaves no event in either finding. Before, the finding was withdrawn first, and put back as a draft. A finding whose move to another engagement is not finished cannot be merged.
+- The log says when a save failed and its text could not be taken back, as on a full disk ([docs/known-limits.md](docs/known-limits.md#install-and-operation)).
 
 ### Fixed
 
@@ -152,11 +157,18 @@ What changed for people who run or use YARS. Newest first.
 - A template's version and last edit in its head are right after each save. Before, they changed when the page was loaded again.
 - Two people who make a template of the same title at the same moment get two templates. New template answers with an error when the templates folder cannot be read; before, it did not answer.
 - Save as template has the box Attachments, ticked: the pictures and the links to files stay out of the template, which has no files. Before, each finding made from it showed them broken.
+- Save as template takes a title whose file name another template has, and gives the file the next number: `sql-injection-2.md`. Before, it was refused. A title that a template already has still is.
 - A template's title follows the rule of a finding's: one line of 1 to 200 characters. A longer one from before stays until you change it.
 - Two people can change a template's title and its severity at the same time. Before, the later save put the other value back.
 - Two people can save different fields of an engagement's Settings at the same moment. Before, one of the two changes could be lost.
 - A change made while a page loads is shown on it at once. Before, the page could stay on the older state until the next change.
 - The Edit button puts the focus into the editor's first field, as the key `e` does. Add row puts it into the new row and Remove into the next one.
+- A merge that a stop of the server cut off is finished by the next start, or has changed nothing. Before, the finding could be withdrawn while its text was not in the target. A finished one is in **Admin › Activity** as `system.repair` ([docs/deploy.md](docs/deploy.md#install)).
+- When only the database write of a merge fails, as on a full disk, the next change of one of the two findings finishes the merge, and so do the same merge pressed again and **Archive**, without the text a second time ([docs/deploy.md](docs/deploy.md#install)).
+- A git that is killed, or that reaches its time limit, no longer stops the saves of its repository until a restart. On Linux YARS removes the lock file it left, unless another git works there ([docs/deploy.md](docs/deploy.md#install)).
+- **Save** puts a report section, a template, a rule, a brand or a destination into git that a stop had left in no commit, with the script, the logo or the template it names. Before, it answered without an error and made no commit. **Delete** works on such a template, rule, brand, destination or language, and on a picture of the report. Before, it was an internal error ([docs/deploy.md](docs/deploy.md#install)).
+- A new brand without a logo is refused while a picture of its name is in the brands folder and in no commit. Upload the logo with it, or take another ID ([docs/deploy.md](docs/deploy.md#install)).
+- A destination saved from an older page leaves the script or template of another destination as it is. Before, an upload could replace it when somebody had saved the destination meanwhile.
 
 ## 1.3.0 (2026-12-26)
 

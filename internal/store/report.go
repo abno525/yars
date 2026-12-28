@@ -84,7 +84,7 @@ func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor)
 		return "", fmt.Errorf("%w: %v", ErrInvalidBody, err)
 	}
 	next := []byte(ReportText(body))
-	err := s.editEngFile(eng, reportPath(eng, name), "report: edit "+name, who.GitAuthor(), func(prev []byte) ([]byte, error) {
+	err := s.editEngFile(eng, reportPath(eng, name), "report: edit "+name, who, func(prev []byte) ([]byte, error) {
 		if base != "" && BodyHash(string(prev)) != base {
 			return nil, ErrConflict
 		}
@@ -104,20 +104,18 @@ func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor)
 // now (nameOfAnother), so no page shows a text under one, and a save that is
 // refused after some are deleted takes nothing off a page. What a section left
 // that a save on the page took off the list, with no name that came, is deleted,
-// one commit each: git keeps it. Any other text may be another section's own. It
-// stays for the section that is known to have had the name (nameLeft), when that
-// has no other text, and refuses the rename of any other (PlaceError).
-func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
+// one commit each: git keeps it. One in no commit refuses the rename (PlaceError),
+// since git could not. Any other text may be another section's own. It stays for
+// the section that is known to have had the name (nameLeft), when that has no
+// other text, and refuses the rename of any other. who is asked again under each
+// engagement's lock.
+func (s *Store) freeReportNames(ch StructureChange, who Actor) error {
 	olds := renamedOlds(ch.Renames.Reports)
 	if len(olds) == 0 {
 		return nil
 	}
-	raw, err := s.readFile(configFile)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := s.onBase(ch); err != nil { // as at the save: nothing goes for a stale page
 		return err
-	}
-	if BodyHash(string(raw)) != ch.Base { // as at the save: nothing goes for a stale page
-		return ErrConflict
 	}
 	ids, err := s.EngagementIDs()
 	if err != nil {
@@ -149,6 +147,11 @@ func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
 			}
 			switch removed, earlier := nameLeft(steps, ReportFile(o), ReportFile(n)); {
 			case removed:
+				if in, err := s.inHead(reportPath(id, n)); err != nil {
+					return reportStop(id, err)
+				} else if !in {
+					return reportStop(id, stillHasText(n))
+				}
 				left = append(left, struct{ eng, name string }{id, n})
 			case !earlier || SectionText(own) != "":
 				return reportStop(id, stillHasText(n))
@@ -156,12 +159,40 @@ func (s *Store) freeReportNames(ch StructureChange, a gitrepo.Author) error {
 		}
 	}
 	for _, x := range left {
-		unlock := s.LockEngagement(x.eng)
-		err := s.editFile(reportPath(x.eng, x.name), "report: delete the earlier "+x.name, a, func([]byte) ([]byte, error) { return nil, nil })
-		unlock()
-		if err != nil {
-			return reportStop(x.eng, err)
+		if err := s.dropReportText(ch, x.eng, x.name, who); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// onBase refuses ch (ErrConflict) when config.yaml is another than the one it was
+// made on.
+func (s *Store) onBase(ch StructureChange) error {
+	raw, err := s.readFile(configFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if BodyHash(string(raw)) != ch.Base {
+		return ErrConflict
+	}
+	return nil
+}
+
+// dropReportText deletes what an earlier report section name left in eng. The
+// list is read again once the lock is free: by then name can be a row, and the
+// text one that somebody has just written.
+func (s *Store) dropReportText(ch StructureChange, eng, name string, who Actor) error {
+	defer s.LockEngagement(eng)()
+	if err := s.maySetNow(who, configFile); err != nil {
+		return err
+	}
+	if err := s.onBase(ch); err != nil {
+		return err
+	}
+	err := s.editFile(reportPath(eng, name), "report: delete the earlier "+name, who.GitAuthor(), func([]byte) ([]byte, error) { return nil, nil })
+	if err != nil {
+		return reportStop(eng, err)
 	}
 	return nil
 }

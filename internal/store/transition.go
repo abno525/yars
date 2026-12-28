@@ -119,20 +119,12 @@ func retestMessage(result, user string, token int64) chat.Message {
 	return chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: user, Event: "retest", Text: workflow.RetestLabel(result), Token: token}
 }
 
-// changeState loads a finding, lets fn change its state, and stores it —
-// with any workflow events fn returns — in one database transaction. No git
-// commit is made and no git lock is taken: the state is bound to the content
-// hash read here (the ApprovalHash, handed to fn), so a concurrent edit makes
-// it stale rather than wrong (clearances and approvals count only for the
-// content they were given for).
-func (s *Store) changeState(engID, dir string, fn func(ref FindingRef, st *db.State, hash string) ([]chat.Message, error)) error {
-	return s.changeStateTx(engID, dir, func(_ *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error) {
-		return fn(ref, st, hash)
-	})
-}
-
-// changeStateTx is changeState for an fn that also reads another finding's
-// state, in the same transaction.
+// changeStateTx loads a finding, lets fn change its state, and stores it —
+// with any workflow events fn returns — in one database transaction, in which
+// fn can read another finding's state too. No git commit is made and no git lock
+// is taken: the state is bound to the content hash read here (the ApprovalHash,
+// handed to fn), so a concurrent edit makes it stale rather than wrong
+// (clearances and approvals count only for the content they were given for).
 func (s *Store) changeStateTx(engID, dir string, fn func(tx *db.Tx, ref FindingRef, st *db.State, hash string) ([]chat.Message, error)) error {
 	if s.db == nil {
 		return ErrNoDB
@@ -383,11 +375,7 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 		if err := check(ref.F.Meta); err != nil {
 			return nil, err
 		}
-		uncleared := func() {
-			for i := range st.Reviewers {
-				st.Reviewers[i].ClearedHash = ""
-			}
-		}
+		uncleared := func() { dropSignOffs(st) }
 		ev := chat.Message{ID: chat.NewID(), TS: time.Now().UTC().Truncate(time.Second), User: u.Username, Event: string(act), Token: u.Token}
 		switch act {
 		case workflow.Submit:
@@ -413,11 +401,8 @@ func (s *Store) transition(engID, dir string, act workflow.Action, as *WithdrawA
 					return nil, err
 				}
 			}
-			uncleared()
-			st.ApprovedHash = ""
-			st.ReturnedBy, st.ReturnedReason = "", ""
-			st.WithdrawnBy, st.WithdrawnReason, ev.Text = u.Username, r, r
-			st.WithdrawnType, st.WithdrawnDup = typ, dup
+			withdrawState(st, u.Username, r, typ, dup)
+			ev.Text = r
 			done.WithdrawType, done.DuplicateOf = typ, dup
 		case workflow.Revise:
 			uncleared()

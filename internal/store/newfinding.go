@@ -108,5 +108,5 @@ func (s *Store) makeFinding(eng string, n NewFinding, who Actor) (FindingRef, er
 			return FindingRef{}, err
 		}
 	}
-	return s.createFinding(eng, title, a, build)
+	return s.createFinding(eng, title, who, build)
 }

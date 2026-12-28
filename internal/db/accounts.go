@@ -244,9 +244,14 @@ func user(q querier, name string) (config.User, bool, error) {
 
 // WasUser reports whether an account of exactly that name was deleted
 // (DeleteUser).
-func (d *DB) WasUser(name string) (bool, error) {
+func (d *DB) WasUser(name string) (bool, error) { return wasUser(d, name) }
+
+// WasUser is DB.WasUser inside a transaction.
+func (tx *Tx) WasUser(name string) (bool, error) { return wasUser(tx, name) }
+
+func wasUser(q querier, name string) (bool, error) {
 	var n int
-	err := d.QueryRow("SELECT count(*) FROM deleted_users WHERE username = ?", name).Scan(&n)
+	err := q.QueryRow("SELECT count(*) FROM deleted_users WHERE username = ?", name).Scan(&n)
 	return n > 0, err
 }
 

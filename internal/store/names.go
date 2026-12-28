@@ -85,11 +85,12 @@ func (s *Store) checkNew(l NameList, engID string, had, reviewers, list []string
 func (s *Store) setNameList(l NameList, engID, dir, base string, names []string, u config.User) error {
 	// as a git author: CanSetCoAuthors is asked below, with its own words
 	return s.mutateContent(engID, dir, u.GitAuthor(), func(f *finding.Finding) (string, error) {
-		if err := s.onTeam(u, engID); err != nil {
+		u, err := s.teamNow(u, engID)
+		if err != nil {
 			return "", err
 		}
 		m, had := f.Meta, l.Of(f.Meta)
-		if !workflow.CanSetCoAuthors(s.In(u, engID), m) {
+		if !workflow.CanSetCoAuthors(u, m) {
 			if m.Status != "draft" && m.Status != "verification" {
 				return "", &workflow.Denied{Reason: strings.TrimPrefix(l.name, "the ") + " can only change in draft or verification (finding is " + m.Status + ")"}
 			}

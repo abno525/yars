@@ -134,10 +134,10 @@ func (r *Repo) CommitGitlinks(links map[string]string, msg string, a Author) err
 		}
 		args = append(args, "--cacheinfo", "160000,"+links[p]+","+p)
 	}
-	if _, err := r.run(nil, args...); err != nil {
+	if _, err := r.write(nil, args...); err != nil {
 		return err
 	}
-	if _, err := r.run(a.env(), "commit", "-q", "-m", msg); err != nil {
+	if _, err := r.write(a.env(), "commit", "-q", "-m", msg); err != nil {
 		r.Unstage(slices.Collect(maps.Keys(links)))
 		return err
 	}
@@ -154,10 +154,10 @@ func (r *Repo) RemoveGitlink(path, file, msg string, a Author) error {
 		r.Unstage([]string{file, path})
 		return err
 	}
-	if _, err := r.run(nil, "update-index", "--add", "--remove", "--", file); err != nil {
+	if _, err := r.write(nil, "update-index", "--add", "--remove", "--", file); err != nil {
 		return undo(err)
 	}
-	if _, err := r.run(nil, "update-index", "--force-remove", "--", path); err != nil {
+	if _, err := r.write(nil, "update-index", "--force-remove", "--", path); err != nil {
 		return undo(err)
 	}
 	out, err := r.run(nil, "diff-index", "--cached", "--name-only", "--ignore-submodules=none", "HEAD", "--", file, path)
@@ -167,7 +167,7 @@ func (r *Repo) RemoveGitlink(path, file, msg string, a Author) error {
 	if strings.TrimSpace(out) == "" {
 		return nil
 	}
-	if _, err := r.run(a.env(), "commit", "-q", "-m", msg); err != nil {
+	if _, err := r.write(a.env(), "commit", "-q", "-m", msg); err != nil {
 		return undo(err)
 	}
 	return nil

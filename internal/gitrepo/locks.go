@@ -24,6 +24,26 @@ type lockFile struct {
 	mod, seen time.Time
 }
 
+// lockPaths are the lock files that can stop a start or a save in the git folder
+// gd: topLocks, there or not, and the *.lock files of its refs. errs are the
+// folders it may not look into.
+func lockPaths(gd string) (paths []string, errs []error) {
+	for _, name := range topLocks {
+		paths = append(paths, filepath.Join(gd, name))
+	}
+	filepath.WalkDir(filepath.Join(gd, "refs"), func(p string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+			}
+		} else if strings.HasSuffix(p, ".lock") {
+			paths = append(paths, p)
+		}
+		return nil
+	})
+	return paths, errs
+}
+
 // RemoveStaleLocks removes the lock files that a killed git left in the git
 // folder of the repository at dir, and returns how many: topLocks and the
 // *.lock files of its refs. A lock is stale once it is stale old. One that is
@@ -38,21 +58,11 @@ func RemoveStaleLocks(dir string, stale time.Duration, waiting func()) (int, err
 	if fi, err := os.Stat(gd); err != nil || !fi.IsDir() {
 		return 0, nil
 	}
+	paths, left := lockPaths(gd)
 	var locks []lockFile
-	for _, name := range topLocks {
-		locks = append(locks, lockFile{path: filepath.Join(gd, name)})
+	for _, p := range paths {
+		locks = append(locks, lockFile{path: p})
 	}
-	var left []error
-	filepath.WalkDir(filepath.Join(gd, "refs"), func(p string, _ fs.DirEntry, err error) error {
-		if err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
-				left = append(left, err)
-			}
-		} else if strings.HasSuffix(p, ".lock") {
-			locks = append(locks, lockFile{path: p})
-		}
-		return nil
-	})
 	n, told := 0, false
 	for {
 		var young []lockFile

@@ -21,6 +21,8 @@ type WithdrawAs struct{ Type, DuplicateOf string }
 // there, or does not read.
 const errUnknownDup = "unknown finding to duplicate"
 
+var errOwnDuplicate = &workflow.Denied{Reason: "a finding is not a duplicate of itself"}
+
 func (a WithdrawAs) trim() WithdrawAs {
 	return WithdrawAs{Type: strings.TrimSpace(a.Type), DuplicateOf: strings.TrimSpace(a.DuplicateOf)}
 }
@@ -47,6 +49,23 @@ func (a WithdrawAs) Check() error {
 func (s *Store) Withdraw(engID, dir string, as WithdrawAs, reason string, u config.User, check func(finding.Meta) error) error {
 	as = as.trim()
 	return s.transition(engID, dir, workflow.Withdraw, &as, reason, "", "", u, check)
+}
+
+// withdrawState makes st a finding that by took out of the report: its approval
+// and its sign-offs go.
+func withdrawState(st *db.State, by, reason, typ, dup string) {
+	dropSignOffs(st)
+	st.Status, st.ApprovedHash = workflow.Withdrawn, ""
+	st.ReturnedBy, st.ReturnedReason = "", ""
+	st.WithdrawnBy, st.WithdrawnReason = by, reason
+	st.WithdrawnType, st.WithdrawnDup = typ, dup
+}
+
+// dropSignOffs empties the sign-offs of st; its reviewers stay.
+func dropSignOffs(st *db.State) {
+	for i := range st.Reviewers {
+		st.Reviewers[i].ClearedHash = ""
+	}
 }
 
 // duplicateOf is the ID of the finding as names ("" for another type than a
@@ -76,7 +95,7 @@ func (s *Store) duplicateOf(engID string, as WithdrawAs) (string, error) {
 // the same transaction as the change.
 func checkDuplicate(tx *db.Tx, engID, fid, of string) error {
 	if of == fid {
-		return &workflow.Denied{Reason: "a finding is not a duplicate of itself"}
+		return errOwnDuplicate
 	}
 	st, err := tx.State(engID, of)
 	if err != nil {

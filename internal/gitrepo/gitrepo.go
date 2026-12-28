@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -70,8 +72,9 @@ type Repo struct {
 // http-backend).
 var Timeout = 2 * time.Minute
 
-// waitDelay is how long a timed-out git's output is still read: a process it
-// started (a hook) may hold the pipes open after git is killed.
+// waitDelay is how long a timed-out git has to end by itself before it is
+// killed, and how long its output is still read: a process it started (a hook)
+// may hold the pipes open after git has ended.
 const waitDelay = time.Second
 
 // FsckTimeout bounds Fsck, which reads every object of the repository.
@@ -101,23 +104,29 @@ func within(timeout time.Duration, env []string, stdin io.Reader, argv, named []
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", argv...)
-	cmd.WaitDelay = waitDelay
+	cmd.Cancel, cmd.WaitDelay = ended(cmd), waitDelay
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Stdin = stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	spawned.Add(1)
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("git %s: timed out after %s", shown(named), timeout)
-		}
+	err := cmd.Run()
+	if err == nil {
+		return stdout.Bytes(), nil
+	}
+	if ctx.Err() == context.DeadlineExceeded {
+		err = fmt.Errorf("git %s: timed out after %s", shown(named), timeout)
+	} else {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" { // some commands say what is wrong on stdout (fsck)
 			msg, _, _ = strings.Cut(strings.TrimSpace(stdout.String()), "\n")
 		}
-		return nil, fmt.Errorf("git %s: %w: %s", shown(named), err, msg)
+		err = fmt.Errorf("git %s: %w: %s", shown(named), err, msg)
 	}
-	return stdout.Bytes(), nil
+	if killed(cmd) {
+		err = killedError{err}
+	}
+	return nil, err
 }
 
 // shown is a command line as an error names it: without -m and the commit
@@ -177,8 +186,20 @@ func Init(dir string) (*Repo, error) {
 // Commit stages paths (relative to the repo root) and commits them as a.
 // A file (or nested repository) named here is added even when a .gitignore
 // matches it; a plain directory is added as git does, without the files it
-// ignores.
+// ignores. A path that is gone and that git never had (neverHad) is left out,
+// and when the others are as they were there is no commit.
 func (r *Repo) Commit(paths []string, msg string, a Author) error {
+	left, err := r.neverHad(paths)
+	if err != nil {
+		return err
+	}
+	if len(left) > 0 {
+		r.Unstage(left) // a commit that failed can have staged it
+		paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return slices.Contains(left, p) })
+		if len(paths) == 0 {
+			return nil
+		}
+	}
 	var named, dirs []string
 	for _, p := range paths {
 		full := filepath.Join(r.Dir, p)
@@ -191,12 +212,18 @@ func (r *Repo) Commit(paths []string, msg string, a Author) error {
 		named = append(named, p)
 	}
 	if len(named) > 0 {
-		if _, err := r.run(nil, append([]string{"add", "-A", "-f", "--"}, named...)...); err != nil {
+		if _, err := r.write(nil, append([]string{"add", "-A", "-f", "--"}, named...)...); err != nil {
 			return err
 		}
 	}
 	if len(dirs) > 0 {
-		if _, err := r.run(nil, append([]string{"add", "-A", "--"}, dirs...)...); err != nil {
+		if _, err := r.write(nil, append([]string{"add", "-A", "--"}, dirs...)...); err != nil {
+			return err
+		}
+	}
+	if len(left) > 0 {
+		out, err := r.write(nil, append([]string{"status", "--porcelain", "--ignore-submodules=none", "--"}, paths...)...)
+		if err != nil || out == "" {
 			return err
 		}
 	}
@@ -206,8 +233,34 @@ func (r *Repo) Commit(paths []string, msg string, a Author) error {
 		// a paragraph of its own after the message: git's trailer block
 		args = append(args, "-m", ViaTrailer(a.Token))
 	}
-	_, err := r.run(a.env(), append(append(args, "--"), paths...)...)
+	_, err = r.write(a.env(), append(append(args, "--"), paths...)...)
 	return err
+}
+
+// neverHad are those of paths that are gone from the work tree and that the last
+// commit does not have either, as when a stop left a new file in no commit and
+// somebody deletes it: git refuses to name one.
+func (r *Repo) neverHad(paths []string) ([]string, error) {
+	var gone, names []string // names: without a slash at the end, which asks for what is in a folder
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(r.Dir, p)); errors.Is(err, fs.ErrNotExist) {
+			gone, names = append(gone, p), append(names, path.Clean(p))
+		}
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	head, err := r.Head()
+	if err != nil || head == "" {
+		return gone, err
+	}
+	// -t: a folder is listed too when a file in it is asked for
+	out, err := r.run(literal, append([]string{"ls-tree", "-t", "--name-only", "-z", head, "--"}, names...)...)
+	if err != nil {
+		return nil, err
+	}
+	has := strings.Split(out, "\x00")
+	return slices.DeleteFunc(gone, func(p string) bool { return slices.Contains(has, path.Clean(p)) }), nil
 }
 
 // Gitlink returns the commit a submodule path points to at rev ("" when the
@@ -375,11 +428,11 @@ func (r *Repo) Tracked(path string) bool {
 
 // Untrack removes path from the index (keeping the file) and commits.
 func (r *Repo) Untrack(path, msg string, a Author) error {
-	if _, err := r.run(nil, "rm", "-q", "--cached", "--", path); err != nil {
+	if _, err := r.write(nil, "rm", "-q", "--cached", "--", path); err != nil {
 		return err
 	}
 	// commit just the staged removal (a pathspec would re-read the file from disk)
-	_, err := r.run(a.env(), "commit", "-q", "-m", msg)
+	_, err := r.write(a.env(), "commit", "-q", "-m", msg)
 	return err
 }
 
@@ -566,7 +619,7 @@ func (r *Repo) Blobs(specs []string) ([][]byte, error) {
 
 // Unstage removes paths from the index (best effort, used after a failed commit).
 func (r *Repo) Unstage(paths []string) {
-	r.run(nil, append([]string{"reset", "-q", "--"}, paths...)...)
+	r.write(nil, append([]string{"reset", "-q", "--"}, paths...)...)
 }
 
 // Ref returns the commit a ref points to ("" when it does not exist).
@@ -582,7 +635,8 @@ func (r *Repo) Ref(ref string) string {
 // from it (tracked files only), e.g. after a save that was cut off before its
 // commit. It reports whether anything was reset.
 func (r *Repo) RestoreHead() (bool, error) {
-	out, err := r.run(nil, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all")
+	// status writes the index too, when only the times of files changed
+	out, err := r.write(nil, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all")
 	if err != nil || strings.TrimSpace(out) == "" {
 		return false, err
 	}
@@ -591,7 +645,7 @@ func (r *Repo) RestoreHead() (bool, error) {
 	if h, err := r.Head(); err != nil || h == "" {
 		return false, err
 	}
-	if _, err := r.run(nil, "reset", "-q", "--hard", "HEAD"); err != nil {
+	if _, err := r.write(nil, "reset", "-q", "--hard", "HEAD"); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -627,14 +681,14 @@ func (r *Repo) CleanUntracked(dir string) (int, error) {
 	return n, nil
 }
 
-// Head returns the current commit hash, or "" if there are no commits yet.
+// Head returns the current commit hash, or "" if there are no commits yet. A git
+// that ended in another way, as one that was killed, is an error: what git has
+// would be taken for what it never had.
 func (r *Repo) Head() (string, error) {
 	out, err := r.run(nil, "rev-parse", "-q", "--verify", "HEAD")
-	if err != nil {
-		if _, err2 := r.run(nil, "rev-parse", "--git-dir"); err2 == nil {
-			return "", nil
-		}
-		return "", err
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 { // git's code for "no such commit"
+		return "", nil
 	}
-	return strings.TrimSpace(out), nil
+	return strings.TrimSpace(out), err
 }

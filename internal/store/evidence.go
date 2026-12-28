@@ -447,7 +447,7 @@ var ErrOldCopy = errors.New("the evidence is not purged: a copy of it is left in
 // one of them fails, the file is still here, and so is its Purge (ErrOldCopy).
 func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 	if !workflow.AtLeast(s.In(u, engID), "director") {
-		return &workflow.Denied{Reason: "only a director or a lead can purge a file"}
+		return errPurge
 	}
 	if s.db == nil {
 		return ErrNoDB
@@ -455,30 +455,38 @@ func (s *Store) PurgeEvidence(engID, dir, name string, u config.User) error {
 	if !ValidID(engID) {
 		return ErrNotFound
 	}
+	may := func() error { return s.leadsNow(u, engID, errPurge) }
 	unlock := s.LockEngagement(engID)
-	ref, a, losing, err := s.toPurge(engID, dir, name)
+	ref, a, losing, err := s.toPurge(engID, dir, name, may)
 	unlock()
 	if err != nil {
 		return err
 	}
 	left := func(dir string, err error) error {
+		if d := (*workflow.Denied)(nil); errors.As(err, &d) {
+			return d
+		}
 		s.Log().Error("evidence is not purged where the finding was before", "eng", engID, "finding", LogID(dir), "err", pathless(err))
 		return ErrOldCopy
 	}
 	for _, l := range losing {
-		if err := s.purgeBefore(l, a.SHA256, u); err != nil {
+		if err := s.purgeBefore(l, a.SHA256, u, may); err != nil {
 			return left(l.Dir, err)
 		}
 	}
-	if err := s.purgeLost(a.SHA256, name, u); err != nil {
+	if err := s.purgeLost(a.SHA256, name, u, may); err != nil {
 		return left(ref.Dir, err)
 	}
-	return s.purgeHere(engID, dir, name, u)
+	return s.purgeHere(engID, dir, name, u, may)
 }
 
 // toPurge is the evidence that a purge asks for, and the findings that lose
-// it. The caller holds the engagement's lock.
-func (s *Store) toPurge(engID, dir, name string) (ref FindingRef, a Attachment, losing []FindingRef, err error) {
+// it. The caller holds the engagement's lock. may asks for the right to purge:
+// each step has waited for a lock.
+func (s *Store) toPurge(engID, dir, name string, may func() error) (ref FindingRef, a Attachment, losing []FindingRef, err error) {
+	if err := may(); err != nil {
+		return ref, a, nil, err
+	}
 	if err := s.writable(engID); err != nil {
 		return ref, a, nil, err
 	}
@@ -518,7 +526,7 @@ func (s *Store) movesBefore(eng, fid string) ([]db.Move, error) {
 
 // purgeBefore deletes the bytes sha in each engagement that ref was in before
 // it was moved (purgeLeft).
-func (s *Store) purgeBefore(ref FindingRef, sha string, u config.User) error {
+func (s *Store) purgeBefore(ref FindingRef, sha string, u config.User, may func() error) error {
 	as, err := s.attachments(ref.EngID, ref.Dir, "")
 	if err != nil {
 		return err
@@ -531,14 +539,14 @@ func (s *Store) purgeBefore(ref FindingRef, sha string, u config.User) error {
 	if err != nil {
 		return err
 	}
-	return s.purgeLeft(moves, sha, name, u)
+	return s.purgeLeft(moves, sha, name, u, may)
 }
 
 // purgeLost is purgeBefore for the moves whose end is not known, and for those
 // before them: the finding can have been moved on to here before the engagement
 // between was deleted, and the same bytes are the file. What a finding there
 // points at stays.
-func (s *Store) purgeLost(sha, name string, u config.User) error {
+func (s *Store) purgeLost(sha, name string, u config.User, may func() error) error {
 	lost, err := s.db.MovesNowhere()
 	if err != nil {
 		return err
@@ -551,7 +559,7 @@ func (s *Store) purgeLost(sha, name string, u config.User) error {
 		if err != nil {
 			return err
 		}
-		if err := s.purgeLeft(append(before, m), sha, name, u); err != nil {
+		if err := s.purgeLeft(append(before, m), sha, name, u, may); err != nil {
 			return err
 		}
 	}
@@ -562,15 +570,19 @@ func (s *Store) purgeLost(sha, name string, u config.User) error {
 // that moves began in, unless another finding there points at them: those are
 // its evidence, with a Purge of their own. An archived one is no exception, for
 // no finding of it changes.
-func (s *Store) purgeLeft(moves []db.Move, sha, name string, u config.User) error {
+func (s *Store) purgeLeft(moves []db.Move, sha, name string, u config.User, may func() error) error {
 	for _, m := range moves {
 		eng, fid := m.FromEng, m.FromFid
 		leaving := "" // the old copy of a move that is not finished points at them still
 		if !m.Done {
 			leaving = fid
 		}
+		gone := false
 		unlock := s.LockEngagement(eng)
-		gone, err := s.dropUnused(eng, sha, leaving)
+		err := may()
+		if err == nil {
+			gone, err = s.dropUnused(eng, sha, leaving)
+		}
 		unlock()
 		if err != nil {
 			return err
@@ -587,10 +599,10 @@ func (s *Store) purgeLeft(moves []db.Move, sha, name string, u config.User) erro
 }
 
 // purgeHere is PurgeEvidence in the engagement itself.
-func (s *Store) purgeHere(engID, dir, name string, u config.User) error {
+func (s *Store) purgeHere(engID, dir, name string, u config.User, may func() error) error {
 	unlock := s.LockEngagement(engID)
 	defer unlock()
-	ref, a, losing, err := s.toPurge(engID, dir, name) // before: there is no way back
+	ref, a, losing, err := s.toPurge(engID, dir, name, may) // before: there is no way back
 	if err != nil {
 		return err
 	}

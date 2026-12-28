@@ -135,7 +135,7 @@ func (s *Store) SetReportOrder(eng string, ids []string, base string, u config.U
 	if ok, err := s.Sees(u, eng); err != nil || !ok {
 		return cmpErr(err, ErrNotFound)
 	}
-	return s.editEngFile(eng, orderPath(eng), "report: order of findings", u.GitAuthor(), func(prev []byte) ([]byte, error) {
+	return s.editEngFile(eng, orderPath(eng), "report: order of findings", u, func(prev []byte) ([]byte, error) {
 		if BodyHash(string(prev)) != base {
 			return nil, ErrConflict
 		}

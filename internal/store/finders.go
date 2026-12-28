@@ -30,14 +30,15 @@ func (s *Store) HandOver(engID, dir, to, from string, stay bool, u config.User) 
 	}
 	to = strings.TrimSpace(to)
 	err := s.mutateContent(engID, dir, u.GitAuthor(), func(f *finding.Finding) (string, error) {
-		if err := s.onTeam(u, engID); err != nil {
+		u, err := s.teamNow(u, engID)
+		if err != nil {
 			return "", err
 		}
 		m := f.Meta
 		switch {
 		case m.Status != "draft" && m.Status != "verification":
 			return "", &workflow.Denied{Reason: "a finding can only be handed over in draft or verification (finding is " + m.Status + ")"}
-		case !workflow.CanSetCoAuthors(s.In(u, engID), m):
+		case !workflow.CanSetCoAuthors(u, m):
 			return "", &workflow.Denied{Reason: "only the author, a director or a lead can hand the finding over"}
 		case from != "" && from != m.Author:
 			return "", &workflow.Denied{Reason: "the author changed since you opened the page; choose again", Err: ErrConflict}
