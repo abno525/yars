@@ -68,7 +68,11 @@ func TestExportCLIAppendix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, a := store.New(r, config.Default(), nil), gitrepo.Author{Name: "t", Email: "t@t"}
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, a := store.New(r, cfg, nil), gitrepo.Author{Name: "t", Email: "t@t"}
 	if err := st.UpdateReportSection("acme", "Tools", "nmap", "", a); err != nil {
 		t.Fatal(err)
 	}

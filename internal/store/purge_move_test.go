@@ -69,6 +69,43 @@ func TestPurgeFollowsMove(t *testing.T) {
 	}
 }
 
+// An attachment that cannot be read where the finding was before may be to the
+// same bytes: nothing is purged, and the log names the finding that has it.
+func TestPurgeUnreadableWhereItWas(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	data, p := withEvidence(t, s, fd, "cap.pcap")
+	other, err := s.CreateFinding(eng, "XSS", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addFile(t, s, other.Dir, "zqname7f3kq.txt", []byte("GET / HTTP/1.1\n"), uAlice)
+	ref := moveTo(t, s, eng, fd, "beta")
+	leftIn(t, dir, p, data, eng)
+	file := filepath.Join(folderIn(dir, eng, other.Dir), "attachments", "zqname7f3kq.txt")
+	if err := os.Chmod(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	lg, out := logs.NewRecorder()
+	s.Logger = lg
+	err = s.PurgeEvidence("beta", ref.Dir, "cap.pcap", uDora)
+	if cerr := os.Chmod(file, 0o600); cerr != nil {
+		t.Fatal(cerr)
+	}
+	if !errors.Is(err, ErrOldCopy) || !EvidenceHeld(dir, eng, p) || !EvidenceHeld(dir, "beta", p) {
+		t.Errorf("%v, held here %v, there %v", err, EvidenceHeld(dir, eng, p), EvidenceHeld(dir, "beta", p))
+	}
+	if !strings.Contains(out.Text(), "engagements/"+eng+" F-002: ") || strings.Contains(out.Text(), "zqname7f3kq") {
+		t.Errorf("log:\n%s", out.Text())
+	}
+	if err := s.PurgeEvidence("beta", ref.Dir, "cap.pcap", uDora); err != nil || EvidenceHeld(dir, eng, p) || EvidenceHeld(dir, "beta", p) {
+		t.Errorf("readable again: %v", err)
+	}
+}
+
 // goes archives and deletes engagement e as dora.
 func goes(t *testing.T, s *Store, e string) {
 	t.Helper()
