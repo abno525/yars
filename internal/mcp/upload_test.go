@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,10 +60,11 @@ func upload(name, content string) map[string]any {
 func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 
 // add_attachment stores one file as the website's upload does: the same
-// name rules, a free name for one that is taken, BMP and WebP as PNG, a
-// commit each, and the answer names the stored file and its Markdown. What
-// the website refuses it refuses with the store's words; content longer
-// than the base64 of 10 MB is refused before it is decoded.
+// name rules, a free name for one that is taken, BMP and WebP as PNG, no
+// picture with what the camera wrote into it, a commit each, and the answer
+// names the stored file and its Markdown. What the website refuses it refuses
+// with the store's words; content longer than the base64 of 10 MB is refused
+// before it is decoded.
 func TestAddAttachment(t *testing.T) {
 	f := newFx(t)
 	var tl struct {
@@ -78,13 +80,16 @@ func TestAddAttachment(t *testing.T) {
 			desc = x.Description
 		}
 	}
-	// all an agent knows before it sends a file: no type of it is redacted
-	if want := "The file is stored as it is sent: it is not redacted (the website opens Redact first for an image or a text file), so take secrets out of it before."; !strings.Contains(desc, want) {
+	// all an agent knows before it sends a file: what a picture loses, and that
+	// no type of file is redacted
+	if want := "An image loses what the camera or a program wrote into it, such as the place and the author. Nothing else is redacted (the website opens Redact first for an image or a text file), so take secrets out of the file before."; !strings.Contains(desc, want) {
 		t.Fatalf("tools/list, add_attachment: %q lacks %q", desc, want)
 	}
 	pic := pngBytes(t)
+	const header = 8 + 12 + 13
+	signed := slices.Concat(pic[:header], []byte("\x00\x00\x00\x0ctEXtAuthor\x00alice\x00\x00\x00\x00"), pic[header:])
 	for _, c := range []struct{ name, content, answer string }{
-		{"shot.png", b64(pic), `{"ok":true,"name":"shot.png","markdown":"![shot.png](attachments/shot.png)"}`},
+		{"shot.png", b64(signed), `{"ok":true,"name":"shot.png","markdown":"![shot.png](attachments/shot.png)"}`},
 		{"shot.png", b64(pic), `{"ok":true,"name":"shot-2.png","markdown":"![shot-2.png](attachments/shot-2.png)"}`},
 		{"../../request log.txt", b64([]byte("GET / HTTP/1.1\n")), `{"ok":true,"name":"request-log.txt","markdown":"[request-log.txt](attachments/request-log.txt)"}`},
 		{"pic.webp", webpOne, `{"ok":true,"name":"pic.png","markdown":"![pic.png](attachments/pic.png)"}`},
@@ -99,6 +104,13 @@ func TestAddAttachment(t *testing.T) {
 		if commit := f.lastCommit(); commit != "alice|F-001: attach "+a.Name {
 			t.Fatalf("commit %q", commit)
 		}
+	}
+	stored, _ := filepath.Glob(filepath.Join(f.dir, "engagements", "acme", "findings", "F-001*", "attachments", "shot.png"))
+	if len(stored) != 1 {
+		t.Fatalf("shot.png is in %q", stored)
+	}
+	if b, err := os.ReadFile(stored[0]); err != nil || !bytes.Equal(b, pic) {
+		t.Errorf("the picture has its author still: %v, %q", err, b)
 	}
 	head := f.lastCommit()
 	tooLong := strings.Repeat("!", base64.StdEncoding.EncodedLen(store.MaxAttachment)+1) // no base64 either: the size is said first

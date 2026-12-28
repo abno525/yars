@@ -229,7 +229,10 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 | Redact shows the first 1 MB of a text | A mask works in the whole file. A secret that stands only after the first 1 MB cannot be selected: take it out before the file goes up. |
 | A text file over 50 MB goes up without Redact | The page says so. Take secrets out of it before it goes up. |
 | A PDF, pcap, ZIP or video file is not redacted, nor is a text file over 10 MB once it is stored | Take secrets out of it before it goes up. A director or a lead of the engagement can purge it from the server. |
-| A PNG, JPEG or GIF that goes up without a box keeps what the camera or the program wrote into it, such as the place or the author | It is in every clone, and can be in the client's report. Take it out before the file goes up, or draw a box in Redact: the picture is then made anew without it. When the picture is stored already, purge its original too. |
+| A picture that 1.3.1 or an earlier version stored keeps what the camera or a program wrote into it, such as the place or the author | It is in every clone, and can be in the client's report. Draw a box in **Redact** and save: the picture is then made anew without it. Purge its original too. |
+| A PDF, pcap, ZIP or video file and the logo of a brand keep what a program wrote into them | Take it out before the file goes up. |
+| A WebP photo that was taken with the camera held sideways can lie on its side | It is stored as a PNG, which does not say how the camera was held. Save it as JPEG before it goes up. |
+| A picture keeps its colour profile | It can name the screen or the camera the colours are for. Without it the colours would change. |
 
 ## Website
 

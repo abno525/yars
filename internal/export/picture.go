@@ -83,7 +83,7 @@ func printSize(data []byte) (w, h float64) {
 	}
 	mm := 25.4 / pixelsToInch(data)
 	w, h = float64(cfg.Width)*mm, float64(cfg.Height)*mm
-	if heldAs(data) >= 5 { // a photo that lies on its side in the file
+	if store.HeldAs(data) >= 5 { // a photo that lies on its side in the file
 		w, h = h, w
 	}
 	scale := min(1, pictureWide/w, pictureHigh/h)
@@ -126,7 +126,7 @@ func printable(data []byte, ct string) ([]byte, string) {
 // read: such a JPEG is turned and written again. Every other picture comes back
 // as it is.
 func upright(data []byte) []byte {
-	held := heldAs(data)
+	held := store.HeldAs(data)
 	if held < 2 || held > 8 {
 		return data
 	}
@@ -168,41 +168,6 @@ func upright(data []byte) []byte {
 	return jpegOf(buf.Bytes(), pixelsToInch(data))
 }
 
-// heldAs is how the camera of a JPEG was held: the orientation in its Exif
-// header, 1 (as the picture lies) to 8; 0 without one.
-func heldAs(data []byte) int {
-	parts, _ := jpegParts(data)
-	for _, p := range parts {
-		if p[1] != 0xe1 || len(p) < 10 || string(p[4:10]) != "Exif\x00\x00" {
-			continue
-		}
-		t := p[10:] // a TIFF file: its byte order, and where its entries are
-		if len(t) < 8 {
-			return 0
-		}
-		var order binary.ByteOrder = binary.BigEndian
-		if t[0] == 'I' {
-			order = binary.LittleEndian
-		}
-		at := int64(order.Uint32(t[4:]))
-		if at+2 > int64(len(t)) {
-			return 0
-		}
-		rest := t[at+2:]
-		for range order.Uint16(t[at:]) {
-			if len(rest) < 12 {
-				break
-			}
-			if order.Uint16(rest) == 0x0112 {
-				return int(order.Uint16(rest[8:]))
-			}
-			rest = rest[12:]
-		}
-		return 0
-	}
-	return 0
-}
-
 // gifToPNG is the first picture of a GIF (nil: it does not decode).
 func gifToPNG(data []byte) []byte {
 	defer store.DecodeSlot()()
@@ -220,38 +185,13 @@ func jpegOf(data []byte, n float64) []byte {
 	head := []byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00\x00\x00\x00\x00\x00")
 	binary.BigEndian.PutUint16(head[jfifDensity:], uint16(math.Round(n)))
 	binary.BigEndian.PutUint16(head[jfifDensity+2:], uint16(math.Round(n)))
-	parts, rest := jpegParts(data)
-	for _, p := range parts {
+	p, rest := store.JPEGPart(data[2:])
+	for ; p != nil; p, rest = store.JPEGPart(rest) {
 		if p[1] != 0xe0 || !bytes.HasPrefix(p[min(4, len(p)):], []byte("JFIF\x00")) {
 			head = append(head, p...)
 		}
 	}
 	return append(head, rest...)
-}
-
-// jpegParts are the parts of a JPEG behind its first two bytes, each with the
-// two bytes it begins with and its length, and the rest from the picture's own
-// data on. Stray bytes between two parts are in neither: a decoder passes over
-// them too.
-func jpegParts(data []byte) (parts [][]byte, rest []byte) {
-	if len(data) < 2 || data[0] != 0xff || data[1] != 0xd8 {
-		return nil, nil
-	}
-	rest = data[2:]
-	for len(rest) >= 4 && !(rest[0] == 0xff && rest[1] == 0xda) {
-		kind, n := rest[1], 2+int(binary.BigEndian.Uint16(rest[2:]))
-		switch {
-		case rest[0] != 0xff || kind == 0xff || kind == 0:
-			rest = rest[1:]
-			continue
-		case kind >= 0xd0 && kind <= 0xd9: // a mark without a length
-			n = 2
-		case n < 4 || n > len(rest):
-			return parts, rest
-		}
-		parts, rest = append(parts, rest[:n]), rest[n:]
-	}
-	return parts, rest
 }
 
 // pngOf is the PNG data with n pixels to the inch; 72 is what one without a

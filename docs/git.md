@@ -273,6 +273,20 @@ An added file can get another name than it had. The last three rows are for clon
 
 This holds for the pictures of the report sections too. A file that an earlier version stored keeps its name.
 
+### What a picture loses
+
+A camera or a program writes more into a picture than one sees. YARS takes it out when the picture goes up, for a finding and for the report sections:
+
+| Goes | Stays |
+|---|---|
+| The place, the time, the author, the device and comments | The picture itself: it is not compressed again |
+| The small preview, which can show a picture as it was before it was cropped | How the camera was held, so that a photo stands upright |
+| What stands behind the end of the picture: the rest of a cropped screenshot, the video of a moving photo, the brighter version in an HDR photo | The colour profile, the pixels to the inch that the reports go by, and the animation |
+
+The file is then not the one you have: its checksum is another. What a picture shows is not touched. Cover that in **Redact**.
+
+A file that begins like a picture and has none in it stays as it is.
+
 ### Order of findings
 
 The team sets the order of the findings in a report on the engagement's **Report** tab. It is the file `report/order.yaml` in the engagement's repository:
