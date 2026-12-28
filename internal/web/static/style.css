@@ -1318,7 +1318,7 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .table th.c-acts { width: 268px; }
 .dltable th.c-act2 { width: 152px; }
 .histtable th.c-act { width: 148px; }
-:is(.teamtable, .desttable, .clonetable) :is(th.c-act, th.c-act2) { width: 132px; }
+:is(.teamtable, .clonetable) :is(th.c-act, th.c-act2) { width: 132px; }
 .table td .actions { gap: 8px; }
 .teamtable select { width: 208px; height: 32px; font-size: 14px; }
 .teamtable th.c-role { width: 224px; }
