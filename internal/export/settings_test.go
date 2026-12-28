@@ -323,6 +323,18 @@ func TestExporterFileOfAnother(t *testing.T) {
 	has("renewed", "report.docx", "of c")
 	refused("a file two name", &b, word("client-b", "report.docx"), "report.docx is used by: client-a, client-c")
 
+	// what it names now counts, not what it named when its page was opened
+	e, e2 := word("client-e", "e.docx"), word("client-e", "e2.docx")
+	saved("another one", nil, e, "of e")
+	saved("with another file", &e, e2, "of e again")
+	saved("under the name it left", nil, word("client-f", "e.docx"), "of f")
+	refused("from an older page", &e, e, "e.docx is used by: client-f")
+	has("from an older page", "e.docx", "of f")
+	saved("a new file from an older page", &e, word("client-e", "e3.docx"), "of e, the third")
+	if _, err := os.Stat(filepath.Join(folder, "e2.docx")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the file it named until then stays: %v", err)
+	}
+
 	// one that does not read may name the file
 	if err := os.WriteFile(filepath.Join(folder, "broken.yaml"), []byte("template: old.docx\nx: [\n"), 0o600); err != nil {
 		t.Fatal(err)

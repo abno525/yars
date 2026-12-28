@@ -196,10 +196,11 @@ func (e Exporter) ownFile() string {
 
 // SaveExporter writes ex as u, a director, in place of prev or as a new
 // exporter (nil), and own, when it is not nil, as the script or the template ex
-// names: over the file prev named, but over no other exporter's. A file that prev
-// named and no exporter names any more goes in the same commit. Where a service
-// sends the keys and the findings is an admin's (NeedsAdmin): that is asked before
-// the main repo's lock, and again under it. A *Refused says why ex cannot be
+// names: over the file the exporter has, but over no other exporter's. A file it
+// had and no exporter names any more goes in the same commit. What it has is read
+// under the main repo's lock: prev, as the page read it, can be an older one.
+// Where a service sends the keys and the findings is an admin's (NeedsAdmin): that
+// is asked before the lock, and again under it. A *Refused says why ex cannot be
 // saved.
 func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u config.User) error {
 	name := ex.ownFile()
@@ -238,7 +239,7 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u co
 		}
 		files := []store.SettingsFile{{Path: file, Data: data}}
 		if own != nil {
-			if prev == nil || prev.ownFile() != name { // its own file is its to renew, also a shared one
+			if saved == nil || saved.ownFile() != name { // its own file is its to renew, also a shared one
 				if err := freeFile(st, ex, read); err != nil {
 					return nil, err
 				}
@@ -251,8 +252,8 @@ func SaveExporter(st *store.Store, prev *Exporter, ex Exporter, own []byte, u co
 			}
 			files = append(files, left...)
 		}
-		if prev != nil && prev.ownFile() != name {
-			files = dropOwnFile(st, *prev, files)
+		if saved != nil && saved.ownFile() != name {
+			files = dropOwnFile(st, *saved, files)
 		}
 		return files, nil
 	}, func() error {
