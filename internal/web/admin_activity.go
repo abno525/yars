@@ -29,11 +29,14 @@ type sessionRow struct {
 	Self                        bool
 }
 
-// auditGroups are the Action filter's choices (an action or its group).
+// auditGroups are the Action filter's choices (an action or its group): every
+// kind of event the program writes is under one.
 var auditGroups = []option{{Value: "login", Label: "Sign-in"}, {Value: "user", Label: "Users"}, {Value: "token", Label: "Tokens"},
-	{Value: "eng", Label: "Engagements"}, {Value: "finding", Label: "Findings"}, {Value: "export", Label: "Export"},
-	{Value: "settings", Label: "Settings"}, {Value: "connection", Label: "Connections"}, {Value: "session", Label: "Sessions"},
-	{Value: "backup", Label: "Backup"}, {Value: "system", Label: "System"}}
+	{Value: "eng", Label: "Engagements"}, {Value: "finding", Label: "Findings"}, {Value: "attachment", Label: "Attachments"},
+	{Value: "check", Label: "Checks"}, {Value: "ai", Label: "AI"}, {Value: "chat", Label: "Chat"}, {Value: "export", Label: "Export"},
+	{Value: "mcp", Label: "MCP"}, {Value: "settings", Label: "Settings"}, {Value: "rules", Label: "Rules"}, {Value: "webhook", Label: "Webhooks"},
+	{Value: "connection", Label: "Connections"}, {Value: "session", Label: "Sessions"}, {Value: "backup", Label: "Backup"},
+	{Value: "restore", Label: "Restore"}, {Value: "retention", Label: "Prune"}, {Value: "system", Label: "System"}}
 
 const auditPage = 50
 
