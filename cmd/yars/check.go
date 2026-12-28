@@ -14,6 +14,7 @@ import (
 	"github.com/abno525/yars/internal/db"
 	"github.com/abno525/yars/internal/export"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/logs"
 	"github.com/abno525/yars/internal/rules"
 	"github.com/abno525/yars/internal/store"
 )
@@ -32,11 +33,11 @@ var dataOwner = ownerOf
 // migrate, the database (integrity_check, its schema against this build,
 // the workflow config.yaml names, the files of the issued reports), every
 // repository (git fsck), the rules, the destinations, the brands with their
-// languages and the engagements that name one, the engagements' overall risk,
-// and the order of the findings and the targets of their reports. It prints one
-// line per problem, then a summary, and exits 0 without a problem, 1 with one, 2 on a
-// usage mistake or when it cannot check (no data folder, or one of another
-// account).
+// languages and the engagements that name one, the engagements and their
+// overall risk, their findings, and the order of the findings and the targets
+// of their reports. It prints one line per problem, then a summary, and exits 0 without
+// a problem, 1 with one, 2 on a usage mistake or when it cannot check (no data
+// folder, or one of another account).
 //
 // It works beside a running server and takes no lock: the database is
 // opened read-only (db.OpenReadOnly), git fsck and the reads of the files
@@ -131,7 +132,66 @@ func (c *checker) all() {
 	if cfgOK {
 		c.risks(cfg)
 	}
+	c.findings()
 	c.orders()
+}
+
+// findings checks that every engagement.yaml and every finding.md can be read:
+// the lists leave out one that cannot, the checks after this one too, and a
+// report that would lack a finding is refused. A line has the ID and the reason
+// as the service log has them, no text of the file: what a timer runs ends up
+// in a mail or a log.
+func (c *checker) findings() {
+	r, err := gitrepo.Open(c.dir)
+	if err != nil {
+		return // a problem of repositories already, as the next one
+	}
+	st := store.New(r, config.Default(), nil)
+	ids, err := st.EngagementIDs()
+	if err != nil {
+		return
+	}
+	for _, id := range ids {
+		about := "engagement " + id
+		unread := func(what string, err error) {
+			if err != nil && !errors.Is(err, store.ErrNotFound) { // that is one deleted beside this check
+				c.problem(about, what+" cannot be read: "+strings.TrimPrefix(unreadReason(err), about+": "))
+			}
+		}
+		if _, err := st.Engagement(id); err != nil {
+			unread("engagement.yaml", err)
+			// a new engagement gets the file first and its repository then
+			if errors.Is(err, store.ErrNotFound) && ownRepo(c.dir, id) {
+				c.problem(about, "engagement.yaml is missing")
+			}
+			continue // the store does not open its findings
+		}
+		dirs, err := st.FindingDirs(id)
+		unread("the folder of the findings", err)
+		for _, d := range dirs {
+			what := store.LogID(d)
+			if what == "?" { // its name can be a title
+				what = "a finding whose folder has no ID"
+			}
+			_, err := st.Finding(id, d)
+			unread(what, err)
+		}
+	}
+}
+
+// unreadReason is why a file cannot be read, on one line, without the folder
+// of the finding and without the text of the file.
+func unreadReason(err error) string {
+	var bad *store.UnreadableError
+	var file *fs.PathError
+	switch {
+	case errors.As(err, &bad):
+		err = bad.Err
+	case errors.As(err, &file):
+		err = file.Err
+	}
+	// yaml puts each of its reasons on a line of its own
+	return strings.Join(strings.Fields(logs.Scrub(err.Error())), " ")
 }
 
 // brands checks the brand files, their languages, and that the brand an

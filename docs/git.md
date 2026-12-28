@@ -376,7 +376,7 @@ Some changes have no page: a few keys of [config.md](config.md), such as `base_u
 
 1. Stop the service.
 2. Change the file as the service account. A setting is in `.yars/`, an engagement's file in `engagements/<id>/`.
-3. Run `yars check --data /srv/yars`. It says whether the settings and the engagement files read.
+3. Run `yars check --data /srv/yars`. It says whether the settings, the engagement files and the findings read.
 4. Commit the change in its repository, with your name on it. A change that is not committed is undone at the next start.
 5. Start the service.
 

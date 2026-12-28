@@ -57,8 +57,21 @@ func TestSmallRefusedLeadSeverityGoesBack(t *testing.T) {
 // heading and the Add user form need.
 func TestSmallPlacesFit(t *testing.T) {
 	css := styleSheet(t)
-	// Server key: ten capitals of 12 px beside 32 px of padding
-	css.want(t, ".desttable th.c-key", "width: 136px")
+	// Destinations: the columns beside the name are as wide as their heads and
+	// tags with 12 px at each side, so that the name has the rest. Server key is
+	// 79 px, Marks reported 117, the tag of a kind 120, Edit 96 before the edge
+	css.want(t, ".desttable th", "padding: 0 12px")
+	css.want(t, ".desttable td", "padding: 0 12px")
+	for col, px := range map[string]float64{"c-key": 79 + 24, "c-mark": 117 + 24, "c-kind": 120 + 24, "c-act": 12 + 96 + 20} {
+		if w := css.px(t, ".table.desttable th."+col, "width"); w < px || w > px+8 {
+			t.Errorf("Destinations %s has %gpx, its content %gpx", col, w, px)
+		}
+	}
+	// Section on the Test bench: Steps to Reproduce is 123 px, 12 before it and
+	// the panel's 20 after it
+	if w := css.px(t, ".benchtable th.c-where", "width"); w < 12+123+20 {
+		t.Errorf("Section on the Test bench has %gpx", w)
+	}
 	// a parameter's name stays on one line: 7.8 px a letter
 	room := css.firstPx(t, ".prow", "grid-template-columns")
 	b := setup(t).do(t, "alice", "GET", "/docs/mcp", nil, nil).Body.String()

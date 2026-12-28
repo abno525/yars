@@ -64,7 +64,7 @@ func TestGrowsRetestHasNoEmptyRoom(t *testing.T) {
 	}
 	css := styleSheet(t)
 	css.want(t, ".retestgrid:not(:has(> .orig > details[open]))", "align-items: stretch")
-	css.want(t, ".resultp .panelhead .pstate", "white-space: normal", "-webkit-line-clamp: 2")
+	css.want(t, ".resultp .panelhead .pstate", "white-space: normal", "-webkit-line-clamp: 2", "margin-left: auto", "text-align: left")
 }
 
 // The report preview numbers each chapter as the contents do. A counter would

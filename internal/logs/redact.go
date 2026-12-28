@@ -12,7 +12,7 @@ import (
 // Redact is h behind the rule of the service log: a line holds IDs and
 // usernames, never text. It drops every attribute whose key names something
 // private (secretKey), on a record, on a logger made with With, and inside a
-// group; and it cleans the values it lets through (scrub): an error's text
+// group; and it cleans the values it lets through (Scrub): an error's text
 // is free text that the code logging it did not write. Everything that
 // keeps the server's lines is built behind one Redact (Handler).
 func Redact(h slog.Handler) slog.Handler { return &redactor{h: h} }
@@ -98,7 +98,7 @@ func clean(a slog.Attr) (slog.Attr, bool) {
 	if a.Key == stackKey {
 		return slog.String(a.Key, scrubTo(s, stackMax)), true
 	}
-	return slog.String(a.Key, scrub(s)), true
+	return slog.String(a.Key, Scrub(s)), true
 }
 
 // secretWords are the parts of a key that name something a line never
@@ -167,19 +167,69 @@ var (
 	attachRe = regexp.MustCompile(`\b(attachments/)[^/"'\n:]+`)
 	// the query and the login of an address: either can carry a key
 	urlRe = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s"'?#@]*@)?([^\s"'?#]*)(?:[?#][^\s"']*)?`)
-	// a value a parser quotes from the file it read (YAML: !!str `the text`)
+	// a value a parser quotes from the file it read
 	quotedRe = regexp.MustCompile("`[^`]*`")
 )
 
-// scrub is s without what an error's text can carry of a finding: a
+// yamlTags are the types of YAML itself. Any other tag is a word of the file.
+const yamlTags = `!!(?:null|bool|str|int|float|timestamp|seq|map|binary|merge)`
+
+// yamlType is cannot unmarshal !!str `the text` into []string.
+const yamlType = `\bcannot unmarshal (` + yamlTags + `)?(.*?) into ([^\s` + "`" + `]+(?: \{\})?)`
+
+// The reasons of yaml.v3 that quote the file it read. The text can hold the
+// quote it stands between and a line break too, so each is matched up to the
+// library's own words after it.
+var (
+	// first up to the next reason or the end: the text can hold what looks like
+	// the end of a reason. Then up to the end of a line: another error can
+	// follow the reason
+	yamlTypeRes = []*regexp.Regexp{
+		regexp.MustCompile(`(?s)` + yamlType + `(\s+line \d+: |\s*$)`),
+		regexp.MustCompile(`(?ms)` + yamlType + `($)`),
+	}
+	// cannot decode !!str `the text` as a !!float
+	yamlTagRe = regexp.MustCompile(`(?s)\bcannot decode (` + yamlTags + ") `.*` as a (" + yamlTags + `)`)
+	// line 5: mapping key "the key" already defined at line 4
+	yamlKeyRe = regexp.MustCompile(`\bmapping key "(?:[^"\\]|\\.)*"`)
+	// unknown anchor 'name' referenced, anchor 'name' value contains itself
+	yamlAnchorRe = regexp.MustCompile(`\banchor '[^']*'`)
+	// invalid map key: []interface {}{"the text"}
+	yamlMapKeyRe = regexp.MustCompile(`(?s)\b(yaml: invalid map key): .*`)
+)
+
+// scrubYAML is s without what yaml.v3 quotes in its reasons. The line, the
+// types and the kind of mistake stay.
+func scrubYAML(s string) string {
+	for _, re := range yamlTypeRes {
+		s = re.ReplaceAllStringFunc(s, func(reason string) string {
+			m := re.FindStringSubmatch(reason)
+			tag, text, into, next := m[1], m[2], m[3], m[4]
+			if text == "" { // a list or a mapping: nothing is quoted
+				return reason
+			}
+			if tag != "" {
+				tag += " "
+			}
+			return "cannot unmarshal " + tag + "`-` into " + into + next
+		})
+	}
+	s = yamlTagRe.ReplaceAllString(s, "cannot decode $1 `-` as a $2")
+	s = yamlKeyRe.ReplaceAllString(s, `mapping key "-"`)
+	s = yamlAnchorRe.ReplaceAllString(s, "anchor '-'")
+	return yamlMapKeyRe.ReplaceAllString(s, "$1")
+}
+
+// Scrub is s without what an error's text can carry of a finding: a
 // finding's folder becomes its ID (the folder's name holds the title), an
 // attachment's file name is left out, an address loses its login, query and
-// fragment, what a parser quotes between backticks goes, and the value is
+// fragment, what a parser quotes from the file it read goes, and the value is
 // cut at valueMax bytes.
-func scrub(s string) string { return scrubTo(s, valueMax) }
+func Scrub(s string) string { return scrubTo(s, valueMax) }
 
-// scrubTo is scrub with the cut at max bytes.
+// scrubTo is Scrub with the cut at max bytes.
 func scrubTo(s string, max int) string {
+	s = scrubYAML(s)
 	s = quotedRe.ReplaceAllString(s, "`-`")
 	s = slugRe.ReplaceAllString(s, "F-$1")
 	s = attachRe.ReplaceAllString(s, "${1}-")

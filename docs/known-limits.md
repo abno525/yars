@@ -122,7 +122,7 @@ What YARS does not do, or does in a way that can surprise. Each row states today
 
 | Limit | Note |
 |---|---|
-| The findings list, the Overview and `list_findings` do not show a finding whose `finding.md` cannot be read | Export has it, marked `Unreadable` ([exporters.md](exporters.md#parts-that-cannot-be-read)). The service log has the line `skip finding` with its ID and the reason. `yars check` does not read the findings. |
+| The findings list, the Overview and `list_findings` do not show a finding whose `finding.md` cannot be read | Export has it, marked `Unreadable` ([exporters.md](exporters.md#parts-that-cannot-be-read)). `yars check` names it with the reason, and so does the line `skip finding` in the service log. |
 | Some pandoc builds cannot write docx under `--sandbox`; the fallback runs without it | The text pandoc gets is already cleaned: raw HTML is escaped, and there are no pictures but those of the findings and the report sections. A static pandoc release keeps the sandbox ([deploy.md](deploy.md)). |
 | Sending to Confluence and Jira was tested against fake servers only | The fakes follow Atlassian's documentation: Confluence Data Center 7.19 and 10.2, Jira Data Center, and the Cloud APIs of December 2026. Unconfirmed on a real one, above all where a self-hosted Confluence lists an attachment's comment, which its documentation leaves open: if YARS does not find it, every send uploads the page's pictures again and leaves those no longer shown. |
 | An upload that fails leaves a new Confluence page empty | The page is remembered, and the next send fills it. Where nothing is remembered (`yars export` without the server's database), the next send is refused for the title: remove the empty page first. |

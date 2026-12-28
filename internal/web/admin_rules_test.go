@@ -153,6 +153,23 @@ func TestAdminRuleInvalidRegex(t *testing.T) {
 	}
 }
 
+// The boxes under a pattern stand in one line, which is all the height their
+// row has: one that wraps lies under the message of a refused pattern.
+func TestAdminRulePatternBoxesInOneLine(t *testing.T) {
+	e := setupSerial(t)
+	e.rules(t, styleRules, nil)
+	row := between(e.do(t, "dora", "GET", "/admin/rules?new=1", nil, nil).Body.String(), `<div class="regexopts">`, "</div>")
+	styleSheet(t).want(t, ".regexopts", fmt.Sprintf("grid-template-columns: repeat(%d, auto)", strings.Count(row, "<label")))
+}
+
+// A refusal in a panel's foot has two lines, which fit beside the buttons: in
+// the narrow editors one line cuts off what the sentence is about.
+func TestFootMessageHasTwoLines(t *testing.T) {
+	styleSheet(t).want(t, ".pfoot .pstate", "display: -webkit-box", "-webkit-line-clamp: 2", "white-space: normal", "line-height: 16px",
+		// at the right by its box: a line of text at the right can lose its "…"
+		"flex: 0 1 auto", "margin-left: auto", "text-align: left")
+}
+
 // The first refused field of the editor has the focus, which brings it into
 // view: the editor is below the table, however long that is. A refusal about no
 // field has it itself: with the focus on Save the next Enter would write.

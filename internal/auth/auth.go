@@ -237,10 +237,11 @@ func (a *Auth) failed(username string) error {
 // the service log. The name is what somebody typed: it is the row's target,
 // cut, and not its actor.
 func (a *Auth) lockedOut(username string, until time.Time) {
-	name, end := config.CutName(username), until.Format(time.RFC3339)
-	a.db.AuditLogged(a.log(), db.FailedLoginActor, db.LoginLocked, name, end)
+	name := config.CutName(username)
+	// UTC, and marked so: the page writes the viewer's zone into its own times only
+	a.db.AuditLogged(a.log(), db.FailedLoginActor, db.LoginLocked, name, "until "+until.UTC().Format("2006-01-02 15:04")+" UTC")
 	// the caller logs the failure with its address (LogFailedLogin, Confirm)
-	a.log().Warn("login locked", "user", name, "until", end)
+	a.log().Warn("login locked", "user", name, "until", until.Format(time.RFC3339))
 }
 
 // logCut cuts a client's text to n characters for a log line (the log's

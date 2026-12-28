@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 type valuer struct{ v string }
@@ -89,7 +91,7 @@ func TestRedactScrubsValues(t *testing.T) {
 		lg.With("err", in).Error("failed")
 		for _, r := range rec.Records() {
 			if got := r.Str("err"); got != want {
-				t.Errorf("scrub(%q)\n got %q\nwant %q", in, got, want)
+				t.Errorf("Scrub(%q)\n got %q\nwant %q", in, got, want)
 			}
 		}
 	}
@@ -97,6 +99,66 @@ func TestRedactScrubsValues(t *testing.T) {
 	lg.Error("failed", "err", strings.Repeat("é", 10<<10))
 	if got := rec.Records()[0].Str("err"); len(got) > valueMax+4 || !strings.HasSuffix(got, "…") || !strings.HasPrefix(got, "ééé") {
 		t.Errorf("a long value: %d bytes", len(got))
+	}
+}
+
+// The reason a YAML file does not parse has the line and the kind of mistake,
+// and none of the file's words, however they are quoted. The files are read
+// here, so that the forms are those the library really writes.
+func TestScrubYAMLReasons(t *testing.T) {
+	type file struct {
+		Title  string            `yaml:"title"`
+		Score  float64           `yaml:"score"`
+		Assets []string          `yaml:"assets"`
+		Why    map[string]string `yaml:"why"`
+	}
+	for in, want := range map[string]string{
+		"title: *zqname\n":                                   "yaml: unknown anchor '-' referenced",
+		"why:\n  zq login of: a\n  zq login of: b\n":         "yaml: unmarshal errors: line 3: mapping key \"-\" already defined at line 2",
+		"why:\n  ? \"zq \\\"a\\\"\"\n  ? \"zq \\\"a\\\"\"\n": "yaml: unmarshal errors: line 3: mapping key \"-\" already defined at line 2",
+		"assets: \"`zq.example`\"\n":                         "yaml: unmarshal errors: line 1: cannot unmarshal !!str `-` into []string",
+		"assets: \"z`q\"\nwhy: zqvalue\nscore: \"zq2\"\n":    "yaml: unmarshal errors: line 1: cannot unmarshal !!str `-` into []string line 2: cannot unmarshal !!str `-` into map[string]string line 3: cannot unmarshal !!str `-` into float64",
+		"assets: \"zq\\nz\"\n":                               "yaml: unmarshal errors: line 1: cannot unmarshal !!str `-` into []string",
+		"assets: !zqname very\n":                             "yaml: unmarshal errors: line 1: cannot unmarshal `-` into []string",
+		"assets: !!seq zqname into zq\n":                     "yaml: unmarshal errors: line 1: cannot unmarshal !!seq `-` into []string",
+		"score: !!float \"zq `a` as a zq\"\n":                "yaml: cannot decode !!str `-` as a !!float",
+		"title: [a]\n":                                       "yaml: unmarshal errors: line 1: cannot unmarshal !!seq into string",
+		"title: [a\n":                                        "yaml: line 1: did not find expected ',' or ']'",
+		// text that reads as the end of a reason
+		"assets: \" into z\\nq\"\ntitle: [a]\n": "yaml: unmarshal errors: line 1: cannot unmarshal !!str `-` into []string line 2: cannot unmarshal !!seq into string",
+	} {
+		err := yaml.Unmarshal([]byte(in), new(file))
+		if err == nil {
+			t.Errorf("%q reads", in)
+			continue
+		}
+		if got := strings.Join(strings.Fields(Scrub(err.Error())), " "); got != want || strings.Contains(got, "zq") {
+			t.Errorf("%q: %v\n got %s\nwant %s", in, err, got, want)
+		}
+	}
+	for in, want := range map[string]string{ // into a map of any values
+		"? [zqname]\n: a\n":              "yaml: invalid map key",
+		"why: &zqname\n  a: *zqname\n":   "yaml: anchor '-' value contains itself",
+		"why: !!timestamp zqname as a\n": "yaml: cannot decode !!str `-` as a !!timestamp",
+	} {
+		var v map[any]any
+		err := yaml.Unmarshal([]byte(in), &v)
+		if err == nil {
+			t.Errorf("%q reads", in)
+			continue
+		}
+		if got := Scrub(err.Error()); got != want {
+			t.Errorf("%q: %v\n got %s\nwant %s", in, err, got, want)
+		}
+	}
+	// another error on the line after it
+	err := errors.Join(yaml.Unmarshal([]byte("assets: \"z`q\"\n"), new(file)), errors.New("disk full"))
+	if got, want := strings.Join(strings.Fields(Scrub(err.Error())), " "), "yaml: unmarshal errors: line 1: cannot unmarshal !!str `-` into []string disk full"; got != want {
+		t.Errorf("%v\n got %s\nwant %s", err, got, want)
+	}
+	// JSON quotes no value: its reasons stay whole
+	if in := "json: cannot unmarshal string into Go value of type int"; Scrub(in) != in {
+		t.Errorf("%s", Scrub(in))
 	}
 }
 

@@ -86,7 +86,7 @@
       <label class="chk"><input type="checkbox" name="mcp" value="1"{{if eq (.Form.Get "mcp") "1"}} checked{{end}}>MCP account</label>
       <label>Temporary password<input class="monoin" name="password" autocomplete="new-password" minlength="{{minPassword}}" placeholder="generated"></label>
     </div>
-    <div class="pfoot flush"><button class="btn primary w128">Add user</button></div>
+    <div class="pfoot flush"><span class="pstate error" title="{{.AddErr}}">{{.AddErr}}</span><button class="btn primary w128">Add user</button></div>
   </form>
 </div>
 {{end}}

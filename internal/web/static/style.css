@@ -613,6 +613,10 @@ table.kv { width: 100%; border-collapse: collapse; }
 .pfoot > .slot { min-height: 32px; }
 .pstate { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 600; color: var(--accent-text); }
 .pstate.error { color: var(--red); }
+/* two lines are as high as the buttons beside them: the foot keeps its height.
+   The box stands at the right, not its text: the "…" of a line at the right can
+   fall out of the box */
+.pfoot .pstate { flex: 0 1 auto; margin-left: auto; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 16px; }
 .detail-fields { display: flex; flex-direction: column; gap: 12px; }
 .detail-field { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
 .detail-field > span { padding-top: 10px; color: var(--muted); font-size: 14px; }
@@ -1217,9 +1221,9 @@ form.flag { margin: 0; display: flex; }
    comes after the pattern's box, which has no border at its sides */
 :is(.reasons, .nefield, .rf, .tbcomposer, .tbfields) :is(input, textarea)[aria-invalid=true] { border: 1px solid var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 .regex .aa { height: 40px; padding: 0 12px; flex: none; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--field-line); border-left: 0; font: 600 13px var(--sans); cursor: pointer; }
-/* the pattern's two boxes: one row of fixed height, each in its half; the
-   box that counts for Match only stays in its place and greys for Not match */
-.regexopts { height: 24px; flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+/* the pattern's boxes: one row of fixed height, a column for each; the box
+   that counts for Match only stays in its place and greys for Not match */
+.regexopts { height: 24px; flex: none; display: grid; grid-template-columns: repeat(3, auto); gap: 12px; }
 .regexopts label { min-width: 0; display: inline-flex; align-items: center; gap: 8px; font: 600 13px var(--sans); white-space: nowrap; cursor: pointer; }
 .ruleform:has(input[name=mode][value=forbid]:checked) .regexopts .matchonly { color: var(--muted); }
 .opts { display: flex; flex-direction: column; border: 1px solid var(--line); }
@@ -1247,8 +1251,8 @@ form.flag { margin: 0; display: flex; }
 .benchtable { table-layout: fixed; border: 0; font-size: 14px; }
 .benchtable th, .benchtable td { padding: 0 12px; }
 .benchtable th.c-level { width: 144px; }
-.benchtable th.c-quote { width: 160px; }
-.benchtable th.c-where { width: 120px; }
+.benchtable th.c-quote { width: 120px; }
+.benchtable th.c-where { width: 160px; } /* Steps to Reproduce, and the panel's 20 */
 .benchtable td { height: 48px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .benchtable td code { font: 500 13px var(--mono); }
 .benchsum { min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1314,7 +1318,7 @@ input.grow, select.grow { flex: 1; min-width: 0; }
 .table th.c-acts { width: 268px; }
 .dltable th.c-act2 { width: 152px; }
 .histtable th.c-act { width: 148px; }
-:is(.teamtable, .desttable, .clonetable) :is(th.c-act, th.c-act2) { width: 132px; }
+:is(.teamtable, .clonetable) :is(th.c-act, th.c-act2) { width: 132px; }
 .table td .actions { gap: 8px; }
 .teamtable select { width: 208px; height: 32px; font-size: 14px; }
 .teamtable th.c-role { width: 224px; }
@@ -1707,9 +1711,14 @@ form.addrow { padding: 12px 20px; gap: 32px; border-top: 1px solid var(--line); 
 .rp-score { grid-area: score; height: calc(18 * var(--mm)); display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--rp-ink, var(--navy)); color: var(--on-fill); font-size: calc(14.4 * var(--pt)); font-weight: 700; }
 .rp-score::after { content: "CVSS"; margin-top: calc(1 * var(--mm)); font-size: calc(5 * var(--pt)); font-weight: 400; }
 
-/* destinations editor */
+/* destinations editor: the table beside it has 12 px at the sides of its
+   columns, which are no wider than their head or value; the name has the rest */
 .destsetup { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 24px; align-items: start; }
+.desttable th, .desttable td { padding: 0 12px; }
 .desttable td { height: 60px; }
+.table.desttable th.c-kind, .table.desttable th.c-mark { width: 144px; }
+.table.desttable th.c-key { width: 104px; } /* Server key, not a metric's */
+.table.desttable th.c-act { width: 128px; }
 .tag.kind-service { background: var(--navy); color: var(--on-fill); border-color: var(--navy); }
 .tag.kind-file { background: transparent; color: var(--ink); border-color: var(--ink); }
 .cbx.ro { cursor: default; }
@@ -1726,15 +1735,12 @@ form.addrow { padding: 12px 20px; gap: 32px; border-top: 1px solid var(--line); 
 /* its place stays, so the boxes do not move with the type */
 .destform .s-attach { visibility: hidden; }
 .destform:has(select[name=type] option[value=jira]:checked) .s-attach { visibility: visible; }
-/* brands: the same page. Six columns beside the editor: 12 px at their sides
-   and no wider than their head or value; the name and the classification share
-   the rest */
-.brandtable th, .brandtable td { padding: 0 12px; }
+/* brands: the same page. Six columns beside the editor; the name and the
+   classification share what is left */
 .brandtable td:nth-child(4) { padding-right: 0; } /* the number after it stands at the right */
 .brandtable th.c-colour { width: 108px; }
 .brandtable th.c-lang { width: 96px; }
 .brandtable th.c-num { width: 128px; }
-.desttable.brandtable th.c-act { width: 128px; }
 .swatch { width: 16px; height: 16px; margin-right: 8px; vertical-align: middle; border: 1px solid var(--line); }
 
 /* ---------- columns and message places shared by pages ---------- */
@@ -1744,7 +1750,6 @@ form.addrow { padding: 12px 20px; gap: 32px; border-top: 1px solid var(--line); 
 .table th.c-trk { width: 248px; } /* the slot, and the last cell's 16 and 24 px */
 .table th.c-tag { width: 152px; }
 .table th.c-key { width: 80px; }
-.desttable th.c-key { width: 136px; } /* Server key, not a metric's */
 .table th.c-metric { width: 240px; }
 .seg-withdrawn { fill: var(--off-fg); background: var(--off-fg); }
 .hbar { display: block; width: 100%; height: 12px; }
@@ -1890,7 +1895,7 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 .panel.resultp.needs { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); } /* red, 2 px seen, the border's width unchanged: nothing moves */
 /* a refused result has the rest of the head, two lines of it where it is
    narrow: its end says what to do */
-.resultp .panelhead .pstate { flex: 1; width: auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 18px; }
+.resultp .panelhead .pstate { flex: 0 1 auto; width: auto; margin-left: auto; text-align: left; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 18px; }
 .resultp .req { width: 120px; text-align: right; }
 /* five equal segments between the panel's margins, which the form has */
 .seg.result-seg { width: auto; }
@@ -2032,15 +2037,15 @@ input.bigin { height: 48px; font: 600 18px var(--sans); border: 2px solid var(--
 @container (width < 736px) {
   .atttable th.c-kind { width: 64px; }
   .atttable th.c-size { width: 80px; }
-  .atttable th.c-act { width: 260px; }
+  .atttable th.c-act { width: 272px; } /* 8, the slots, and the 20 of a compact panel's edge */
   .atttable .acts .w96 { width: 76px; }
   .atttable .acts .btn { padding: 0 4px; }
   .atttable th:not(:first-child), .atttable td:not(:first-child) { padding-left: 8px; padding-right: 8px; }
   .atttable th:first-child, .atttable td:first-child { padding-right: 8px; }
   .atttable .clip { white-space: normal; word-break: break-all; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 }
-@container (width < 512px) { .atttable th:nth-child(2), .atttable td:nth-child(2) { display: none; } }
-@container (width < 440px) { .atttable th:nth-child(3), .atttable td:nth-child(3) { display: none; } }
+@container (width < 524px) { .atttable th:nth-child(2), .atttable td:nth-child(2) { display: none; } }
+@container (width < 452px) { .atttable th:nth-child(3), .atttable td:nth-child(3) { display: none; } }
 
 /* merge */
 .table.mtable { border: 0; table-layout: fixed; }

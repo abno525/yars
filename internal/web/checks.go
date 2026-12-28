@@ -164,6 +164,16 @@ func where(target string) string {
 	if _, ok := rules.More(rules.Violation{Target: target}); ok {
 		return ""
 	}
+	switch target {
+	case "title":
+		return "Title"
+	case "cvss":
+		return "CVSS"
+	case "rules": // a rule or a rules file that could not be used
+		return "Rules"
+	case "ai": // the AI gave no answer
+		return "AI"
+	}
 	return target
 }
 
