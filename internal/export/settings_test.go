@@ -249,6 +249,16 @@ func TestLanguageSettings(t *testing.T) {
 	if codes() != "de" {
 		t.Errorf("left: %s", codes())
 	}
+	// one that a stop left in no commit goes once it is uploaded again
+	if err := os.WriteFile(filepath.Join(LanguagesDir(r.Dir), "it.yaml"), short, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteLanguage(st, "it", director); err == nil || codes() != "de it" {
+		t.Errorf("a deletion of one in no commit: %v, left: %s", err, codes())
+	}
+	if err := errors.Join(SaveLanguage(st, "it.yaml", short, director), DeleteLanguage(st, "it", director)); err != nil || codes() != "de" {
+		t.Errorf("uploaded again and deleted: %v, left: %s", err, codes())
+	}
 	// a brand that does not read may be in it
 	if err := os.WriteFile(filepath.Join(BrandsDir(r.Dir), "broken.yaml"), []byte("x: [\n"), 0o600); err != nil {
 		t.Fatal(err)
