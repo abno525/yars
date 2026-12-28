@@ -18,11 +18,11 @@ const (
 )
 
 var (
-	// a picture alone on its line goes with the line and the empty one after it
-	pictureLineRe = regexp.MustCompile(`(?m)^[ \t]*!` + inlineText + inlineFile + `[ \t]*\n\n?`)
-	pictureRe     = regexp.MustCompile(`[ \t]?!` + inlineText + inlineFile)
-	fileLinkRe    = regexp.MustCompile(inlineText + inlineFile)
-	fileNameRe    = regexp.MustCompile(`\]` + inlineFile)
+	pictureRe  = regexp.MustCompile(`[ \t]?!` + inlineText + inlineFile)
+	fileLinkRe = regexp.MustCompile(inlineText + inlineFile)
+	fileNameRe = regexp.MustCompile(`\]` + inlineFile)
+	// a line without a text: an empty one, or the mark of a list item alone
+	noTextRe = regexp.MustCompile(`^\s*(?:[-*+]|[0-9]+[.)])?\s*$`)
 )
 
 // LinkedAttachments are the names of the attachments that the sections of f
@@ -44,8 +44,43 @@ func LinkedAttachments(f *finding.Finding) []string {
 // the files, such as a template.
 func UnlinkAttachments(f *finding.Finding) {
 	for i, s := range f.Sections {
-		b := pictureLineRe.ReplaceAllString(s.Body, "")
-		b = pictureRe.ReplaceAllString(b, "")
-		f.Sections[i].Body = fileLinkRe.ReplaceAllString(b, "$1")
+		f.Sections[i].Body = unlinked(dropPictureLines(s.Body))
 	}
+}
+
+// unlinked is text without its pictures, and with the text of its links.
+func unlinked(text string) string {
+	return fileLinkRe.ReplaceAllString(pictureRe.ReplaceAllString(text, ""), "$1")
+}
+
+// dropPictureLines takes the lines out of text that hold only pictures, a list
+// item of them with its mark. The text around them stays what it was:
+//   - the empty line behind them goes only when one stands before them, else
+//     two paragraphs would become one;
+//   - an item with a text below its picture keeps its mark, now before the
+//     text. A mark alone under a paragraph would make a heading of it.
+func dropPictureLines(text string) string {
+	blank := func(line string) bool { return strings.TrimSpace(line) == "" }
+	indent := func(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
+	lines := strings.Split(text, "\n")
+	var out []string
+	for i := 0; i < len(lines); i++ {
+		rest := unlinked(lines[i])
+		if rest == lines[i] || !noTextRe.MatchString(rest) {
+			out = append(out, lines[i])
+			continue
+		}
+		next := i + 1 // the next line that is not empty
+		for next < len(lines) && blank(lines[next]) {
+			next++
+		}
+		switch {
+		case !blank(rest) && next < len(lines) && indent(lines[next]) > indent(rest):
+			lines[next] = strings.TrimRight(rest, " \t") + " " + strings.TrimLeft(lines[next], " \t")
+			i = next - 1
+		case next > i+1 && (len(out) == 0 || blank(out[len(out)-1])):
+			i++
+		}
+	}
+	return strings.Join(out, "\n")
 }
