@@ -50,6 +50,52 @@ func TestSaveRuleWithScriptInNoCommit(t *testing.T) {
 	}
 }
 
+// A rule and a script that a stop left in no commit need no Save before anything
+// else: another script takes the place of the one git never had, and Delete takes
+// both away without a commit.
+func TestRuleInNoCommitChangedAndDeleted(t *testing.T) {
+	s, dir := withEngagement(t)
+	folder := rules.DirFor(dir)
+	run := rules.Rule{ID: "run", Level: "error", Script: "old.sh"}
+	left := func() {
+		t.Helper()
+		text, err := rules.SetRule(nil, "", &run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(os.MkdirAll(folder, 0o700), os.WriteFile(filepath.Join(folder, "run.yaml"), text, 0o600),
+			os.WriteFile(filepath.Join(folder, "old.sh"), []byte("#!/bin/sh\n"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inGit := func(when, want string) {
+		t.Helper()
+		if got := git(t, dir, "ls-tree", "-r", "--name-only", "HEAD", ".yars/rules/"); got != want {
+			t.Errorf("%s: git has %q, want %q", when, got, want)
+		}
+		if got := git(t, dir, "status", "--porcelain", "-uall", ".yars/rules"); got != "" {
+			t.Errorf("%s: in no commit: %s", when, got)
+		}
+	}
+	left()
+	head := mainLast(t, dir, "%H")
+	if err := s.DeleteRule("run", uAdmin); err != nil {
+		t.Errorf("deleted: %v", err)
+	}
+	inGit("deleted", "")
+	if mainLast(t, dir, "%H") != head {
+		t.Error("the deletion of what git never had made a commit")
+	}
+
+	left()
+	other := run
+	other.Script = "new.sh"
+	if err := s.SaveRule("run", "", other, []byte("#!/bin/sh\necho\n"), uAdmin); err != nil {
+		t.Fatalf("another script: %v", err)
+	}
+	inGit("another script", ".yars/rules/new.sh\n.yars/rules/run.yaml")
+}
+
 // Rules are saved, switched, added and deleted by the store, which asks for an
 // admin itself: whoever else asks changes no file and makes no commit.
 func TestRuleFiles(t *testing.T) {

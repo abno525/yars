@@ -249,15 +249,16 @@ func TestLanguageSettings(t *testing.T) {
 	if codes() != "de" {
 		t.Errorf("left: %s", codes())
 	}
-	// one that a stop left in no commit goes once it is uploaded again
+	// one that a stop left in no commit goes without one: git has none
+	head, _ := gitrepo.ReadHead(r.Dir)
 	if err := os.WriteFile(filepath.Join(LanguagesDir(r.Dir), "it.yaml"), short, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := DeleteLanguage(st, "it", director); err == nil || codes() != "de it" {
+	if err := DeleteLanguage(st, "it", director); err != nil || codes() != "de" {
 		t.Errorf("a deletion of one in no commit: %v, left: %s", err, codes())
 	}
-	if err := errors.Join(SaveLanguage(st, "it.yaml", short, director), DeleteLanguage(st, "it", director)); err != nil || codes() != "de" {
-		t.Errorf("uploaded again and deleted: %v, left: %s", err, codes())
+	if now, _ := gitrepo.ReadHead(r.Dir); now != head {
+		t.Error("a deletion of one in no commit made a commit")
 	}
 	// a brand that does not read may be in it
 	if err := os.WriteFile(filepath.Join(BrandsDir(r.Dir), "broken.yaml"), []byte("x: [\n"), 0o600); err != nil {
@@ -354,6 +355,7 @@ func TestExporterFileOfAnother(t *testing.T) {
 // A stop before the commit of a new brand or exporter leaves its logo, script or
 // template in no commit too. Save puts all of it into git as the cut-off save
 // would have, the next Save finds nothing to do, and Delete takes all of it.
+// Without a Save first, Delete and a Save with another file, or none, do too.
 func TestSaveWithOwnFileInNoCommit(t *testing.T) {
 	director := config.User{Username: "dan", Role: "director"}
 	logo := logoPNG(t, 30, 8)
@@ -363,25 +365,34 @@ func TestSaveWithOwnFileInNoCommit(t *testing.T) {
 	exporter := func(prev *Exporter, ex Exporter, own []byte) func(*store.Store) error {
 		return func(st *store.Store) error { return SaveExporter(st, prev, ex, own, director) }
 	}
+	withLogo := func(no bool) func(*store.Store) error {
+		return func(st *store.Store) error {
+			text, err := os.ReadFile(filepath.Join(BrandsDir(st.Repo().Dir), "acme.yaml"))
+			if err != nil {
+				return err
+			}
+			return SaveBrand(st, BrandSave{Brand: brand, NoLogo: no, Base: BrandHash(text, logo)}, director)
+		}
+	}
+	sum2, firm2 := sum, firm
+	sum2.Script, firm2.Template = "sum2.sh", "firm2.docx"
 	for _, c := range []struct {
-		name, folder      string
-		first, save, drop func(st *store.Store) error
+		name, folder             string
+		first, save, drop, other func(st *store.Store) error
+		others                   string // what git has after other
 	}{
 		{"a brand", ".yars/brands/", func(st *store.Store) error {
 			b := brand
 			b.Logo = logo
 			return SaveBrand(st, BrandSave{Brand: b, New: true}, director)
-		}, func(st *store.Store) error {
-			text, err := os.ReadFile(filepath.Join(BrandsDir(st.Repo().Dir), "acme.yaml"))
-			if err != nil {
-				return err
-			}
-			return SaveBrand(st, BrandSave{Brand: brand, Base: BrandHash(text, logo)}, director)
-		}, func(st *store.Store) error { return DeleteBrand(st, "acme", director) }},
+		}, withLogo(false), func(st *store.Store) error { return DeleteBrand(st, "acme", director) },
+			withLogo(true), "acme.yaml"},
 		{"a script", ".yars/exporters/", exporter(nil, sum, []byte("#!/bin/sh\n")), exporter(&sum, sum, nil),
-			func(st *store.Store) error { return DeleteExporter(st, "sum", director) }},
+			func(st *store.Store) error { return DeleteExporter(st, "sum", director) },
+			exporter(&sum, sum2, []byte("#!/bin/sh\necho\n")), "sum.yaml sum2.sh"},
 		{"a template", ".yars/exporters/", exporter(nil, firm, []byte("PK")), exporter(&firm, firm, nil),
-			func(st *store.Store) error { return DeleteExporter(st, "firm", director) }},
+			func(st *store.Store) error { return DeleteExporter(st, "firm", director) },
+			exporter(&firm, firm2, []byte("PK2")), "firm.yaml firm2.docx"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			there, err := gitrepo.Init(t.TempDir()) // where the save was not cut off
@@ -391,14 +402,36 @@ func TestSaveWithOwnFileInNoCommit(t *testing.T) {
 			if err := c.first(store.New(there, config.Default(), nil)); err != nil {
 				t.Fatal(err)
 			}
-			r, err := gitrepo.Init(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
+			cutOff := func() (*store.Store, *gitrepo.Repo) {
+				t.Helper()
+				r, err := gitrepo.Init(t.TempDir())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.CopyFS(filepath.Join(r.Dir, c.folder), os.DirFS(filepath.Join(there.Dir, c.folder))); err != nil {
+					t.Fatal(err)
+				}
+				return store.New(r, config.Default(), nil), r
 			}
-			if err := os.CopyFS(filepath.Join(r.Dir, c.folder), os.DirFS(filepath.Join(there.Dir, c.folder))); err != nil {
-				t.Fatal(err)
+			inNoCommit := func(r *gitrepo.Repo) string {
+				return testgit.Run(t, r.Dir, "status", "--porcelain", "-uall", ".yars")
 			}
-			st := store.New(r, config.Default(), nil)
+			st, r := cutOff()
+			if err := c.drop(st); err != nil || inNoCommit(r) != "" {
+				t.Errorf("deleted at once: %v, left:\n%s", err, inNoCommit(r))
+			}
+			if n := testgit.Run(t, r.Dir, "rev-list", "--count", "--all"); n != "0" {
+				t.Errorf("deleted at once: %s commits", n)
+			}
+			st, r = cutOff()
+			if err := c.other(st); err != nil {
+				t.Fatalf("with another file at once: %v", err)
+			}
+			if got := strings.ReplaceAll(testgit.Run(t, r.Dir, "ls-tree", "-r", "--name-only", "HEAD", c.folder), c.folder, ""); strings.Join(strings.Fields(got), " ") != c.others || inNoCommit(r) != "" {
+				t.Errorf("with another file at once git has:\n%s\nand in no commit:\n%s", got, inNoCommit(r))
+			}
+
+			st, r = cutOff()
 			files := func(r *gitrepo.Repo) string { return testgit.Run(t, r.Dir, "ls-tree", "-r", "HEAD", c.folder) }
 			if err := c.save(st); err != nil {
 				t.Fatal(err)

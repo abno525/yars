@@ -33,6 +33,79 @@ func TestCommitAuthor(t *testing.T) {
 	}
 }
 
+// A removed file that git never had is nothing to commit: the others named with
+// it are committed, and without others there is no commit. What git has is
+// removed there too.
+func TestCommitOfAGoneFileGitNeverHad(t *testing.T) {
+	r, err := Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Author{Name: "a", Email: "a@a"}
+	put := func(p, text string) {
+		t.Helper()
+		full := filepath.Join(r.Dir, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantHead := func(when, want string) {
+		t.Helper()
+		if now, err := r.Head(); err != nil || now != want {
+			t.Errorf("%s: HEAD is %q, want %q (%v)", when, now, want, err)
+		}
+		if out := testgit.Run(t, r.Dir, "status", "--porcelain"); out != "" {
+			t.Errorf("%s: the work tree is not clean:\n%s", when, out)
+		}
+	}
+	if err := r.Commit([]string{"left.txt"}, "no commit yet", a); err != nil {
+		t.Errorf("before the first commit: %v", err)
+	}
+	wantHead("before the first commit", "")
+
+	put("kept.txt", "1")
+	put("old.txt", "1")
+	put("dir/x.txt", "1")
+	if err := r.Commit([]string{"kept.txt", "old.txt", "dir"}, "first", a); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := r.Head()
+	if err := r.Commit([]string{"left.txt", "gone/left.txt", "a[1].txt"}, "nothing", a); err != nil {
+		t.Errorf("alone: %v", err)
+	}
+	wantHead("alone", first)
+
+	put("staged.txt", "1")
+	testgit.Run(t, r.Dir, "add", "staged.txt")
+	if err := os.Remove(filepath.Join(r.Dir, "staged.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit([]string{"staged.txt"}, "nothing", a); err != nil {
+		t.Errorf("staged by a commit that failed: %v", err)
+	}
+	wantHead("staged by a commit that failed", first)
+	if err := r.Commit([]string{"left.txt", "kept.txt", "dir"}, "nothing", a); err != nil {
+		t.Errorf("with others that did not change: %v", err)
+	}
+	wantHead("with others that did not change", first)
+
+	put("kept.txt", "2")
+	for _, p := range []string{"old.txt", "dir"} {
+		if err := os.RemoveAll(filepath.Join(r.Dir, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Commit([]string{"left.txt", "kept.txt", "old.txt", "dir"}, "second", a); err != nil {
+		t.Fatalf("with others: %v", err)
+	}
+	if got := testgit.Run(t, r.Dir, "show", "--format=%s", "--name-status", "HEAD"); got != "second\n\nD\tdir/x.txt\nM\tkept.txt\nD\told.txt" {
+		t.Errorf("with others the commit is\n%s", got)
+	}
+}
+
 // Committing a nested repository's folder records it as a submodule
 // pointer (gitlink) at the nested repo's HEAD.
 func TestCommitNestedRepoIsGitlink(t *testing.T) {

@@ -92,7 +92,7 @@ func SaveBrand(st *store.Store, sv BrandSave, who store.Actor) error {
 		case sv.Logo != nil:
 			return append(files, store.SettingsFile{Path: logoFile, Data: sv.Logo}), nil
 		case sv.NoLogo, sv.New: // a new brand has no logo somebody left there
-			return dropLogo(files, logoFile, read)
+			return append(files, store.SettingsFile{Path: logoFile}), nil
 		}
 		left, err := st.Uncommitted(logoFile, false)
 		return append(files, left...), err
@@ -102,17 +102,6 @@ func SaveBrand(st *store.Store, sv BrandSave, who store.Actor) error {
 		}
 		return nil
 	})
-}
-
-// dropLogo is files and the removal of logoFile when it is there: git
-// refuses to remove a file it never had.
-func dropLogo(files []store.SettingsFile, logoFile string, read func(string) ([]byte, error)) ([]store.SettingsFile, error) {
-	if _, err := read(logoFile); errors.Is(err, fs.ErrNotExist) {
-		return files, nil
-	} else if err != nil {
-		return nil, err
-	}
-	return append(files, store.SettingsFile{Path: logoFile}), nil
 }
 
 // DeleteBrand removes a brand and its logo as who, a director. An engagement
@@ -133,7 +122,7 @@ func DeleteBrand(st *store.Store, id string, who store.Actor) error {
 		case len(users) > 0:
 			return nil, &Refused{"still used by: " + store.FirstUses(users)}
 		}
-		return dropLogo([]store.SettingsFile{{Path: file}}, brandsRel+id+".png", read)
+		return []store.SettingsFile{{Path: file}, {Path: brandsRel + id + ".png"}}, nil
 	}, nil)
 }
 
@@ -313,17 +302,13 @@ func freeFile(st *store.Store, ex Exporter, read func(string) ([]byte, error)) e
 }
 
 // dropOwnFile adds the removal of the file ex brought along to files. It stays
-// when another exporter names it, or may name it because it does not read, and
-// when it is in no commit: git refuses to remove a file it never had.
+// when another exporter names it, or may name it because it does not read.
 func dropOwnFile(st *store.Store, ex Exporter, files []store.SettingsFile) []store.SettingsFile {
 	name := ex.ownFile()
 	if !store.ValidID(name) || strings.HasSuffix(name, ".yaml") {
 		return files // also a path that leaves the folder
 	}
 	if users, errs := fileUsers(st, ex); len(errs) > 0 || len(users) > 0 {
-		return files
-	}
-	if _, err := st.Repo().Show("HEAD", exportersRel+name); err != nil {
 		return files
 	}
 	return append(files, store.SettingsFile{Path: exportersRel + name})

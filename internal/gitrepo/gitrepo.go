@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -184,8 +186,20 @@ func Init(dir string) (*Repo, error) {
 // Commit stages paths (relative to the repo root) and commits them as a.
 // A file (or nested repository) named here is added even when a .gitignore
 // matches it; a plain directory is added as git does, without the files it
-// ignores.
+// ignores. A path that is gone and that git never had (neverHad) is left out,
+// and when the others are as they were there is no commit.
 func (r *Repo) Commit(paths []string, msg string, a Author) error {
+	left, err := r.neverHad(paths)
+	if err != nil {
+		return err
+	}
+	if len(left) > 0 {
+		r.Unstage(left) // a commit that failed can have staged it
+		paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return slices.Contains(left, p) })
+		if len(paths) == 0 {
+			return nil
+		}
+	}
 	var named, dirs []string
 	for _, p := range paths {
 		full := filepath.Join(r.Dir, p)
@@ -207,14 +221,45 @@ func (r *Repo) Commit(paths []string, msg string, a Author) error {
 			return err
 		}
 	}
+	if len(left) > 0 {
+		out, err := r.write(nil, append([]string{"status", "--porcelain", "--ignore-submodules=none", "--"}, paths...)...)
+		if err != nil || out == "" {
+			return err
+		}
+	}
 	// --only: commit exactly these paths, never anything else staged.
 	args := []string{"commit", "-q", "--only", "-m", msg}
 	if a.Token > 0 {
 		// a paragraph of its own after the message: git's trailer block
 		args = append(args, "-m", ViaTrailer(a.Token))
 	}
-	_, err := r.write(a.env(), append(append(args, "--"), paths...)...)
+	_, err = r.write(a.env(), append(append(args, "--"), paths...)...)
 	return err
+}
+
+// neverHad are those of paths that are gone from the work tree and that the last
+// commit does not have either, as when a stop left a new file in no commit and
+// somebody deletes it: git refuses to name one.
+func (r *Repo) neverHad(paths []string) ([]string, error) {
+	var gone, names []string // names: without a slash at the end, which asks for what is in a folder
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(r.Dir, p)); errors.Is(err, fs.ErrNotExist) {
+			gone, names = append(gone, p), append(names, path.Clean(p))
+		}
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	head, err := r.Head()
+	if err != nil || head == "" {
+		return gone, err
+	}
+	out, err := r.run(literal, append([]string{"ls-tree", "--name-only", "-z", head, "--"}, names...)...)
+	if err != nil {
+		return nil, err
+	}
+	has := strings.Split(out, "\x00")
+	return slices.DeleteFunc(gone, func(p string) bool { return slices.Contains(has, path.Clean(p)) }), nil
 }
 
 // Gitlink returns the commit a submodule path points to at rev ("" when the
