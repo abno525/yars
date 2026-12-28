@@ -82,7 +82,11 @@ func TestServerChangeNeedsItsAuditLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook := "/admin/webhooks/" + strconv.FormatInt(id, 10)
-	form := url.Values{"url": {"https://hooks.example/y"}, "event": {"chat.posted"}, "all": {"1"}, "enabled": {"1"}}
+	h, _, err := d.WebhookByID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"base": {h.Base()}, "url": {"https://hooks.example/y"}, "event": {"chat.posted"}, "all": {"1"}, "enabled": {"1"}}
 	was := state()
 	for _, c := range []struct {
 		who, path string
@@ -90,10 +94,10 @@ func TestServerChangeNeedsItsAuditLine(t *testing.T) {
 	}{
 		{"dora", "/admin/webhooks", form},
 		{"dora", hook, form},
-		{"dora", hook + "/toggle", nil},
+		{"dora", hook + "/toggle", url.Values{"on": {"0"}}},
 		{"dora", hook + "/rotate", nil},
 		{"dora", hook + "/delete", nil},
-		{"dora", "/admin/system/retention", url.Values{"audit_days": {"400"}, "check_run_days": {"40"}, "session_days": {"4"}, "archive_days": {"44"}}},
+		{"dora", "/admin/system/retention", retentionForm("400", "40", "4", "44")},
 		{"alice", "/settings/connections", url.Values{"service": {svc}, "key": {"alice@acme:ownkey"}}},
 		{"alice", "/settings/connections/" + svc + "/remove", nil},
 	} {

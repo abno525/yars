@@ -65,6 +65,7 @@
 </form>
 {{end}}
 <form class="panel sys" id="retention" method="post" action="/admin/system/retention">
+  <input type="hidden" name="base" value="{{.RetentionBase}}">
   <div class="panelhead">
     <h2>Retention</h2>
     <div class="actions"><span class="pstate error" title="{{.RetentionError}}">{{.RetentionError}}</span><button class="btn save sm w96">Save</button></div>

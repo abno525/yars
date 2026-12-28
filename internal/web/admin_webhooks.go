@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"html/template"
 	"net/http"
 	"slices"
@@ -44,6 +45,7 @@ type hookForm struct {
 	ID      int64 // 0 = new
 	URL     string
 	Enabled bool
+	Base    string // db.Webhook.Base of the webhook the form was read with
 	Error   string
 	// the engagements it takes (all of them, or Engs) and whether it is sent
 	// the full payload; a new webhook starts with none and the metadata
@@ -172,16 +174,21 @@ func hookID(r *http.Request) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
-// hookOf is the webhook the address names. Without one the answer is 404 and
-// ok is false.
+// hookOf is the webhook the address names. Without one, or when it cannot be
+// read, the request is answered and ok is false.
 func (s *Server) hookOf(w http.ResponseWriter, r *http.Request) (h db.Webhook, ok bool) {
-	if id, valid := hookID(r); valid {
-		if h, found, err := s.Store.DB().WebhookByID(id); err == nil && found {
-			return h, true
-		}
+	id, ok := hookID(r)
+	if !ok {
+		http.NotFound(w, r)
+		return h, false
 	}
-	http.NotFound(w, r)
-	return db.Webhook{}, false
+	h, ok, err := s.Store.DB().WebhookByID(id)
+	if err != nil {
+		s.fail(w, err)
+	} else if !ok {
+		http.NotFound(w, r)
+	}
+	return h, ok
 }
 
 func (s *Server) hooksPage(w http.ResponseWriter, r *http.Request) {
@@ -195,7 +202,7 @@ func (s *Server) hooksPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ok {
-			f, picked = hookForm{ID: h.ID, URL: h.URL, Enabled: h.Enabled, All: h.AllEngs, Engs: h.Engs, Full: h.Full}, h.Events
+			f, picked = hookForm{ID: h.ID, URL: h.URL, Enabled: h.Enabled, Base: h.Base(), All: h.AllEngs, Engs: h.Engs, Full: h.Full}, h.Events
 		}
 	}
 	sec := s.flash.take(r, "webhook")
@@ -271,39 +278,52 @@ func (s *Server) hookCreate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
+// hookUpdate saves the edit form. A webhook that was changed or switched off
+// meanwhile is not written over: 409, with what was typed on top of it.
 func (s *Server) hookUpdate(w http.ResponseWriter, r *http.Request) {
 	u := auth.UserFrom(r.Context())
-	id, ok := hookID(r)
+	was, ok := s.hookOf(w, r)
 	if !ok {
-		http.NotFound(w, r)
 		return
 	}
+	id := was.ID
 	url, ev, sc, msg, err := s.hookInput(r)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	on := r.PostForm.Get("enabled") == "1"
-	if msg != "" {
-		s.adminPage(w, r, "webhooks", http.StatusBadRequest, func(p *page) error {
-			return s.hooksFill(p, id, hookForm{ID: id, URL: url, Enabled: on, Error: msg, All: sc.All, Engs: sc.Engs, Full: sc.Full}, ev)
+	on, base := r.PostForm.Get("enabled") == "1", r.PostForm.Get("base")
+	refuse := func(status int, base, msg string) {
+		s.adminPage(w, r, "webhooks", status, func(p *page) error {
+			return s.hooksFill(p, id, hookForm{ID: id, URL: url, Enabled: on, Base: base, Error: msg, All: sc.All, Engs: sc.Engs, Full: sc.Full}, ev)
 		})
+	}
+	if msg != "" {
+		refuse(http.StatusBadRequest, base, msg)
 		return
 	}
 	h := db.Webhook{ID: id, URL: url, Events: ev, Enabled: on, AllEngs: sc.All, Engs: sc.Engs, Full: sc.Full}
-	if err := s.Store.UpdateWebhook(h, hookDetail(ev, sc), u); err != nil {
+	err = s.Store.UpdateWebhook(h, base, hookDetail(ev, sc), u)
+	switch {
+	case err == nil:
+		http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
+	case errors.Is(err, store.ErrConflict):
+		if now, ok := s.hookOf(w, r); ok { // the next save writes
+			refuse(http.StatusConflict, now.Base(), "The webhook changed since you read it")
+		}
+	default:
 		s.fail(w, err)
-		return
 	}
-	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
+// hookToggle turns a webhook on (on=1) or off: the form sends the state it was
+// pressed for, so that two presses of Off from two pages are still off.
 func (s *Server) hookToggle(w http.ResponseWriter, r *http.Request) {
 	h, ok := s.hookOf(w, r)
 	if !ok {
 		return
 	}
-	if err := s.Store.SetWebhookEnabled(h, !h.Enabled, auth.UserFrom(r.Context())); err != nil {
+	if err := s.Store.SetWebhookEnabled(h, r.PostFormValue("on") == "1", auth.UserFrom(r.Context())); err != nil {
 		s.fail(w, err)
 		return
 	}
@@ -369,7 +389,7 @@ func (s *Server) hookRedeliver(w http.ResponseWriter, r *http.Request) {
 	}
 	x, err := s.Store.DB().Delivery(id)
 	if err != nil {
-		http.NotFound(w, r)
+		s.fail(w, err)
 		return
 	}
 	if err := s.Webhooks.Redeliver(id); err != nil {

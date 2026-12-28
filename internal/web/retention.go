@@ -10,6 +10,7 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 	"github.com/abno525/yars/internal/db"
+	"github.com/abno525/yars/internal/store"
 )
 
 // pruneEvery is how often the retention worker runs.
@@ -117,9 +118,11 @@ var retentionFields = [][2]string{{"audit_days", "Audit log"}, {"check_run_days"
 
 // retentionSave stores the Retention panel (POST /admin/system/retention):
 // each value 0–3650 days (the archive days not 1–29), or the page answers 400
-// naming the field and stores nothing.
+// naming the field and stores nothing. Numbers that somebody saved meanwhile
+// are not written over: 409, with what was typed on top of them.
 func (s *Server) retentionSave(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
+	base := r.PostForm.Get("base")
 	var n [4]int
 	var bad error
 	badField, typed := "", map[string]string{}
@@ -137,21 +140,33 @@ func (s *Server) retentionSave(w http.ResponseWriter, r *http.Request) {
 		n[i] = v
 	}
 	if bad != nil {
-		s.systemPageStatus(w, r, http.StatusBadRequest, systemAdmin{Retention: typed, RetentionError: bad.Error(), RetentionBad: badField})
+		s.systemPageStatus(w, r, http.StatusBadRequest, systemAdmin{Retention: typed, RetentionBase: base, RetentionError: bad.Error(), RetentionBad: badField})
 		return
 	}
 	ret := db.Retention{AuditDays: n[0], CheckRunDays: n[1], SessionDays: n[2], ArchiveDays: n[3]}
-	if err := s.Store.SetRetention(ret, auth.UserFrom(r.Context())); err != nil {
+	err := s.Store.SetRetention(ret, base, auth.UserFrom(r.Context()))
+	switch {
+	case err == nil:
+		http.Redirect(w, r, "/admin/system#retention", http.StatusSeeOther)
+	case errors.Is(err, store.ErrConflict):
+		now, err := s.Store.DB().Retention()
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		// the next save writes; the first field takes the focus, so the browser
+		// shows the panel
+		s.systemPageStatus(w, r, http.StatusConflict, systemAdmin{Retention: typed, RetentionBase: now.Base(),
+			RetentionError: "The retention changed since you read it", RetentionBad: retentionFields[0][0]})
+	default:
 		s.fail(w, err)
-		return
 	}
-	http.Redirect(w, r, "/admin/system#retention", http.StatusSeeOther)
 }
 
-// retentionView fills the Retention panel: the settings (unless v has what a
-// refused save sent), how many engagements
-// the archive days delete within a week (the length of the grace, so an admin
-// sees after a Save what the number takes) and the last prune.
+// retentionView fills the Retention panel: the settings and their base (unless
+// v has what a refused save sent), how many engagements the archive days
+// delete within a week (the length of the grace, so an admin sees after a Save
+// what the number takes) and the last prune.
 func (s *Server) retentionView(v *systemAdmin) error {
 	d := s.Store.DB()
 	if v.Retention == nil {
@@ -159,7 +174,7 @@ func (s *Server) retentionView(v *systemAdmin) error {
 		if err != nil {
 			return err
 		}
-		v.Retention = map[string]string{}
+		v.Retention, v.RetentionBase = map[string]string{}, r.Base()
 		for i, n := range []int{r.AuditDays, r.CheckRunDays, r.SessionDays, r.ArchiveDays} {
 			v.Retention[retentionFields[i][0]] = strconv.Itoa(n)
 		}

@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,8 +17,11 @@ import (
 	"github.com/abno525/yars/internal/store"
 )
 
+// retentionForm is the panel's form with these numbers, on the page of a server
+// where nobody has changed them yet.
 func retentionForm(audit, runs, sessions, archive string) url.Values {
-	return url.Values{"audit_days": {audit}, "check_run_days": {runs}, "session_days": {sessions}, "archive_days": {archive}}
+	return url.Values{"base": {db.Retention{CheckRunDays: 90, SessionDays: 14}.Base()},
+		"audit_days": {audit}, "check_run_days": {runs}, "session_days": {sessions}, "archive_days": {archive}}
 }
 
 // D24: the Retention panel saves the four settings, audited; a value out
@@ -86,6 +90,63 @@ func TestRetentionFormSaves(t *testing.T) {
 	if rec := e.do(t, "alice", "POST", "/admin/system/retention", retentionForm("1", "1", "1", "0"), nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("non-admin %d", rec.Code)
 	}
+}
+
+// Another admin saved other numbers while the page was open: nothing is written
+// over them. What was typed stays, and a second Save goes through.
+func TestRetentionSaveStale(t *testing.T) {
+	e := setup(t)
+	panel := func(rec *httptest.ResponseRecorder) string {
+		return between(rec.Body.String(), `id="retention"`, "</form>")
+	}
+	page := func() string { t.Helper(); return panel(e.do(t, "dora", "GET", "/admin/system", nil, nil)) }
+	save := func(base, sessions, archive string) (int, string) {
+		t.Helper()
+		form := retentionForm("0", "90", sessions, archive)
+		form.Set("base", base)
+		rec := e.do(t, "dora", "POST", "/admin/system/retention", form, nil)
+		return rec.Code, panel(rec)
+	}
+	stored := func(when string, sessions, archive int) {
+		t.Helper()
+		if r, err := e.srv.Store.DB().Retention(); err != nil || r.SessionDays != sessions || r.ArchiveDays != archive {
+			t.Errorf("%s: sessions %d, archived engagements %d, want %d and %d (%v)", when, r.SessionDays, r.ArchiveDays, sessions, archive, err)
+		}
+	}
+	if code, _ := save(valueOf(page(), "base"), "14", "90"); code != http.StatusSeeOther {
+		t.Fatalf("the first save: %d", code)
+	}
+	old := valueOf(page(), "base")
+	if code, _ := save(old, "14", "0"); code != http.StatusSeeOther {
+		t.Fatalf("the other admin's save: %d", code)
+	}
+	code, p := save(old, "7", "90")
+	stored("a save of the old page", 14, 0)
+	if code != http.StatusConflict {
+		t.Fatalf("a save of the old page: %d", code)
+	}
+	const stale = "The retention changed since you read it"
+	wantAll(t, "the refused panel", p, `title="`+stale+`">`+stale+`</span>`, " autofocus>", `name="session_days" min="0" max="3650" value="7"`,
+		`name="archive_days" min="0" max="3650" value="90"`)
+	if now := valueOf(page(), "base"); now == old || valueOf(p, "base") != now {
+		t.Errorf("the refused panel is on %q, the page now on %q", valueOf(p, "base"), now)
+	}
+
+	// a number that is refused does not make the page a newer one
+	code, bad := save(old, "7", "5")
+	if code != http.StatusBadRequest || valueOf(bad, "base") != old {
+		t.Errorf("a refused number: %d, on %q, want %q", code, valueOf(bad, "base"), old)
+	}
+	// nor is a page without a base taken for a new one: it was opened before an upgrade
+	if code, _ := save("", "7", "90"); code != http.StatusConflict {
+		t.Errorf("a save without a base: %d", code)
+	}
+	stored("after the refusals", 14, 0)
+
+	if code, _ := save(valueOf(p, "base"), "7", "90"); code != http.StatusSeeOther {
+		t.Errorf("the second save: %d", code)
+	}
+	stored("the second save", 7, 90)
 }
 
 // The Settings choice of Admin › Activity shows a change of the retention,

@@ -10,6 +10,7 @@ Admins add webhooks at `/admin/webhooks` (the **Webhooks** button on this page):
 - A webhook made before these settings takes every engagement and the full payload.
 - The settings count at each try, also for a delivery that waits or is sent again. A delivery of an engagement the webhook no longer takes is dropped: its Error is `engagement not listed`, and it does not count towards the switch-off. A webhook now on Metadata is sent the metadata of a full payload queued before.
 - A test delivery goes to every webhook, whatever its engagements.
+- **Save** of a webhook that was changed or switched off since you opened its form says `The webhook changed since you read it` and stores nothing. What you typed stays, and a second Save stores it.
 
 ## Request
 

@@ -47,6 +47,7 @@ type systemAdmin struct {
 	// none, and what it removed), and a refused save's numbers as typed and
 	// its reason
 	Retention                       map[string]string // by the field's name
+	RetentionBase                   string            // db.Retention.Base of the numbers the page was read with
 	DueSoon                         int               // the archived engagements it deletes within 7 days
 	LastPrune                       template.HTML
 	LastPruneDetail, RetentionError string

@@ -207,7 +207,11 @@ func (s *Server) notificationOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, ok, err := d.NotificationByID(u.Username, id)
-	if err != nil || !ok {
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}

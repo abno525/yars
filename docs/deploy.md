@@ -387,6 +387,8 @@ Admin › System › Retention has four numbers of days. A prune runs at each st
 | Sessions | logins not used for that long | 14 days |
 | Archived engagements | engagements archived for that long: 0, or 30 to 3650 days | keep for good (the default) |
 
+**Save** stores all four numbers. When another admin saved other numbers since you opened the page, it says `The retention changed since you read it` and stores nothing. What you typed stays, and a second Save stores it.
+
 The list of AI calls is kept for at least 30 days, also when Audit log is set to fewer: the AI spend limit counts them ([rules.md](rules.md)).
 
 Some rows stay whatever their age: a finding's latest check run, a webhook's newest delivery and a delivery still waiting. A notification nobody read is kept for at least 90 days, also when Check runs is set to fewer. The database file does not shrink when rows are deleted: the space is used again.
