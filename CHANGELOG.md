@@ -69,6 +69,7 @@ What changed for people who run or use YARS. Newest first.
 - `yars export --mark --as <account>` with an account that is disabled ends with exit code 2 before anything is sent.
 - A merge withdraws the merged finding only once its text is in the target. A merge that waits, or whose commit fails, has changed nothing, and leaves no event in either finding. Before, the finding was withdrawn first, and put back as a draft. A finding whose move to another engagement is not finished cannot be merged.
 - The log says when a save failed and its text could not be taken back, as on a full disk ([docs/known-limits.md](docs/known-limits.md#install-and-operation)).
+- The Action filter of **Admin › Activity** has a choice for every kind of event. New are Attachments, Checks, AI, Chat, MCP, Rules, Webhooks, Restore and Prune. Before, such a row was found only under All.
 
 ### Fixed
 
@@ -169,6 +170,10 @@ What changed for people who run or use YARS. Newest first.
 - **Save** puts a report section, a template, a rule, a brand or a destination into git that a stop had left in no commit, with the script, the logo or the template it names. Before, it answered without an error and made no commit. **Delete** works on such a template, rule, brand, destination or language, and on a picture of the report. Before, it was an internal error ([docs/deploy.md](docs/deploy.md#install)).
 - A new brand without a logo is refused while a picture of its name is in the brands folder and in no commit. Upload the logo with it, or take another ID ([docs/deploy.md](docs/deploy.md#install)).
 - A destination saved from an older page leaves the script or template of another destination as it is. Before, an upload could replace it when somebody had saved the destination meanwhile.
+- **Save** of the retention in **Admin › System**, and of a webhook, is refused once when the settings changed since the page was opened: `The retention changed since you read it`, `The webhook changed since you read it`. What you typed stays, and a second Save stores it. Before, the older settings came back, and a webhook that was switched off meanwhile was on again ([docs/deploy.md](docs/deploy.md#retention), [docs/webhooks.md](docs/webhooks.md)).
+- Off on an older page of **Admin › Webhooks** leaves a webhook off that another admin switched off meanwhile. Before, it switched it on again. A press that changes nothing has no row in **Admin › Activity**.
+- When the database fails, Revoke of a session or a token, the buttons of a webhook, Remove of a personal key and opening a notification answer with an error, and the log has the line `request failed`. Before, they said Not found, and the log had nothing.
+- An address past the last page of **Admin › Activity** says `0 of 128`. Before, it said `5001–5000 of 128`.
 
 ## 1.3.0 (2026-12-26)
 
