@@ -114,12 +114,8 @@ func (s *Store) freeReportNames(ch StructureChange, who Actor) error {
 	if len(olds) == 0 {
 		return nil
 	}
-	raw, err := s.readFile(configFile)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := s.onBase(ch); err != nil { // as at the save: nothing goes for a stale page
 		return err
-	}
-	if BodyHash(string(raw)) != ch.Base { // as at the save: nothing goes for a stale page
-		return ErrConflict
 	}
 	ids, err := s.EngagementIDs()
 	if err != nil {
@@ -163,17 +159,35 @@ func (s *Store) freeReportNames(ch StructureChange, who Actor) error {
 		}
 	}
 	for _, x := range left {
-		if err := s.dropReportText(x.eng, x.name, who); err != nil {
+		if err := s.dropReportText(ch, x.eng, x.name, who); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// dropReportText deletes what an earlier report section name left in eng.
-func (s *Store) dropReportText(eng, name string, who Actor) error {
+// onBase refuses ch (ErrConflict) when config.yaml is another than the one it was
+// made on.
+func (s *Store) onBase(ch StructureChange) error {
+	raw, err := s.readFile(configFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if BodyHash(string(raw)) != ch.Base {
+		return ErrConflict
+	}
+	return nil
+}
+
+// dropReportText deletes what an earlier report section name left in eng. The
+// list is read again once the lock is free: by then name can be a row, and the
+// text one that somebody has just written.
+func (s *Store) dropReportText(ch StructureChange, eng, name string, who Actor) error {
 	defer s.LockEngagement(eng)()
 	if err := s.maySetNow(who, configFile); err != nil {
+		return err
+	}
+	if err := s.onBase(ch); err != nil {
 		return err
 	}
 	err := s.editFile(reportPath(eng, name), "report: delete the earlier "+name, who.GitAuthor(), func([]byte) ([]byte, error) { return nil, nil })

@@ -107,7 +107,7 @@ func (s *Store) restore(prev map[string][]byte, made []string) {
 // notTakenBack logs that a save failed and a file could not be made what it was
 // either, as on a full disk: the page shows what is in no commit until the next
 // start puts the file back. A new file of the report or of the settings has no
-// text to go back to: it stays until somebody saves it.
+// text to go back to: it stays until somebody saves or deletes it.
 func (s *Store) notTakenBack(err error, ids ...any) {
 	s.Log().Error("a save failed and what it wrote could not be taken back", append(ids, "err", pathless(err))...)
 }

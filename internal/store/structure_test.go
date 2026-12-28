@@ -211,6 +211,37 @@ func TestReportRenameWhenTheLockIsFree(t *testing.T) {
 	}
 }
 
+// While a rename waits for the lock of one engagement, somebody can add its new
+// name as a row and write under it in another one. That text is live: the rename
+// is refused and deletes nothing.
+func TestReportRenameToANameThatIsARowByThen(t *testing.T) {
+	s, dir := withEngagement(t)
+	const later = "zeta" // the lock of eng is waited for first
+	if err := errors.Join(s.CreateEngagement(Engagement{ID: later, Name: later}, alice),
+		s.UpdateReportSection(eng, "Scope", "The old scope.", "", alice),
+		s.UpdateReportSection(later, "Scope", "The old scope.", "", alice),
+		saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology"))); err != nil {
+		t.Fatal(err)
+	}
+	head := logOf(t, repoOf(dir, eng), "%H")
+	unlock := s.LockEngagement(eng)
+	done := make(chan error, 1)
+	go func() {
+		done <- saveStruct(t, s, dir, reportList(map[string]string{"Methodology": "Scope"}, "Executive summary", "Scope"))
+	}()
+	untilWaiting(t, s, unlock, done)
+	err := errors.Join(saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology", "Scope")),
+		s.UpdateReportSection(later, "Scope", "The new scope.", "", alice))
+	unlock()
+	if rerr := <-done; !errors.Is(rerr, ErrConflict) || err != nil {
+		t.Errorf("the rename: %v (%v)", rerr, err)
+	}
+	reads(t, s, later, "Scope", "The new scope.\n")
+	if logOf(t, repoOf(dir, eng), "%H") != head {
+		t.Error("the rename made a commit")
+	}
+}
+
 // An earlier section's text makes room only when git keeps it: one that is in no
 // commit refuses the rename and stays.
 func TestReportRenameToANameWithTextInNoCommit(t *testing.T) {
