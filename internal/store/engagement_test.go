@@ -54,6 +54,7 @@ func TestChangeEngagement(t *testing.T) {
 		func(e *Engagement) { e.Client = "ACME Ltd" },
 		func(e *Engagement) { e.Start = "2026-11-04" },
 		func(e *Engagement) { e.End = "2026-11-07" },
+		func(e *Engagement) { e.Brand = "acme" },
 		func(e *Engagement) { e.Risk = "high" },
 		func(e *Engagement) { e.Testers = "Ann Example" },
 	} {
@@ -64,7 +65,7 @@ func TestChangeEngagement(t *testing.T) {
 		}
 	}
 	want := read
-	want.Name, want.Client, want.Start, want.End, want.Risk, want.Testers = "ACME portal", "ACME Ltd", "2026-11-04", "2026-11-07", "high", "Ann Example"
+	want.Name, want.Client, want.Start, want.End, want.Brand, want.Risk, want.Testers = "ACME portal", "ACME Ltd", "2026-11-04", "2026-11-07", "acme", "high", "Ann Example"
 	if got, err := s.Engagement(eng); err != nil || got != want {
 		t.Fatalf("%v, %+v, want %+v", err, got, want)
 	}
