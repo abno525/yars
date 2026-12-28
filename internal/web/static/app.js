@@ -1928,7 +1928,7 @@ function yarsNotSaved(state) {
     if (!yarsDirty(form)) return;
     yarsDraftWrite(form, true);
     var st = form.querySelector('[data-pstate]');
-    if (st) { st.textContent = state; st.classList.add('error'); }
+    if (st) { st.textContent = st.title = state; st.classList.add('error'); }
   });
 }
 // A 401 nobody asked for (a poll, a presence beat) shows the toast once per

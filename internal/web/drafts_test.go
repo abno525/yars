@@ -104,7 +104,8 @@ func TestEditorFeetTakeTheState(t *testing.T) {
 		}
 	}
 	js := script(t, "app.js")
-	wantAll(t, "not saved", jsFunc(t, js, "function yarsNotSaved(state)", "\n}\n"), "form.querySelector('[data-pstate]')")
+	// the title too: it can hold the refusal of an earlier Save
+	wantAll(t, "not saved", jsFunc(t, js, "function yarsNotSaved(state)", "\n}\n"), "form.querySelector('[data-pstate]')", "st.textContent = st.title = state;")
 	wantAll(t, "the draft's time", jsFunc(t, js, "function yarsDraftOffer(root)", "\n}\n"), "if (st && !st.textContent) st.textContent = 'Draft '")
 }
 
