@@ -20,7 +20,9 @@ func TestServiceSettingsAdminOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func() error{
-		"edit":      func() error { return s.UpdateWebhook(db.Webhook{ID: h.ID, URL: "https://hooks.example/y"}, "", uDora) },
+		"edit": func() error {
+			return s.UpdateWebhook(db.Webhook{ID: h.ID, URL: "https://hooks.example/y"}, h.Base(), "", uDora)
+		},
 		"switch":    func() error { return s.SetWebhookEnabled(h, false, uDora) },
 		"delete":    func() error { return s.DeleteWebhook(h, uDora) },
 		"retention": func() error { return s.SetRetention(db.Retention{AuditDays: 400}, was.Base(), uDora) },

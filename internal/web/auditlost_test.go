@@ -82,7 +82,11 @@ func TestServerChangeNeedsItsAuditLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	hook := "/admin/webhooks/" + strconv.FormatInt(id, 10)
-	form := url.Values{"url": {"https://hooks.example/y"}, "event": {"chat.posted"}, "all": {"1"}, "enabled": {"1"}}
+	h, _, err := d.WebhookByID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"base": {h.Base()}, "url": {"https://hooks.example/y"}, "event": {"chat.posted"}, "all": {"1"}, "enabled": {"1"}}
 	was := state()
 	for _, c := range []struct {
 		who, path string

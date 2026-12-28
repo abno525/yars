@@ -26,6 +26,7 @@
     </tbody>
   </table>
   <form class="hookform flush" method="post" action="/admin/webhooks{{with .Form.ID}}/{{.}}{{end}}" data-guard data-nodraft{{if .Form.Error}} data-unsaved{{end}}>
+    {{if .Form.ID}}<input type="hidden" name="base" value="{{.Form.Base}}">{{end}}
     <div class="hookrow flush">
       <label class="field grow">URL<input name="url" type="url" value="{{.Form.URL}}" placeholder="https://" required{{if not .Form.ID}} aria-keyshortcuts="N"{{end}}></label>
       {{if .Form.ID}}<label class="chk"><input type="checkbox" name="enabled" value="1"{{if .Form.Enabled}} checked{{end}}>Enabled</label>{{else}}<span class="slot w112"></span>{{end}}

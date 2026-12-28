@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,13 @@ type Webhook struct {
 	// Full: it is sent the whole payload; otherwise the metadata only (IDs,
 	// kinds, states, account names and times, no title or text).
 	Full bool
+}
+
+// Base identifies what UpdateWebhook stores of h, for a save that must not
+// write over another one. A new secret and the count of failures are no part
+// of it.
+func (h Webhook) Base() string {
+	return shortHash(strings.Join([]string{h.URL, eventsJSON(h.Events), eventsJSON(h.Engs), fmt.Sprint(h.Enabled, h.AllEngs, h.Full)}, "\x00"))
 }
 
 // Takes reports whether h is sent the events of engagement eng.
@@ -119,8 +127,13 @@ func (d *DB) HooksFor(event, eng string) ([]Webhook, error) {
 }
 
 // WebhookByID returns one webhook.
-func (d *DB) WebhookByID(id int64) (Webhook, bool, error) {
-	h, err := scanHook(d.QueryRow("SELECT "+hookCols+" FROM webhooks WHERE id = ?", id))
+func (d *DB) WebhookByID(id int64) (Webhook, bool, error) { return webhookByID(d, id) }
+
+// WebhookByID is WebhookByID inside a transaction.
+func (tx *Tx) WebhookByID(id int64) (Webhook, bool, error) { return webhookByID(tx, id) }
+
+func webhookByID(q querier, id int64) (Webhook, bool, error) {
+	h, err := scanHook(q.QueryRow("SELECT "+hookCols+" FROM webhooks WHERE id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return h, false, nil
 	}
@@ -129,22 +142,34 @@ func (d *DB) WebhookByID(id int64) (Webhook, bool, error) {
 
 func (d *DB) hookUpdate(line []Line, q string, args ...any) error {
 	return d.Tx(func(tx *Tx) error {
-		res, err := tx.Exec(q, args...)
-		if err != nil {
+		if err := tx.hookUpdate(q, args...); err != nil {
 			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
 		}
 		return tx.lines(line)
 	})
 }
 
+func (tx *Tx) hookUpdate(q string, args ...any) error {
+	res, err := tx.Exec(q, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // UpdateWebhook changes webhook h.ID's URL, events, engagements, payload and
 // switch (not its secret). Another URL, or switching it on, starts the count
 // of failed deliveries again.
-func (d *DB) UpdateWebhook(h Webhook, line ...Line) error {
-	return d.hookUpdate(line, `UPDATE webhooks SET failures = CASE WHEN url <> ? OR (enabled = 0 AND ? = 1) THEN 0 ELSE failures END,
+func (d *DB) UpdateWebhook(h Webhook) error {
+	return d.Tx(func(tx *Tx) error { return tx.UpdateWebhook(h) })
+}
+
+// UpdateWebhook is UpdateWebhook inside a transaction.
+func (tx *Tx) UpdateWebhook(h Webhook) error {
+	return tx.hookUpdate(`UPDATE webhooks SET failures = CASE WHEN url <> ? OR (enabled = 0 AND ? = 1) THEN 0 ELSE failures END,
 		url = ?, events = ?, enabled = ?, all_engs = ?, engs = ?, full_payload = ? WHERE id = ?`,
 		h.URL, b2i(h.Enabled), h.URL, eventsJSON(h.Events), b2i(h.Enabled), b2i(h.AllEngs), eventsJSON(h.Engs), b2i(h.Full), h.ID)
 }

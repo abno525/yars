@@ -5,6 +5,51 @@ import (
 	"testing"
 )
 
+// A webhook's Base is another one for each value that its edit form has, and
+// the same after a new secret, a failed delivery and a way through the
+// database.
+func TestWebhookBase(t *testing.T) {
+	d := openTest(t)
+	was := Webhook{URL: "https://hooks.example/x", Events: []string{"chat.posted", "export.sent"}, SecretEnc: "e", Last4: "abcd", Enabled: true, Engs: []string{"acme", "beta"}}
+	seen := map[string]string{was.Base(): "the webhook as it was"}
+	for name, change := range map[string]func(*Webhook){
+		"another address":           func(h *Webhook) { h.URL += "y" },
+		"an event less":             func(h *Webhook) { h.Events = h.Events[:1] },
+		"no event":                  func(h *Webhook) { h.Events = nil },
+		"another engagement":        func(h *Webhook) { h.Engs = []string{"acme", "gamma"} },
+		"an engagement less":        func(h *Webhook) { h.Engs = h.Engs[:1] },
+		"no engagement":             func(h *Webhook) { h.Engs = nil },
+		"every engagement":          func(h *Webhook) { h.AllEngs = true },
+		"the full payload":          func(h *Webhook) { h.Full = true },
+		"switched off":              func(h *Webhook) { h.Enabled = false },
+		"off, with every one of it": func(h *Webhook) { h.Enabled, h.AllEngs = false, true },
+	} {
+		h := was
+		change(&h)
+		if other, ok := seen[h.Base()]; ok {
+			t.Errorf("%s has the base of %s", name, other)
+		}
+		seen[h.Base()] = name
+	}
+	id, err := d.AddWebhook(was)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec("UPDATE webhooks SET failures = 3, secret_enc = 'f', last4 = 'efgh'"); err != nil {
+		t.Fatal(err)
+	}
+	if h, _, err := d.WebhookByID(id); err != nil || h.Base() != was.Base() {
+		t.Errorf("read back: %+v has another base (%v)", h, err)
+	}
+	was.Engs = nil
+	if id, err = d.AddWebhook(was); err != nil {
+		t.Fatal(err)
+	}
+	if h, _, err := d.WebhookByID(id); err != nil || h.Base() != was.Base() {
+		t.Errorf("read back without an engagement: %+v has another base (%v)", h, err)
+	}
+}
+
 // A webhook stored before engagement lists keeps every engagement and the
 // full payload; one added now has what it is given, and a zero value takes
 // no engagement and gets the metadata. The step can run again on a database

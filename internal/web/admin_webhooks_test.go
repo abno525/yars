@@ -180,6 +180,82 @@ func TestWebhookSwitchOfAnOldPage(t *testing.T) {
 	is("another one", false, 3, 3)
 }
 
+// A webhook changed while its form was open, by another admin or switched off
+// by the server: Save writes nothing over it, neither the old address nor the
+// old switch. What was typed stays, and a second Save goes through.
+func TestWebhookSaveStale(t *testing.T) {
+	e := setup(t)
+	hid, _ := e.hookWith(t, "https://hooks.example")
+	d := e.srv.Store.DB()
+	id := strconv.FormatInt(hid, 10)
+	form := func(rec *httptest.ResponseRecorder) string {
+		return between(rec.Body.String(), `<form class="hookform flush"`, "</form>")
+	}
+	open := func() string {
+		t.Helper()
+		return valueOf(form(e.do(t, "dora", "GET", "/admin/webhooks?edit="+id, nil, nil)), "base")
+	}
+	save := func(base, to string) (int, string) {
+		t.Helper()
+		rec := e.do(t, "dora", "POST", "/admin/webhooks/"+id, url.Values{"base": {base}, "url": {to}, "event": {"export.sent"}, "all": {"1"}, "enabled": {"1"}}, nil)
+		return rec.Code, form(rec)
+	}
+	is := func(when, to string, on bool) {
+		t.Helper()
+		if h, _, err := d.WebhookByID(hid); err != nil || h.URL != to || h.Enabled != on {
+			t.Errorf("%s: %s, on %v, want %s, %v (%v)", when, h.URL, h.Enabled, to, on, err)
+		}
+	}
+	const stale = "The webhook changed since you read it"
+
+	old := open()
+	if code, _ := save(old, "https://hooks.example/new"); code != http.StatusSeeOther {
+		t.Fatalf("the other admin's save: %d", code)
+	}
+	code, p := save(old, "https://hooks.example/typed")
+	is("a save of the old page", "https://hooks.example/new", true)
+	if code != http.StatusConflict {
+		t.Fatalf("a save of the old page: %d", code)
+	}
+	wantAll(t, "the refused form", p, " data-unsaved", `title="`+stale+`">`+stale+`</span>`, `value="https://hooks.example/typed"`,
+		`value="export.sent" checked`, `name="all" value="1" checked`)
+	if now := open(); now == old || valueOf(p, "base") != now {
+		t.Errorf("the refused form is on %q, the page now on %q", valueOf(p, "base"), now)
+	}
+	// an address that is refused does not make the page a newer one
+	if code, bad := save(old, "ftp://x"); code != http.StatusBadRequest || valueOf(bad, "base") != old {
+		t.Errorf("a refused address: %d, on %q, want %q", code, valueOf(bad, "base"), old)
+	}
+	// nor is a page without a base taken for a new one: it was opened before an upgrade
+	if code, _ := save("", "https://hooks.example/typed"); code != http.StatusConflict {
+		t.Errorf("a save without a base: %d", code)
+	}
+	is("after the refusals", "https://hooks.example/new", true)
+	if code, _ := save(valueOf(p, "base"), "https://hooks.example/typed"); code != http.StatusSeeOther {
+		t.Errorf("the second save: %d", code)
+	}
+	is("the second save", "https://hooks.example/typed", true)
+
+	// the server switches it off after failed deliveries
+	old = open()
+	if err := d.SetWebhookEnabled(hid, false); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := save(old, "https://hooks.example/typed"); code != http.StatusConflict {
+		t.Errorf("a save of a page from before it was switched off: %d", code)
+	}
+	is("a save of a page from before it was switched off", "https://hooks.example/typed", false)
+
+	// a delivery that failed or a new secret is no change of what the form has
+	old = open()
+	if _, err := d.Exec("UPDATE webhooks SET failures = 3, last4 = 'abcd'"); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := save(old, "https://hooks.example/typed"); code != http.StatusSeeOther {
+		t.Errorf("a save after a failed delivery: %d", code)
+	}
+}
+
 func TestAdminWebhooks(t *testing.T) {
 	e := setup(t)
 	sink := &hookSink{codes: []int{500}}
@@ -297,7 +373,7 @@ func TestAdminWebhooks(t *testing.T) {
 	}
 	// edit: URL, events, every engagement, a post without a payload reads as
 	// the metadata; the toggle turns it off
-	rec = e.do(t, "dora", "POST", "/admin/webhooks/"+id, url.Values{"url": {srv.URL + "/v2"}, "event": {"export.sent"}, "enabled": {"1"}, "all": {"1"}}, nil)
+	rec = e.do(t, "dora", "POST", "/admin/webhooks/"+id, url.Values{"base": {hooks[0].Base()}, "url": {srv.URL + "/v2"}, "event": {"export.sent"}, "enabled": {"1"}, "all": {"1"}}, nil)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("edit %d %s", rec.Code, rec.Body)
 	}
@@ -323,6 +399,9 @@ func TestAdminWebhooks(t *testing.T) {
 	rec = e.do(t, "dora", "POST", "/admin/webhooks/"+id, url.Values{"url": {srv.URL + "/v3"}, "event": {"export.sent"}, "all": {"1"}}, nil)
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("a save of a deleted webhook: %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.do(t, "dora", "POST", "/admin/webhooks/"+id, url.Values{"url": {"ftp://x"}}, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("a refused address for a deleted webhook: %d", rec.Code)
 	}
 	if l := e.log.With("request failed"); len(l) != 0 {
 		t.Errorf("logged as an error: %+v", l)

@@ -50,6 +50,7 @@ func TestDatabaseErrorIsNo404(t *testing.T) {
 		{"dora", "/admin/activity/sessions/", ss[0].ID, "/revoke", nil, keeps("sessions")},
 		{"dora", "/admin/activity/tokens/", bobs, "/revoke", bobsForm, keeps("tokens")},
 		{"alice", "/settings/tokens/", own, "/revoke", ownForm, keeps("tokens")},
+		{"dora", "/admin/webhooks/", hook, "", nil, gone("webhooks")},
 		{"dora", "/admin/webhooks/", hook, "/toggle", nil, gone("webhooks")},
 		{"dora", "/admin/webhooks/", hook, "/delete", nil, gone("webhooks")},
 		{"dora", "/admin/webhooks/", hook, "/rotate", nil, gone("webhooks")},
