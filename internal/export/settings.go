@@ -91,11 +91,19 @@ func SaveBrand(st *store.Store, sv BrandSave, who store.Actor) error {
 		switch {
 		case sv.Logo != nil:
 			return append(files, store.SettingsFile{Path: logoFile, Data: sv.Logo}), nil
-		case sv.NoLogo, sv.New: // a new brand has no logo somebody left there
+		case sv.NoLogo:
 			return append(files, store.SettingsFile{Path: logoFile}), nil
 		}
 		left, err := st.Uncommitted(logoFile, false)
-		return append(files, left...), err
+		if err != nil || !sv.New {
+			return append(files, left...), err
+		}
+		// a new brand has no logo that somebody left there: git keeps the one it
+		// has, and of another there would be no copy
+		if len(left) > 0 {
+			return nil, &Refused{sv.ID + ".png is in the brands folder already"}
+		}
+		return append(files, store.SettingsFile{Path: logoFile}), nil
 	}, func() error {
 		if _, err := OpenBrand(BrandsDir(st.Repo().Dir), sv.ID); err != nil { // the logo it keeps is broken, or its language
 			return &Refused{err.Error()}

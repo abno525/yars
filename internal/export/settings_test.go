@@ -456,6 +456,50 @@ func TestSaveWithOwnFileInNoCommit(t *testing.T) {
 	}
 }
 
+// A new brand without a logo does not delete a picture of its name that is in no
+// commit: somebody may have put it there, and no copy would be left. With the
+// logo uploaded it is saved. A picture that git has goes in the brand's commit.
+func TestNewBrandBesideALogo(t *testing.T) {
+	r, err := gitrepo.Init(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, director := store.New(r, config.Default(), nil), config.User{Username: "dan", Role: "director"}
+	dir, logo := BrandsDir(r.Dir), logoPNG(t, 30, 8)
+	if err := errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, "acme.png"), logo, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	inGit := func() string {
+		return strings.Join(strings.Fields(testgit.Run(t, r.Dir, "ls-tree", "-r", "--name-only", "HEAD")), " ")
+	}
+	brand := BrandSave{Brand: Brand{ID: "acme", Name: "ACME", Cover: "#102A43", Accent: "#F26B1D"}, New: true}
+	var no *Refused
+	if err := SaveBrand(st, brand, director); !errors.As(err, &no) || no.Msg != "acme.png is in the brands folder already" {
+		t.Errorf("without the logo: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "acme.png")); err != nil || string(b) != string(logo) {
+		t.Errorf("the picture is another one, or gone: %v", err)
+	}
+	brand.Logo = logo
+	if err := SaveBrand(st, brand, director); err != nil {
+		t.Fatalf("with the logo: %v", err)
+	}
+	if got := inGit(); got != ".yars/brands/acme.png .yars/brands/acme.yaml" {
+		t.Errorf("git has %s", got)
+	}
+
+	if err := errors.Join(os.Remove(filepath.Join(dir, "acme.yaml")), r.Commit([]string{brandsRel + "acme.yaml"}, "by hand", director.GitAuthor())); err != nil {
+		t.Fatal(err)
+	}
+	brand.Logo = nil
+	if err := SaveBrand(st, brand, director); err != nil {
+		t.Errorf("beside a picture that git has: %v", err)
+	}
+	if got := inGit(); got != ".yars/brands/acme.yaml" {
+		t.Errorf("beside a picture that git has, it now has %s", got)
+	}
+}
+
 // A script or a template goes into the folder with the exporter it is uploaded
 // for, in one commit, and out of it when no exporter names it any more.
 func TestExporterOwnFile(t *testing.T) {
