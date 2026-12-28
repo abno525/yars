@@ -33,10 +33,14 @@ func (s *Store) UpdateWebhook(h db.Webhook, detail string, actor config.User) er
 	return s.db.UpdateWebhook(h, db.Line{Actor: actor.Username, Action: "webhook.edit", Target: h.URL, Detail: detail})
 }
 
-// SetWebhookEnabled turns webhook h on or off.
+// SetWebhookEnabled turns webhook h on or off. One that is so already stays as
+// it is: no line in the audit log, and the count of its failures goes on.
 func (s *Store) SetWebhookEnabled(h db.Webhook, on bool, actor config.User) error {
 	if err := s.mayWebhooks(actor); err != nil {
 		return err
+	}
+	if h.Enabled == on {
+		return nil
 	}
 	action := "webhook.disable"
 	if on {

@@ -298,12 +298,14 @@ func (s *Server) hookUpdate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/webhooks?hook="+strconv.FormatInt(id, 10), http.StatusSeeOther)
 }
 
+// hookToggle turns a webhook on (on=1) or off: the form sends the state it was
+// pressed for, so that two presses of Off from two pages are still off.
 func (s *Server) hookToggle(w http.ResponseWriter, r *http.Request) {
 	h, ok := s.hookOf(w, r)
 	if !ok {
 		return
 	}
-	if err := s.Store.SetWebhookEnabled(h, !h.Enabled, auth.UserFrom(r.Context())); err != nil {
+	if err := s.Store.SetWebhookEnabled(h, r.PostFormValue("on") == "1", auth.UserFrom(r.Context())); err != nil {
 		s.fail(w, err)
 		return
 	}

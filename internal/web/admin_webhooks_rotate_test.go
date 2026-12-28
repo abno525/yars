@@ -164,7 +164,7 @@ func TestWebhookTestDelivery(t *testing.T) {
 	}
 
 	// a webhook that is off is not tested: nothing is queued, it stays off
-	e.do(t, "dora", "POST", "/admin/webhooks/"+id+"/toggle", url.Values{}, nil)
+	e.do(t, "dora", "POST", "/admin/webhooks/"+id+"/toggle", url.Values{"on": {"0"}}, nil)
 	n, _ := d.Deliveries(hid, 100)
 	if rec := e.do(t, "dora", "POST", "/admin/webhooks/"+id+"/test", url.Values{}, nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("test of a webhook that is off: %d", rec.Code)

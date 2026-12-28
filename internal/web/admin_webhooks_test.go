@@ -125,10 +125,59 @@ func TestWebhookOffNotice(t *testing.T) {
 		t.Fatal("the webhooks page does not say why it is off")
 	}
 	// Enable starts the count again
-	e.do(t, "dora", "POST", "/admin/webhooks/"+id+"/toggle", url.Values{}, nil)
+	e.do(t, "dora", "POST", "/admin/webhooks/"+id+"/toggle", url.Values{"on": {"1"}}, nil)
 	if h, _, _ := d.WebhookByID(hooks[0].ID); !h.Enabled || h.Failures != 0 {
 		t.Fatalf("after Enable: %+v", h)
 	}
+}
+
+// The switch sends the state it is pressed for: from a page that is older than
+// another admin's press, Off leaves the webhook off and On leaves it on. A
+// press that changes nothing writes no line and keeps the count of failures.
+func TestWebhookSwitchOfAnOldPage(t *testing.T) {
+	e := setup(t)
+	hid, _ := e.hookWith(t, "https://hooks.example")
+	d := e.srv.Store.DB()
+	path := "/admin/webhooks/" + strconv.FormatInt(hid, 10) + "/toggle"
+	page := func() string {
+		t.Helper()
+		return between(e.do(t, "dora", "GET", "/admin/webhooks", nil, nil).Body.String(), `action="`+path+`"`, "</form>")
+	}
+	press := func(form url.Values) {
+		t.Helper()
+		if rec := e.do(t, "dora", "POST", path, form, nil); rec.Code != http.StatusSeeOther {
+			t.Errorf("the switch: %d", rec.Code)
+		}
+	}
+	is := func(when string, on bool, failures, lines int) {
+		t.Helper()
+		var n int
+		err := d.QueryRow("SELECT count(*) FROM audit WHERE action IN ('webhook.enable', 'webhook.disable')").Scan(&n)
+		h, _, herr := d.WebhookByID(hid)
+		if err != nil || herr != nil || h.Enabled != on || h.Failures != failures || n != lines {
+			t.Errorf("%s: on %v, %d failures, %d audit lines, want %v, %d, %d (%v %v)", when, h.Enabled, h.Failures, n, on, failures, lines, err, herr)
+		}
+	}
+	old := url.Values{"on": {valueOf(page(), "on")}}
+	press(old)
+	is("Off", false, 0, 1)
+	press(old)
+	is("Off again, from the old page", false, 0, 1)
+
+	old = url.Values{"on": {valueOf(page(), "on")}}
+	press(old)
+	is("On", true, 0, 2)
+	if _, err := d.Exec("UPDATE webhooks SET failures = 3"); err != nil {
+		t.Fatal(err)
+	}
+	press(old)
+	is("On again, from the old page", true, 3, 2)
+
+	// a page from before an upgrade does not say which: off, as the switch of a rule
+	press(nil)
+	is("a press that names no state", false, 3, 3)
+	press(nil)
+	is("another one", false, 3, 3)
 }
 
 func TestAdminWebhooks(t *testing.T) {
@@ -261,7 +310,7 @@ func TestAdminWebhooks(t *testing.T) {
 	if b := e.do(t, "dora", "GET", "/admin/webhooks", nil, nil).Body.String(); !strings.Contains(b, `<span>All engagements</span><span class="mono">Metadata</span>`) {
 		t.Fatal("the table does not show the edit")
 	}
-	e.do(t, "dora", "POST", "/admin/webhooks/"+id+"/toggle", url.Values{}, nil)
+	e.do(t, "dora", "POST", "/admin/webhooks/"+id+"/toggle", url.Values{"on": {"0"}}, nil)
 	if h, _, _ := e.srv.Store.DB().WebhookByID(hooks[0].ID); h.Enabled {
 		t.Fatal("still enabled")
 	}

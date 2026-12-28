@@ -90,7 +90,7 @@ func TestServerChangeNeedsItsAuditLine(t *testing.T) {
 	}{
 		{"dora", "/admin/webhooks", form},
 		{"dora", hook, form},
-		{"dora", hook + "/toggle", nil},
+		{"dora", hook + "/toggle", url.Values{"on": {"0"}}},
 		{"dora", hook + "/rotate", nil},
 		{"dora", hook + "/delete", nil},
 		{"dora", "/admin/system/retention", retentionForm("400", "40", "4", "44")},
