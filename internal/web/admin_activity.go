@@ -98,10 +98,10 @@ func (s *Server) activityPage(w http.ResponseWriter, r *http.Request) {
 			}
 			return "/admin/activity"
 		}
-		if v.Total > 0 {
+		if len(v.Rows) > 0 {
 			v.Range = strconv.Itoa(off+1) + "–" + strconv.Itoa(off+len(v.Rows)) + " of " + strconv.Itoa(v.Total)
-		} else {
-			v.Range = "0 of 0"
+		} else { // no line, or an address past the last page
+			v.Range = "0 of " + strconv.Itoa(v.Total)
 		}
 		if off > 0 {
 			v.Prev = page(max(off-auditPage, 0))

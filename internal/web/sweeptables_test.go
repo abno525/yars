@@ -164,6 +164,31 @@ func TestActivityPagerFilled(t *testing.T) {
 	}
 }
 
+// An address past the last page of Activity counts no rows, of all there are.
+func TestActivityRangePastTheEnd(t *testing.T) {
+	e := setup(t)
+	d := e.srv.Store.DB()
+	if _, err := d.Exec("DELETE FROM audit"); err != nil {
+		t.Fatal(err)
+	}
+	says := func(query, want string) {
+		t.Helper()
+		b := e.do(t, "dora", "GET", "/admin/activity"+query, nil, nil).Body.String()
+		if got := between(b, `<span class="mono rangeslot">`, "</span>"); !strings.HasSuffix(got, ">"+want) {
+			t.Errorf("%q says %s, want %s", query, got, want)
+		}
+	}
+	says("", "0 of 0")
+	for range 3 {
+		if err := d.Audit("dora", "user.role", "bob", "reviewer"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	says("", "1–3 of 3")
+	says("?offset=2", "3–3 of 3")
+	says("?offset=5000", "0 of 3")
+}
+
 // Activity's details read as the rest of the app's copy: a list of people
 // is separated by a comma and a space ("dora, alice, bob", not
 // "dora,alice,bob"), and one earlier version is "1 earlier version".
