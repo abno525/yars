@@ -64,9 +64,9 @@ func (s *Store) RedactAttachmentAt(engID, dir, name, base string, data []byte, a
 	if redactKind(data) == "" {
 		return Redaction{}, errRedactKind
 	}
-	// a BMP or WebP copy is stored as a PNG, as an upload is; the name stays
+	// the copy is stored as an upload is; the name stays
 	sent := data
-	data, _, err := PNGOf(data)
+	data, err := storedPicture(data)
 	if err != nil {
 		return Redaction{}, err
 	}

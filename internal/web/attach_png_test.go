@@ -3,9 +3,11 @@ package web
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +15,23 @@ import (
 
 	"github.com/abno525/yars/internal/auth"
 )
+
+// A picture that goes up, for a finding or for the report, is served without
+// what a program wrote into it.
+func TestUploadedPictureHasNoDetails(t *testing.T) {
+	e := setup(t)
+	pic := testPNG(t, color.White)
+	const header = 8 + 12 + 13
+	sent := slices.Concat(pic[:header], []byte("\x00\x00\x00\x0ctEXtAuthor\x00alice\x00\x00\x00\x00"), pic[header:], []byte("the rest of a longer one"))
+	for _, to := range []string{fpath + "/attachments", reportFiles} {
+		if rec := e.sendFile(t, "alice", to, "photo.png", sent); rec.Code != 200 {
+			t.Fatalf("%s: %d %s", to, rec.Code, rec.Body.String())
+		}
+		if got := e.do(t, "bob", "GET", to+"/photo.png", nil, nil); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), pic) {
+			t.Errorf("%s: %d %q", to, got.Code, got.Body.String())
+		}
+	}
+}
 
 // An uploaded BMP is stored as a PNG: the answer names the stored file, so
 // the Markdown the editor inserts points at it, and a picture that cannot be

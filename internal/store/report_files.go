@@ -75,12 +75,12 @@ func PictureName(name string, data []byte) string {
 
 // AddReportAttachment stores a picture for the report sections of eng under a
 // safe, free version of name that ends as its type does, with a commit, and
-// returns the name used. A BMP or WebP picture is stored as a PNG (PNGOf).
+// returns the name used. The picture is stored as AddAttachment stores one.
 func (s *Store) AddReportAttachment(eng, name string, data []byte, a Actor) (string, error) {
 	if err := checkReportPicture(data); err != nil {
 		return "", err
 	}
-	data, _, err := PNGOf(data)
+	data, err := storedPicture(data)
 	if err != nil {
 		return "", err
 	}
@@ -103,9 +103,9 @@ func (s *Store) RedactReportAttachment(eng, name, base string, data []byte, a Ac
 	if err := checkReportPicture(data); err != nil {
 		return err
 	}
-	// a BMP or WebP copy is stored as a PNG, as an upload is; the name stays
+	// the copy is stored as an upload is; the name stays
 	sent := data
-	data, _, err := PNGOf(data)
+	data, err := storedPicture(data)
 	if err != nil {
 		return err
 	}

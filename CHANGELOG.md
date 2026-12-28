@@ -2,6 +2,12 @@
 
 What changed for people who run or use YARS. Newest first.
 
+## 1.3.2 (unreleased)
+
+### Changed
+
+- A picture loses what the camera or a program wrote into it when it goes up, on the website and over MCP: the place, the time, the author, the device, the small preview, and what an editor left behind the end of a cropped picture. It looks as before, but an HDR photo becomes a normal one. Pictures that are there already stay as they are ([docs/git.md](docs/git.md#what-a-picture-loses), [docs/known-limits.md](docs/known-limits.md#redaction)).
+
 ## 1.3.1 (2026-12-28)
 
 ### Upgrade notes

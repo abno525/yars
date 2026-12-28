@@ -22,14 +22,15 @@ func checkAttachment(data []byte) error {
 
 // AddAttachment stores data in the finding's attachments/ folder under a
 // safe, free version of name, with a commit, and returns the name used. A
-// BMP or WebP picture is stored as a PNG (PNGOf), and every picture under a
-// name that ends as its type does (PictureName). A text that is an evidence
-// pointer is taken only for bytes the engagement holds.
+// BMP or WebP picture is stored as a PNG, every picture without what the
+// camera wrote into it (storedPicture) and under a name that ends as its type
+// does (PictureName). A text that is an evidence pointer is taken only for
+// bytes the engagement holds.
 func (s *Store) AddAttachment(engID, dir, name string, data []byte, a Actor) (string, error) {
 	if err := checkAttachment(data); err != nil {
 		return "", err
 	}
-	data, _, err := PNGOf(data)
+	data, err := storedPicture(data)
 	if err != nil {
 		return "", err
 	}
