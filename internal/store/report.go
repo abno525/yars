@@ -12,6 +12,7 @@ import (
 	"github.com/abno525/yars/internal/config"
 	"github.com/abno525/yars/internal/finding"
 	"github.com/abno525/yars/internal/gitrepo"
+	"github.com/abno525/yars/internal/workflow"
 )
 
 // ReportFile is the file name (without .md) of a report-level section:
@@ -65,7 +66,8 @@ func ReportText(body string) string {
 
 // UpdateReportSection replaces a report-level section and commits it in
 // the engagement's repo. A non-empty base must be BodyHash of the stored
-// body, else ErrConflict. An account has to be on the team (onTeam).
+// body, else ErrConflict. An account has to be on the team (onTeam). A name that
+// is not on the list is refused: no page would show its text.
 func (s *Store) UpdateReportSection(eng, name, body, base string, who Actor) error {
 	_, err := s.UpdateReportSectionBase(eng, name, body, base, who)
 	return err
@@ -85,6 +87,10 @@ func (s *Store) UpdateReportSectionBase(eng, name, body, base string, who Actor)
 	}
 	next := []byte(ReportText(body))
 	err := s.editEngFile(eng, reportPath(eng, name), "report: edit "+name, who, func(prev []byte) ([]byte, error) {
+		// under the lock: Admin › Structure can have taken it off while this waited
+		if !slices.Contains(s.Config().ReportSections, name) {
+			return nil, &workflow.Denied{Reason: fmt.Sprintf("not saved: there is no report section %q any more", name)}
+		}
 		if base != "" && BodyHash(string(prev)) != base {
 			return nil, ErrConflict
 		}

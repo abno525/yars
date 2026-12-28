@@ -166,6 +166,22 @@ func TestNameInUseWhenTheMainLockIsFree(t *testing.T) {
 	}
 }
 
+// The other way round, a text waits for its engagement while its section is taken
+// off the list: it is refused, for no page would show it.
+func TestReportSectionTakenOffMeanwhile(t *testing.T) {
+	s, dir := withEngagement(t)
+	unlock := s.LockEngagement(eng)
+	done := make(chan error, 1)
+	go func() { done <- s.UpdateReportSection(eng, "Scope", "The web portal.", "", alice) }()
+	untilWaiting(t, s, unlock, done)
+	serr := saveStruct(t, s, dir, reportList(nil, "Executive summary"))
+	unlock()
+	if err := <-done; !denied(err) || err.Error() != `not saved: there is no report section "Scope" any more` || serr != nil {
+		t.Errorf("%v (%v)", err, serr)
+	}
+	reads(t, s, eng, "Scope", "")
+}
+
 // A page that is out of date is refused as that, and not for a name it never
 // showed.
 func TestSaveStructureOutOfDate(t *testing.T) {
@@ -175,11 +191,11 @@ func TestSaveStructureOutOfDate(t *testing.T) {
 		s.UpdateReportSection(eng, "Tools", "Burp.", "", alice)); err != nil {
 		t.Fatal(err)
 	}
-	for what, renames := range map[string]map[string]string{"taken off": nil, "renamed to": {"Scope": "Reach"}} {
+	for what, to := range map[string]string{"taken off": "", "beside a rename": "Reach", "the new name of a row": "Tools"} {
 		err := saveStruct(t, s, dir, func(ch *StructureChange) {
-			reportList(renames, names...)(ch)
-			if renames != nil {
-				ch.Now.ReportSections = []string{"Executive summary", "Reach", "Methodology", "Limitations"}
+			reportList(nil, names...)(ch)
+			if to != "" {
+				reportList(map[string]string{"Scope": to}, "Executive summary", to, "Methodology", "Limitations")(ch)
 			}
 			ch.Base = BodyHash("")
 		})
@@ -215,8 +231,8 @@ func TestSaveStructureReportFileOfAnotherRow(t *testing.T) {
 	}
 }
 
-// A report section renamed to a name that an emptied one had keeps its own text
-// in every engagement, also where it has none.
+// A report section renamed to a name that an emptied one had (blanks count as
+// none) keeps its own text in every engagement, also where it has none.
 func TestReportRenameToANameUsedBefore(t *testing.T) {
 	s, dir := withEngagement(t)
 	for id, names := range map[string][]string{eng: {"Scope", "Methodology"}, "unwrit": {"Scope"}, "nothing": nil} {
@@ -231,7 +247,7 @@ func TestReportRenameToANameUsedBefore(t *testing.T) {
 			}
 		}
 		if names != nil {
-			if err := s.UpdateReportSection(id, "Scope", "", "", alice); err != nil {
+			if err := s.UpdateReportSection(id, "Scope", " ", "", alice); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -243,7 +259,7 @@ func TestReportRenameToANameUsedBefore(t *testing.T) {
 	}
 	for id, want := range map[string]struct{ text, commit string }{
 		eng:       {"What we agreed to test.\n", "ann|report: rename Methodology to Scope"},
-		"unwrit":  {"\n", "alice|report: edit Scope"},
+		"unwrit":  {" \n", "alice|report: edit Scope"},
 		"nothing": {"", "alice|engagement nothing: create"},
 	} {
 		ed := repoOf(dir, id)
@@ -256,6 +272,16 @@ func TestReportRenameToANameUsedBefore(t *testing.T) {
 	}
 }
 
+// textByHand puts a text under the name of a report section, as somebody does on
+// the server: the store takes none for a name that is not on the list.
+func textByHand(t *testing.T, dir, name, text string) {
+	t.Helper()
+	p := filepath.Join(dir, reportPath(eng, name))
+	if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte(text), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A text that somebody put under a name of no row, on the server, refuses the
 // rename of a section to that name and stays.
 func TestReportRenameToANameWithTextByHand(t *testing.T) {
@@ -263,10 +289,7 @@ func TestReportRenameToANameWithTextByHand(t *testing.T) {
 	if err := saveStruct(t, s, dir, reportList(nil, "Executive summary", "Methodology")); err != nil {
 		t.Fatal(err)
 	}
-	p := filepath.Join(dir, reportPath(eng, "Scope"))
-	if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("The old scope.\n"), 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	textByHand(t, dir, "Scope", "The old scope.\n")
 	refusedAt(t, s, dir, eng, "Scope", reportList(map[string]string{"Methodology": "Scope"}, "Executive summary", "Scope"))
 	reads(t, s, eng, "Scope", "The old scope.\n")
 }
@@ -275,10 +298,7 @@ func TestReportRenameToANameWithTextByHand(t *testing.T) {
 // section like any other.
 func TestReportRenameOfTextInNoCommit(t *testing.T) {
 	s, dir := withEngagement(t)
-	p := filepath.Join(dir, reportPath(eng, "Scope"))
-	if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o700), os.WriteFile(p, []byte("The web portal.\n"), 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	textByHand(t, dir, "Scope", "The web portal.\n")
 	if err := errors.Join(
 		saveStruct(t, s, dir, reportList(nil, "Scope")),
 		saveStruct(t, s, dir, reportList(map[string]string{"Scope": "Reach"}, "Reach"))); err != nil {
@@ -438,10 +458,10 @@ func TestReportRenameBackTextUnderBoth(t *testing.T) {
 
 	// 1.3 took off a section with its text, saved a rename to its name, and printed
 	// that text. The section's own is there again with its earlier name as a row
+	byHand(t, s, dir, true, "Executive summary, Methodology")
 	if err := s.UpdateReportSection(eng, "Methodology", "OWASP.", "", alice); err != nil {
 		t.Fatal(err)
 	}
-	byHand(t, s, dir, true, "Executive summary, Methodology")
 	byHand(t, s, dir, true, "Executive summary, Scope")
 	refusedAt(t, s, dir, eng, "Methodology", list("Scope", "Methodology"))
 	if err := errors.Join(saveStruct(t, s, dir, reportList(nil, "Executive summary", "Scope", "Methodology")),
@@ -557,7 +577,7 @@ func TestReportRenameAfterASaveOfSeveralNames(t *testing.T) {
 				t.Fatal(err)
 			}
 			// a section with a text does not leave the list: one that does gets it
-			// after, as by hand
+			// after, by hand
 			write := func(after bool) {
 				t.Helper()
 				for name, text := range c.texts {
@@ -565,7 +585,10 @@ func TestReportRenameAfterASaveOfSeveralNames(t *testing.T) {
 					if left := !renamed && !slices.Contains(c.names, name); left != after {
 						continue
 					}
-					if err := s.UpdateReportSection(eng, name, text, "", alice); err != nil {
+					if after {
+						textByHand(t, dir, name, text)
+						commitIn(t, s, dir, eng, "by hand")
+					} else if err := s.UpdateReportSection(eng, name, text, "", alice); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -631,9 +654,8 @@ func TestSaveStructureSaysTheReportRenames(t *testing.T) {
 // it is.
 func TestReportRenameToANameNoListHad(t *testing.T) {
 	s, dir := withEngagement(t)
-	if err := s.UpdateReportSection(eng, "Tools", "Written by hand.", "", alice); err != nil {
-		t.Fatal(err)
-	}
+	textByHand(t, dir, "Tools", "Written by hand.\n")
+	commitIn(t, s, dir, eng, "by hand")
 	refusedAt(t, s, dir, eng, "Tools", reportList(map[string]string{"Methodology": "Tools"}, "Executive summary", "Tools"))
 	reads(t, s, eng, "Tools", "Written by hand.\n")
 }

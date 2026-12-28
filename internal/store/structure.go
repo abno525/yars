@@ -117,9 +117,6 @@ func (s *Store) SaveStructure(ch StructureChange, who Actor) (saved StructureSav
 	if err := CheckStructure(ch.Now); err != nil {
 		return saved, err
 	}
-	if err := nameOfAnother(ch); err != nil {
-		return saved, err
-	}
 	a := who.GitAuthor()
 	loaded, n, err := s.writeStructure(ch, who)
 	if err != nil {
@@ -258,10 +255,13 @@ func retargetRules(dir string, read func(string) ([]byte, error), targets map[st
 	return files, n, nil
 }
 
-// structureFits refuses a structure without a name that is in use, and one whose
-// renames would stop at a finding, a template or a text of the report: none is
-// left half done.
+// structureFits refuses a structure in which a name goes from one row to another,
+// one without a name that is in use, and one whose renames would stop at a
+// finding, a template or a text of the report: none is left half done.
 func (s *Store) structureFits(ch StructureChange) error {
+	if err := nameOfAnother(ch); err != nil {
+		return err
+	}
 	if err := s.removedInUse(ch); err != nil {
 		return err
 	}

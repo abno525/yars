@@ -134,9 +134,12 @@ func TestReportFileNames(t *testing.T) {
 			t.Errorf("%q / %q -> %q / %q", pair[0], pair[1], a, b)
 		}
 	}
-	s, _ := withEngagement(t)
-	s.UpdateReportSection(eng, "Обзор", "overview", "", alice)
-	s.UpdateReportSection(eng, "Риски", "risks", "", alice)
+	s, dir := withEngagement(t)
+	if err := errors.Join(saveStruct(t, s, dir, reportList(nil, "Обзор", "Риски")),
+		s.UpdateReportSection(eng, "Обзор", "overview", "", alice),
+		s.UpdateReportSection(eng, "Риски", "risks", "", alice)); err != nil {
+		t.Fatal(err)
+	}
 	if b, _ := s.ReportSection(eng, "Обзор"); strings.TrimSpace(b) != "overview" {
 		t.Fatalf("first section %q", b)
 	}

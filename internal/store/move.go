@@ -202,9 +202,9 @@ func (s *Store) mayMove(ref FindingRef, to string, addTeam, all bool, u config.U
 }
 
 // pointersIn are the evidence pointers among the attachments of finding dir. One
-// that cannot be read is an error, where a page lists it as a text file: whether
-// bytes may be removed goes by them.
-func (s *Store) pointersIn(engID, dir string) ([]Pointer, error) {
+// that cannot be read, which a page lists as a text file, may be a pointer too:
+// the first such error comes with the pointers of the others.
+func (s *Store) pointersIn(engID, dir string) (ps []Pointer, unread error) {
 	if !ValidID(engID) || !ValidID(dir) {
 		return nil, ErrNotFound
 	}
@@ -216,27 +216,29 @@ func (s *Store) pointersIn(engID, dir string) ([]Pointer, error) {
 	if err != nil {
 		return nil, pathless(err)
 	}
-	var out []Pointer
 	for _, e := range ents {
 		if !e.Type().IsRegular() || !attachmentRe.MatchString("attachments/"+e.Name()) {
 			continue
 		}
 		info, err := e.Info()
-		if err != nil {
-			return nil, pathless(err)
-		}
-		if info.Size() > maxPointer {
+		if err == nil && info.Size() > maxPointer {
 			continue
 		}
-		b, err := s.readFile(path.Join(ad, e.Name()))
+		var b []byte
+		if err == nil {
+			b, err = s.readFile(path.Join(ad, e.Name()))
+		}
 		if err != nil {
-			return nil, pathless(err)
+			if unread == nil {
+				unread = pathless(err)
+			}
+			continue
 		}
 		if p, ok, _ := ParsePointer(b); ok {
-			out = append(out, p)
+			ps = append(ps, p)
 		}
 	}
-	return out, nil
+	return ps, unread
 }
 
 // linkAll gives engagement to its own name for the bytes of ref's evidence
@@ -298,25 +300,28 @@ func (s *Store) dropUnused(eng, sha, but string) (gone bool, err error) {
 }
 
 // pointed reports whether a finding of eng other than but points at the bytes
-// sha, one whose text does not read too (pointingAt leaves those out).
+// sha, one whose text does not read too (pointingAt leaves those out). An
+// attachment that cannot be read may point at them: when no other one does, that
+// is the error (PlaceError).
 func (s *Store) pointed(eng, sha, but string) (bool, error) {
 	dirs, err := s.FindingDirs(eng)
 	if err != nil {
 		return false, err
 	}
+	var unread error
 	for _, d := range dirs {
 		if but != "" && holdsID(d, but) {
 			continue
 		}
 		ps, err := s.pointersIn(eng, d)
-		if err != nil {
-			return false, err
-		}
 		if slices.ContainsFunc(ps, func(p Pointer) bool { return p.SHA256 == sha }) {
 			return true, nil
 		}
+		if err != nil && unread == nil {
+			unread = &PlaceError{eng, LogID(d), err}
+		}
 	}
-	return false, nil
+	return false, unread
 }
 
 // moveNew is a move from its beginning. What can be refused is asked before
@@ -737,7 +742,7 @@ func (s *Store) dropMoved(m db.Move, a gitrepo.Author) error {
 }
 
 // dropCarried removes from the old engagement of m the evidence that the finding
-// took along: had, what its folder there pointed at (herr: that was not read), and
+// took along: had, what its folder there pointed at (herr: not all was read), and
 // what its files in the new one point at, for a call that finds the old folder
 // gone. Bytes that a finding there points at stay (dropUnused), and so do those
 // the new engagement does not hold: they are the last ones. What is not removed
@@ -814,8 +819,10 @@ func (s *Store) settleMove(m db.Move, a gitrepo.Author) (finished bool, added []
 		return false, nil, err
 	}
 	// its evidence is of no use there
-	if ps, err := s.pointersIn(m.FromEng, here); err == nil {
-		s.dropBrought(m.ToEng, ps)
+	ps, err := s.pointersIn(m.FromEng, here)
+	s.dropBrought(m.ToEng, ps)
+	if err != nil {
+		s.Log().Error("move: the evidence of a finding that did not move is not removed", "eng", m.ToEng, "err", &PlaceError{m.FromEng, m.FromFid, err})
 	}
 	return false, nil, nil
 }

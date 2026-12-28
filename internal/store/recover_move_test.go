@@ -102,6 +102,40 @@ func TestRecoverMove(t *testing.T) {
 	}
 }
 
+// An attachment that cannot be read when a move is taken back may be a pointer
+// too: the bytes that the others point at go from the new engagement all the
+// same, and the log says that some may be left.
+func TestRecoverMoveUnreadableFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	s, dir, fd := newFinding(t)
+	beside(t, s)
+	_, p := withEvidence(t, s, fd, "cap.pcap")
+	addFile(t, s, fd, "zqname7f3kq.txt", []byte("GET / HTTP/1.1\n"), uAlice)
+	stopMove(t, s, "evidence", func() { s.MoveFinding(eng, fd, "beta", false, uDora) })
+	cleanTrees(t, s, dir, eng, "beta")
+	if !EvidenceHeld(dir, "beta", p) {
+		t.Fatal("the move had brought nothing yet")
+	}
+	file := filepath.Join(folderIn(dir, eng, fd), "attachments", "zqname7f3kq.txt")
+	if err := os.Chmod(file, 0); err != nil {
+		t.Fatal(err)
+	}
+	s2, out := restarted(t, s)
+	recovered(t, s2)
+	if err := os.Chmod(file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !EvidenceHeld(dir, eng, p) || EvidenceHeld(dir, "beta", p) || len(openMoves(t, s2)) != 0 {
+		t.Errorf("held here %v, there %v, rows %+v", EvidenceHeld(dir, eng, p), EvidenceHeld(dir, "beta", p), openMoves(t, s2))
+	}
+	recs := out.With("move: the evidence of a finding that did not move is not removed")
+	if len(recs) != 1 || recs[0].Str("eng") != "beta" || !strings.Contains(out.Text(), "engagements/"+eng+" F-001: ") || strings.Contains(out.Text(), "zqname7f3kq") {
+		t.Errorf("log:\n%s", out.Text())
+	}
+}
+
 // A database can come from an upload. A row whose names are none goes, and no
 // file is touched.
 func TestRecoverMoveBadRow(t *testing.T) {

@@ -79,6 +79,7 @@ What changed for people who run or use YARS. Newest first.
 - A typed `<br>` or `<b>` shows as text in the reports, as on the finding page. Only an HTML comment is left out ([docs/exporters.md](docs/exporters.md)).
 - After a rename in Admin › Structure to a name that an earlier report section had, the report printed the text of the earlier one. Such a rename is refused now (see Changed). When a report already shows the wrong text: add the section's earlier name as a new row in Admin › Structure and save. Its own text is there again; then empty the section with the wrong text on the Report tab and take its row off.
 - Admin › Structure says where a rename of a report section stopped (before: the page said Saved, and only the log had it).
+- A text for a report section that is taken off Admin › Structure at the same moment is refused, with a message. Before, it was saved where no page shows it.
 - A row of the Details table that starts with a tab, or with a line separator, is saved as it was typed. It was an internal error.
 - Save on an empty section that you left empty writes nothing and keeps the sign-offs. The same holds for a section of the report and of a template.
 - A section added to a file whose text has no heading starts on a line of its own (before: its heading stood at the end of the last line).
